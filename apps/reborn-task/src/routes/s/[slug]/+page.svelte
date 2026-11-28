@@ -4,11 +4,14 @@
   import { API_BASE } from '$lib/utils/api-base';
   import { onMount } from 'svelte';
   import { base } from '$app/paths';
+  import { afterNavigate } from '$app/navigation';
+  import { goto } from '$lib/utils/navigation';
   import { page } from '$app/stores';
   import { Button, Input, Card } from '@reborn/ui';
   import {
     AlertCircle,
     AlertOctagon,
+    ArrowLeft,
     Ban,
     Check,
     Clock,
@@ -18,16 +21,20 @@
     EyeOff,
     KeyRound,
     Link2Off,
+    ListPlus,
     Lock,
     ShieldAlert,
     ShieldCheck
   } from '@lucide/svelte';
   import { get } from 'svelte/store';
   import { t, locale } from '$lib/stores/i18n.store';
+  import { user } from '$lib/stores/auth.store';
+  import { stashSharedTaskSave, taskFromSnapshot } from '$lib/services/share-save';
   import { intlLocale } from '@reborn/i18n';
   import TaskSnapshotView from '$lib/components/tasks/TaskSnapshotView.svelte';
   import { formatSnapshotDueDate } from '$lib/services/task-formatting.service';
   import ShareGate from '$lib/components/share/ShareGate.svelte';
+  import { shareViewExit, type ShareViewExit } from '@reborn/platform';
   import {
     importKeyFromBase64url,
     decryptSnapshotPayload,
@@ -68,6 +75,9 @@
 
   let slug = '';
   let fragmentKey = '';
+  // Bumped on every load. A response for a share the view has already left (a
+  // second link opened over the first) must not overwrite the newer one.
+  let loadSeq = 0;
 
   let copyStatus = $state<'idle' | 'copied' | 'failed'>('idle');
   let copyResetTimer: ReturnType<typeof setTimeout> | null = null;
@@ -145,6 +155,52 @@
     void downloadBlob(blob, `${sanitizeFilename(label)}.md`);
   }
 
+  // Native shells only: the way out of the snapshot (see the notes share view
+  // and guideline 59, "Wyjście z podglądu"). The previous route decides between
+  // walking back to the screen the app showed before the link and replacing
+  // this entry with the start route, whose redirect lands on All tasks or the
+  // login / lock screen (a full load when the document itself started here,
+  // see shareViewExit). The Android hardware BACK keeps its own meaning: after
+  // a cold start it returns to the app that sent the link.
+  let exitTarget: ShareViewExit = 'home';
+  // The component outlives a second share link (same route, reused), so its
+  // first navigation tells whether the document itself started here.
+  let bootedOnShareView: boolean | null = null;
+  // "Save to my tasks" needs the app booted (it hands over to the app layout),
+  // so it stays hidden when the document started here.
+  let saveAvailable = $state(false);
+  let saving = $state(false);
+
+  afterNavigate(({ from }) => {
+    bootedOnShareView ??= from === null;
+    exitTarget = shareViewExit(from?.url.pathname, bootedOnShareView);
+    saveAvailable = __REBORN_NATIVE__ && !bootedOnShareView;
+    loadShare();
+  });
+
+  function exitShareView() {
+    if (exitTarget === 'back') history.back();
+    else if (exitTarget === 'reload') window.location.replace(`${base}/`);
+    else void goto('/', { replaceState: true });
+  }
+
+  // "Save to my tasks" (native shells; guideline 59, same hand-over as "Save to
+  // my notes"): leaves the snapshot as a task draft in memory and opens the
+  // start route; the app layout creates the task in the default list once the
+  // lists are loaded - right away, or after the lock / login screen the auth
+  // guard puts up - and opens it. No second fetch, so a share limited to one
+  // open still saves. The account the app is on rides along, so the draft is
+  // dropped if a different account unlocks.
+  function handleSaveToTasks() {
+    if (!taskPayload || saving) return;
+    saving = true;
+    stashSharedTaskSave(
+      taskFromSnapshot(taskPayload, $t('share.view.untitled')),
+      get(user)?.id ?? null
+    );
+    void goto('/', { replaceState: true });
+  }
+
   function classifyGoneCode(code: string | undefined): Stage {
     if (code === 'EXHAUSTED') return 'exhausted';
     if (code === 'REVOKED') return 'revoked';
@@ -163,10 +219,11 @@
     });
   }
 
-  async function decryptAndShow(ciphertext: string) {
+  async function decryptAndShow(ciphertext: string, seq: number) {
     try {
       const key = await importKeyFromBase64url(fragmentKey);
       const decrypted = await decryptSnapshotPayload(ciphertext, key);
+      if (seq !== loadSeq) return;
       const parsed = SharedSnapshotPayloadSchema.safeParse(decrypted);
       if (!parsed.success) {
         stage = 'decrypt-failed';
@@ -175,13 +232,16 @@
       payload = parsed.data;
       stage = 'ready';
     } catch {
+      if (seq !== loadSeq) return;
       stage = 'decrypt-failed';
     }
   }
 
   async function attempt(initial: boolean, passwordValue?: string) {
+    const seq = loadSeq;
     try {
       const res = await fetchSnapshot(passwordValue);
+      if (seq !== loadSeq) return;
       if (res.status === 401 && !initial) {
         passwordWrong = true;
         passwordSubmitting = false;
@@ -194,6 +254,7 @@
         }
         if (res.status === 410) {
           const body = await res.json().catch(() => ({}));
+          if (seq !== loadSeq) return;
           stage = classifyGoneCode(body?.code);
           return;
         }
@@ -201,6 +262,7 @@
         return;
       }
       const json = (await res.json()) as { success: boolean; data: SharePublicResponse };
+      if (seq !== loadSeq) return;
       const data = json.data;
       if (data.password_required) {
         stage = 'password-prompt';
@@ -209,11 +271,41 @@
       expiresAt = data.expires_at;
       accessCount = data.access_count;
       maxAccessCount = data.max_access_count;
-      await decryptAndShow(data.payload_encrypted);
+      await decryptAndShow(data.payload_encrypted, seq);
     } catch (err: unknown) {
+      if (seq !== loadSeq) return;
       stage = 'error';
       errorDetail = err instanceof Error ? err.message : String(err);
     }
+  }
+
+  // Loads the share the URL names. The page component is reused when a second
+  // link opens over the first (same route, new slug or key: an App Link while
+  // the view is up, or a share link inside a shared note), so this runs on
+  // every navigation (afterNavigate above), not once on mount. Each load counts
+  // as one open of the share, like a page load on the web.
+  function loadShare() {
+    const nextSlug = $page.params.slug ?? '';
+    const fragment = parseShareFragment(window.location.hash);
+    const nextKey = fragment?.key ?? '';
+    if (loadSeq > 0 && nextSlug === slug && nextKey === fragmentKey) return;
+    loadSeq += 1;
+    slug = nextSlug;
+    fragmentKey = nextKey;
+    stage = 'loading';
+    errorDetail = '';
+    password = '';
+    showPassword = false;
+    passwordWrong = false;
+    passwordSubmitting = false;
+    payload = null;
+    expiresAt = null;
+    accessCount = null;
+    maxAccessCount = null;
+    copyStatus = 'idle';
+    saving = false;
+    if (fragment) void attempt(true);
+    else stage = 'missing-key';
   }
 
   async function handlePasswordSubmit() {
@@ -232,15 +324,6 @@
     // read-only page out. Harmless if no such rule exists yet.
     document.documentElement.classList.add('share-view');
     document.body.classList.add('share-view');
-
-    slug = $page.params.slug ?? '';
-    const fragment = parseShareFragment(window.location.hash);
-    if (fragment) {
-      fragmentKey = fragment.key;
-      void attempt(true);
-    } else {
-      stage = 'missing-key';
-    }
 
     return () => {
       document.documentElement.classList.remove('share-view');
@@ -283,6 +366,24 @@
 
 <!-- pt: the native shells open share links in-app, edge-to-edge (0 on the web). -->
 <div class="flex min-h-screen flex-col bg-background pt-[env(safe-area-inset-top,0px)]">
+  {#if __REBORN_NATIVE__}
+    <!-- Native shells: the way back into the app, above every stage, sticky
+         below the safe-area inset. Same bar as the notes share view. -->
+    <nav class="sticky top-[env(safe-area-inset-top,0px)] z-10 border-b bg-background">
+      <div class="mx-auto flex h-12 w-full max-w-3xl items-center px-4">
+        <Button
+          variant="ghost"
+          size="sm"
+          onclick={exitShareView}
+          aria-label={$t('share.view.back_to_app', { values: { app: 're/task' } })}
+          class="-ms-2 h-10 gap-1 px-2"
+        >
+          <ArrowLeft class="size-5" aria-hidden="true" />
+          <span>re/task</span>
+        </Button>
+      </div>
+    </nav>
+  {/if}
   <div class="mx-auto w-full max-w-3xl flex-1 px-4">
     <!-- Metadata-only header. Brand attribution lives in the footer instead -
          shared content is the user's, not re/task's, so we avoid letterhead
@@ -348,6 +449,20 @@
          meta + subtasks as GFM task-list + description) before copy/save -
          see buildTaskMarkdown above. -->
     <div class="mt-2 flex justify-end gap-1">
+      {#if __REBORN_NATIVE__ && saveAvailable}
+        <!-- The recipient's main action in the app, so its label stays
+             visible on a phone (Copy / Download shrink to icons). -->
+        <Button
+          variant="outline"
+          size="sm"
+          onclick={handleSaveToTasks}
+          disabled={saving}
+          class="text-xs font-normal"
+        >
+          <ListPlus class="h-3.5 w-3.5" />
+          <span>{$t('share.view.actions.save_to_tasks')}</span>
+        </Button>
+      {/if}
       <Button
         variant="ghost"
         size="sm"
