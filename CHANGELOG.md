@@ -1,3 +1,10 @@
+## 0.61.1 (2026-11-30)
+
+### 🩹 Fixes
+
+- **notes:** code block clicks and focus scroll in the editor ([#675](https://github.com/fundacja-reborn/reapps/pull/675))
+- **notes:** put the caret on the tapped character of a code block ([#676](https://github.com/fundacja-reborn/reapps/pull/676), [#675](https://github.com/fundacja-reborn/reapps/issues/675))
+
 ## 0.61.0 (2026-11-28)
 
 ### 🚀 Features
