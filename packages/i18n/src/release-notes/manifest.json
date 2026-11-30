@@ -1,5 +1,29 @@
 [
   {
+    "version": "0.61.1",
+    "date": "2026-11-30",
+    "items": [
+      {
+        "id": "0.61.1-code-block-cursor",
+        "category": "fixed",
+        "apps": [
+          "notes"
+        ],
+        "platforms": "all"
+      },
+      {
+        "id": "0.61.1-mac-first-click",
+        "category": "fixed",
+        "apps": [
+          "notes"
+        ],
+        "platforms": [
+          "macos"
+        ]
+      }
+    ]
+  },
+  {
     "version": "0.61.0",
     "date": "2026-11-28",
     "items": [
