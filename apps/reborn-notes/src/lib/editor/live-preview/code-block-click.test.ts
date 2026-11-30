@@ -196,3 +196,170 @@ describe('codeBlockClickSelection (in the editor)', () => {
     expect(own({ button: 2 })).toBe(false);
   });
 });
+
+describe('codeBlockTapSelection (in the editor)', () => {
+  let view: EditorView | null = null;
+  let now = 1_000_000;
+
+  afterEach(() => {
+    view?.destroy();
+    view = null;
+    caretHost.caretPositionFromPoint = originalCaret;
+    vi.restoreAllMocks();
+  });
+
+  function mount(text: string): EditorView {
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
+    const state = EditorState.create({
+      doc: text,
+      extensions: [getMarkdownExtension(), createLivePreviewExtension()]
+    });
+    ensureSyntaxTree(state, state.doc.length, 5000);
+    view = new EditorView({ state, parent: document.body });
+    return view;
+  }
+
+  interface Point {
+    x: number;
+    y: number;
+  }
+
+  /** jsdom has no Touch: the events carry plain objects with the client coordinates. */
+  function touch(type: string, target: Element, down: Point[], changed: Point[]): void {
+    const event = new Event(type, { bubbles: true, cancelable: true });
+    const list = (points: Point[]) => points.map((p) => ({ clientX: p.x, clientY: p.y }));
+    Object.defineProperty(event, 'touches', { value: list(down) });
+    Object.defineProperty(event, 'targetTouches', { value: list(down) });
+    Object.defineProperty(event, 'changedTouches', { value: list(changed) });
+    target.dispatchEvent(event);
+  }
+
+  /** A finger down at `from`, lifted at `to` after `ms`. */
+  function tap(target: Element, from: Point, to: Point = from, ms = 100): void {
+    touch('touchstart', target, [from], [from]);
+    if (to !== from) touch('touchmove', target, [to], [to]);
+    now += ms;
+    touch('touchend', target, [], [to]);
+  }
+
+  /** The caret the browser places for a tap, read into the editor as CodeMirror does. */
+  function browserCaret(editor: EditorView, anchor: number, head = anchor): void {
+    editor.dispatch({ selection: EditorSelection.single(anchor, head), userEvent: 'select' });
+  }
+
+  const text = 'Intro\n\n```\nfirst line\nsecond line\n```\n';
+  const fence = text.indexOf('```');
+
+  function codeOf(editor: EditorView): Element {
+    const code = editor.contentDOM.querySelector('.cm-lp-codeblock code');
+    expect(code).not.toBeNull();
+    // The tap lands on the "c" of "second".
+    caretHost.caretPositionFromPoint = () => ({
+      offsetNode: code!.firstChild!,
+      offset: 'first line\nse'.length
+    });
+    return code!;
+  }
+
+  it('moves the caret the browser put before the fence to the tapped character', () => {
+    const editor = mount(text);
+    tap(codeOf(editor), { x: 50, y: 40 });
+    browserCaret(editor, fence);
+    expect(editor.state.selection.main.empty).toBe(true);
+    expect(editor.state.selection.main.head).toBe(text.indexOf('second') + 2);
+  });
+
+  it('keeps the tapped line under the finger once the new layout is in', () => {
+    const editor = mount(text);
+    const code = codeOf(editor);
+    const requestMeasure = vi.spyOn(editor, 'requestMeasure');
+    // CodeMirror asks for its own measure (no argument) on every update; the
+    // line correction is a request with a read / write pair.
+    const lineCorrections = () => requestMeasure.mock.calls.filter(([request]) => request).length;
+    tap(code, { x: 50, y: 40 });
+    expect(lineCorrections()).toBe(0);
+    browserCaret(editor, fence);
+    expect(lineCorrections()).toBe(1);
+    browserCaret(editor, 0);
+    expect(lineCorrections()).toBe(1);
+  });
+
+  it('does not move the note for a tap beside the text', () => {
+    const editor = mount(text);
+    const pre = editor.contentDOM.querySelector('.cm-lp-codeblock')!;
+    caretHost.caretPositionFromPoint = () => null;
+    const requestMeasure = vi.spyOn(editor, 'requestMeasure');
+    tap(pre, { x: 300, y: 40 });
+    browserCaret(editor, fence);
+    expect(requestMeasure.mock.calls.filter(([request]) => request)).toHaveLength(0);
+  });
+
+  it('changes only the first selection after the tap', () => {
+    const editor = mount(text);
+    tap(codeOf(editor), { x: 50, y: 40 });
+    browserCaret(editor, fence);
+    browserCaret(editor, fence);
+    expect(editor.state.selection.main.head).toBe(fence);
+  });
+
+  it('leaves a swipe, a long press and a late caret to the browser', () => {
+    const editor = mount(text);
+    const code = codeOf(editor);
+
+    tap(code, { x: 50, y: 40 }, { x: 50, y: 70 });
+    browserCaret(editor, fence);
+    expect(editor.state.selection.main.head).toBe(fence);
+
+    browserCaret(editor, 0);
+    tap(code, { x: 50, y: 40 }, { x: 50, y: 40 }, 800);
+    browserCaret(editor, fence);
+    expect(editor.state.selection.main.head).toBe(fence);
+
+    browserCaret(editor, 0);
+    tap(code, { x: 50, y: 40 });
+    now += 2000;
+    browserCaret(editor, fence);
+    expect(editor.state.selection.main.head).toBe(fence);
+  });
+
+  it('leaves a selected range (long press, double tap) as it is', () => {
+    const editor = mount(text);
+    tap(codeOf(editor), { x: 50, y: 40 });
+    const word = text.indexOf('second');
+    browserCaret(editor, word, word + 'second'.length);
+    expect(editor.state.selection.main.from).toBe(word);
+    expect(editor.state.selection.main.to).toBe(word + 'second'.length);
+  });
+
+  it('ignores a tap on the copy button and a tap outside code blocks', () => {
+    const editor = mount(text);
+    codeOf(editor);
+    const copy = editor.contentDOM.querySelector('.cm-lp-code-copy')!;
+    tap(copy, { x: 50, y: 40 });
+    browserCaret(editor, fence);
+    expect(editor.state.selection.main.head).toBe(fence);
+
+    browserCaret(editor, text.length);
+    const intro = editor.contentDOM.querySelector('.cm-line')!;
+    tap(intro, { x: 5, y: 5 });
+    browserCaret(editor, 2);
+    expect(editor.state.selection.main.head).toBe(2);
+  });
+
+  it('drops the tap when the note changed before the caret came', () => {
+    const editor = mount(text);
+    tap(codeOf(editor), { x: 50, y: 40 });
+    editor.dispatch({ changes: { from: 0, insert: 'New ' } });
+    browserCaret(editor, fence + 4);
+    expect(editor.state.selection.main.head).toBe(fence + 4);
+  });
+
+  it('puts a tap beside the text on the first character of the code', () => {
+    const editor = mount(text);
+    const pre = editor.contentDOM.querySelector('.cm-lp-codeblock')!;
+    caretHost.caretPositionFromPoint = () => null;
+    tap(pre, { x: 300, y: 40 });
+    browserCaret(editor, fence);
+    expect(editor.state.selection.main.head).toBe(text.indexOf('first'));
+  });
+});
