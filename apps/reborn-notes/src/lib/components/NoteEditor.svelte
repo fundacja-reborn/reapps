@@ -15,6 +15,7 @@
   import { bidiLines } from '$lib/editor/bidi';
   import { ownSelection } from '$lib/editor/own-selection';
   import { desktopRepaintLayer } from '$lib/editor/desktop-repaint';
+  import { focusKeepScroll } from '$lib/editor/focus-keep-scroll';
   import { directionMarkAtomicRanges, toggleLineDirection } from '$lib/editor/direction-mark';
   import { listIndent, listOutdent } from '$lib/editor/list-keymap';
   import {
@@ -592,6 +593,9 @@
         // Desktop shell: own layer for the content, or WKWebView leaves stale
         // paint behind after Live Preview reveals markers.
         __REBORN_DESKTOP__ ? desktopRepaintLayer : [],
+        // App WKWebViews (Mac, iOS): the click that focuses the editor must not
+        // throw the view to the top of the note. Empty in browsers.
+        focusKeepScroll(),
         // Keep every scroll-into-view (heading-anchor clicks, outline jumps, the
         // caret while typing near the top) clear of the sticky formatting toolbar
         // that overlays the scroll container in the mobile + single-pane layouts.

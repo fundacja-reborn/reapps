@@ -30,6 +30,7 @@ import {
   type TocActions
 } from './decorations';
 import { livePreviewTheme } from './theme';
+import { codeBlockClickSelection } from './code-block-click';
 import { codeLanguages } from './code-languages';
 import { loadedImagesField, type ImageWidgetLabels } from './image-widget';
 import type { CodeCopyLabels } from './code-copy';
@@ -109,6 +110,9 @@ export function createLivePreviewExtension(options: LivePreviewOptions = {}): Ex
     livePreviewTaskCheckboxToggle,
     livePreviewTocActions(options.tocActions),
     livePreviewAnchorScroll,
+    // A click in a rendered code block puts the caret on the clicked character
+    // of the code, not in front of the opening fence.
+    codeBlockClickSelection,
     livePreviewTheme
   ];
 }
