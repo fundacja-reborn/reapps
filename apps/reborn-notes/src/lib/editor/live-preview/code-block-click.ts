@@ -24,9 +24,22 @@
  * Plain primary clicks only. Shift (extend), Cmd / Ctrl / Alt (more cursors,
  * context menu) and double / triple clicks keep CodeMirror's own handling.
  * The copy button stops its own mousedown, so it never reaches this.
+ *
+ * A tap with a finger goes another way (`codeBlockTapSelection`): CodeMirror
+ * ignores the mouse events a browser makes up after a touch, and the browser
+ * itself puts the caret where the tap lands, which on the rendered block is
+ * again its edge, in front of the opening fence. The tap is left to the
+ * browser (focus, on-screen keyboard, long press, scrolling) and only the
+ * caret it produces is moved to the tapped character.
  */
 import { syntaxTree } from '@codemirror/language';
-import { EditorSelection, type EditorState } from '@codemirror/state';
+import {
+  Annotation,
+  EditorSelection,
+  EditorState,
+  type Extension,
+  type Text
+} from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 
 /**
@@ -150,16 +163,19 @@ export function textOffsetAtPoint(root: Element, x: number, y: number): number |
 }
 
 /**
- * The clicked character of a rendered code block. `exact` is false when the
- * click was beside the text (the block's padding) and the caret goes to the
- * first character of the code instead. Null leaves the click to CodeMirror.
+ * The character of a rendered code block at the point (x, y) of a click or a
+ * tap on `target`. `exact` is false when the point was beside the text (the
+ * block's padding) and the caret goes to the first character of the code
+ * instead. Null when `target` is not in a rendered code block.
  */
-function clickedCodePosition(
+function codePositionAt(
   view: EditorView,
-  event: MouseEvent
+  target: EventTarget | null,
+  x: number,
+  y: number
 ): { pos: number; exact: boolean } | null {
-  const target = event.target instanceof Element ? event.target : null;
-  const block = target?.closest('.cm-lp-codeblock-outer');
+  const element = target instanceof Element ? target : null;
+  const block = element?.closest('.cm-lp-codeblock-outer');
   if (!block || !view.contentDOM.contains(block)) return null;
   let widgetFrom: number;
   try {
@@ -170,7 +186,7 @@ function clickedCodePosition(
   const body = codeBlockBodyAt(view.state, widgetFrom);
   if (!body) return null;
   const pre = block.querySelector('pre.cm-lp-codeblock');
-  const offset = pre ? textOffsetAtPoint(pre, event.clientX, event.clientY) : null;
+  const offset = pre ? textOffsetAtPoint(pre, x, y) : null;
   if (offset === null) return { pos: body.from, exact: false };
   return { pos: Math.min(body.from + offset, body.to), exact: true };
 }
@@ -178,7 +194,7 @@ function clickedCodePosition(
 export const codeBlockClickSelection = EditorView.mouseSelectionStyle.of((view, event) => {
   if (event.button !== 0 || event.detail > 1) return null;
   if (event.shiftKey || event.metaKey || event.ctrlKey || event.altKey) return null;
-  const clicked = clickedCodePosition(view, event);
+  const clicked = codePositionAt(view, event.target, event.clientX, event.clientY);
   if (clicked === null) return null;
   let anchor = clicked.pos;
   const startX = event.clientX;
@@ -209,3 +225,145 @@ export const codeBlockClickSelection = EditorView.mouseSelectionStyle.of((view, 
     }
   };
 });
+
+/**
+ * A finger that moved less than this (px) between touching and lifting made a
+ * tap. More is a swipe: the note or the code block was scrolled.
+ */
+const TAP_SLOP_PX = 10;
+
+/**
+ * A touch held longer than this (ms) is a press, not a tap: the browser's own
+ * long press (select a word, context menu) stays as it is.
+ */
+const TAP_MAX_MS = 500;
+
+/**
+ * How long (ms) after the finger lifts the browser's caret for the tap may
+ * still arrive. The tap itself (focus, caret) follows the lift within a few
+ * frames.
+ */
+const TAP_CARET_WINDOW_MS = 600;
+
+/**
+ * Marks the transaction that put the caret on the tapped character. The
+ * value is the row (client y) of the tap, where the tapped line stays.
+ */
+const tappedCodeLine = Annotation.define<number>();
+
+/** A tap on a rendered code block, waiting for the browser's caret. */
+interface PendingTap {
+  /** The document the tap was read from; any change makes `pos` stale. */
+  doc: Text;
+  /** The tapped character of the code. */
+  pos: number;
+  /** Row of the tap, or null when it was beside the text. */
+  pointerY: number | null;
+  /** `Date.now()` after which the tap no longer waits. */
+  until: number;
+}
+
+/**
+ * A tap on a rendered code block puts the caret on the tapped character of
+ * the code, as a click does (`codeBlockClickSelection`).
+ *
+ * The browser handles the tap: it focuses the editor (opening the on-screen
+ * keyboard) and places its caret, which CodeMirror reads into a selection
+ * (user event `select`). On the rendered block that caret lands on the
+ * widget's edge, in front of the opening fence. Here the lift of a finger
+ * that tapped the block reads the tapped character from the widget's text,
+ * while the block is still rendered, and the first selection that comes from
+ * the browser right after is moved to that character. Then the tapped line is
+ * kept where the finger was, as for a click.
+ *
+ * Everything else stays with the browser: a swipe (the note or the block's
+ * horizontal scroll), a long press, a second finger, a tap that only stops a
+ * fling (no caret follows it), a tap on the copy button, and a selected range
+ * (long press, double tap) are never changed.
+ *
+ * A factory, not a constant: the pending tap is state of one editor.
+ */
+export function codeBlockTapSelection(): Extension {
+  let touch: { x: number; y: number; time: number } | null = null;
+  let pending: PendingTap | null = null;
+
+  const watchTouch = EditorView.domEventObservers({
+    touchstart(event) {
+      pending = null;
+      const first = event.touches[0];
+      touch =
+        event.touches.length === 1 && first
+          ? { x: first.clientX, y: first.clientY, time: Date.now() }
+          : null;
+    },
+    touchmove(event) {
+      const now = event.touches[0];
+      if (
+        !touch ||
+        event.touches.length !== 1 ||
+        !now ||
+        Math.abs(now.clientX - touch.x) >= TAP_SLOP_PX ||
+        Math.abs(now.clientY - touch.y) >= TAP_SLOP_PX
+      ) {
+        touch = null;
+      }
+    },
+    touchcancel() {
+      touch = null;
+    },
+    touchend(event, view) {
+      const start = touch;
+      touch = null;
+      const lifted = event.changedTouches[0];
+      if (!start || !lifted || event.touches.length !== 0) return;
+      if (Date.now() - start.time > TAP_MAX_MS) return;
+      if (
+        Math.abs(lifted.clientX - start.x) >= TAP_SLOP_PX ||
+        Math.abs(lifted.clientY - start.y) >= TAP_SLOP_PX
+      ) {
+        return;
+      }
+      // The copy button (and anything else interactive in a widget) keeps
+      // its own tap; it does not move the caret.
+      if (event.target instanceof Element && event.target.closest('button, a, input')) return;
+      const tapped = codePositionAt(view, event.target, lifted.clientX, lifted.clientY);
+      if (!tapped) return;
+      pending = {
+        doc: view.state.doc,
+        pos: tapped.pos,
+        pointerY: tapped.exact ? lifted.clientY : null,
+        until: Date.now() + TAP_CARET_WINDOW_MS
+      };
+    }
+  });
+
+  const moveTapCaret = EditorState.transactionFilter.of((tr) => {
+    const tap = pending;
+    if (!tap || !tr.selection || tr.docChanged || !tr.isUserEvent('select')) return tr;
+    // The first selection after the tap is the tap's own, whatever it is.
+    pending = null;
+    if (Date.now() > tap.until || tr.startState.doc !== tap.doc) return tr;
+    const { main } = tr.selection;
+    if (tr.selection.ranges.length !== 1 || !main.empty || main.head === tap.pos) return tr;
+    return [
+      tr,
+      {
+        selection: EditorSelection.cursor(tap.pos),
+        annotations: tap.pointerY === null ? [] : tappedCodeLine.of(tap.pointerY)
+      }
+    ];
+  });
+
+  // After the update that applied the caret, not in the filter: the new
+  // layout (the block's raw lines) has to be in the DOM before it is measured.
+  const keepTappedLine = EditorView.updateListener.of((update) => {
+    for (const tr of update.transactions) {
+      const pointerY = tr.annotation(tappedCodeLine);
+      if (pointerY === undefined) continue;
+      const { view } = update;
+      keepLineUnderPointer(view, () => view.state.selection.main.head, pointerY);
+    }
+  });
+
+  return [watchTouch, moveTapCaret, keepTappedLine];
+}
