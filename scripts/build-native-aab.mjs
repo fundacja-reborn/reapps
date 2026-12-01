@@ -513,7 +513,8 @@ let fingerprint = null;
 const cert = capture('keytool', ['-J-Duser.language=en', '-printcert', '-jarfile', aabPath]);
 const certText = cert.stdout.toString('utf8');
 if (cert.status !== 0 || !certText.includes('CN=')) {
-	check(opts.allowUnsigned, 'AAB is signed', 'keytool found no certificate - the bundle is unsigned');
+	if (opts.allowUnsigned) warn('AAB is unsigned (--allow-unsigned) - fine for a test build, Play rejects it');
+	else check(false, 'AAB is signed', 'keytool found no certificate - the bundle is unsigned');
 } else {
 	signer = certText.match(/^\s*(?:Owner|Właściciel|Propriétaire|Eigentümer|Propietario):\s*(.+)$/m)?.[1]?.trim() ?? null;
 	fingerprint = certText.match(/SHA-?256:\s*((?:[0-9A-F]{2}:){31}[0-9A-F]{2})/)?.[1] ?? null;
