@@ -65,6 +65,55 @@ export function computeReminderFireAt(
 	).getTime();
 }
 
+/** Fields of a task that decide whether a passed reminder fires at save. */
+export type SavedReminderTask = ReminderTask &
+	Pick<TaskListItem, 'is_completed' | 'is_template' | 'deleted_at'>;
+
+/**
+ * Whether a task saved at `now` gets its reminder right away (decision
+ * 2026-12-01): the reminder time has already passed, the task is not due yet.
+ * Example: a task due in 15 minutes with reminders 2 hours before. Both
+ * planners skip a reminder time in the past, so without this the user gets
+ * nothing and does not know it.
+ *
+ * Tasks with a time only. A date-only task reminds at `allDayTime` on its day,
+ * and quick add in the Today view dates every new task today: after that hour
+ * each one would buzz the moment it is typed.
+ *
+ * Only for the save itself: the caller asks when a task is created or its due
+ * date or time changes. The planners keep skipping past reminders, so the next
+ * re-plan does not fire it again.
+ */
+export function isReminderPassedAtSave(
+	task: SavedReminderTask,
+	options: ReminderTimingOptions,
+	now: number
+): boolean {
+	if (!task.has_time || task.is_completed || task.is_template || task.deleted_at) return false;
+	const fireAt = computeReminderFireAt(task, options);
+	if (fireAt === null || fireAt > now) return false;
+	// computeReminderFireAt accepted the date, so it parses.
+	return now < new Date(task.due_date as string).getTime();
+}
+
+/** The fields of a task (or its decrypted metadata) that set its reminder time. */
+export interface ReminderTimeFields {
+	due_date?: string | null;
+	has_time?: boolean;
+}
+
+/**
+ * Whether a save changes when the task's reminder fires: a new task, or a new
+ * due date or time. Other edits (title, star, list) never re-send a reminder.
+ */
+export function reminderTimeChanged(
+	before: ReminderTimeFields | null,
+	after: ReminderTimeFields
+): boolean {
+	if (!before) return true;
+	return (before.due_date ?? null) !== (after.due_date ?? null) || !!before.has_time !== !!after.has_time;
+}
+
 /** Parse 'HH:MM' into [hour, minute]. Falls back to default on invalid input. */
 function parseAllDayTime(value: string): [number, number] {
 	const match = /^(\d{1,2}):(\d{2})$/.exec(value.trim());
