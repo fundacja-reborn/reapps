@@ -142,7 +142,7 @@ export function isWhatsNewAutoOpenEnabled(app: ReleaseApp): boolean {
 }
 
 /**
- * Settings switch "Open automatically after important updates". Stored only on
+ * Settings switch "Show What's new after important updates". Stored only on
  * this device (like the baseline); off turns a highlight into the unread dot.
  */
 export function setWhatsNewAutoOpen(app: ReleaseApp, enabled: boolean): void {

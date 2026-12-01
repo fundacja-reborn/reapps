@@ -70,7 +70,7 @@
     "full_changelog": "Vollständige Änderungsliste",
     "unread": "Ungelesene Neuigkeiten",
     "menu_unread": "{menu}, ungelesene Neuigkeiten",
-    "auto_open": "Nach wichtigen Updates automatisch öffnen",
+    "auto_open": "„Neuigkeiten“ nach wichtigen Updates anzeigen",
     "auto_open_desc": "Kleinere Updates markieren „Neuigkeiten“ nur mit einem Punkt."
   },
   "dates": {

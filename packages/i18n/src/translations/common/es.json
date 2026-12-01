@@ -70,7 +70,7 @@
     "full_changelog": "Registro de cambios completo",
     "unread": "Novedades sin leer",
     "menu_unread": "{menu}, novedades sin leer",
-    "auto_open": "Abrir automáticamente tras las actualizaciones importantes",
+    "auto_open": "Mostrar «Novedades» tras las actualizaciones importantes",
     "auto_open_desc": "Las actualizaciones menores solo añaden un punto junto a «Novedades»."
   },
   "dates": {
