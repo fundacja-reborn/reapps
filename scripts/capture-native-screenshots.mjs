@@ -29,15 +29,19 @@
  *   node scripts/capture-native-screenshots.mjs --platform=android
  *   node scripts/capture-native-screenshots.mjs --platform=ios --themes=light
  *   node scripts/capture-native-screenshots.mjs --platform=macos
+ *   node scripts/capture-native-screenshots.mjs --app=task --platform=android
  *
  * Options:
  *   --platform=android|ios|macos   required
+ *   --app=notes|task         whose screens to list (default notes); re/task has
+ *                            no desktop app, so not with macos
  *   --bundle-id=<id>         macOS: the running app (default eu.reapps.notes.dev)
  *   --lang=<code>            only names the output folder (default en); the UI
  *                            language is whatever the device and the account use
  *   --themes=light,dark      which rounds to run (default light,dark)
  *   --device=<id>            adb serial or simulator UDID when several are running
- *   --out=<dir>              output directory (default tmp/screenshots/native)
+ *   --out=<dir>              output directory (default tmp/screenshots/native,
+ *                            tmp/screenshots/native-task for re/task)
  *   --no-status-bar          leave the status bar as it is
  *   --list                   print the screens, then exit
  *
@@ -56,10 +60,11 @@ import { fileURLToPath } from 'node:url';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 /**
- * Screens in store order: the first two are the ones a store shows in search
- * results. Titles are the English seed titles (packages/database/src/seed-data.ts).
+ * Screens in store order, per app: the first two are the ones a store shows in
+ * search results. Titles are the English seed titles
+ * (packages/database/src/seed-data.ts).
  */
-const SCREENS = [
+const NOTES_SCREENS = [
   { id: 'note-list', say: 'Note list: tap the book icon (All Notes), scroll to the top' },
   {
     id: 'note',
@@ -77,6 +82,28 @@ const SCREENS = [
   { id: 'search', say: 'Search: tap the magnifier icon, type a word (for example "plan")' },
   { id: 'history', say: 'Version history of a note (optional, s to skip)' }
 ];
+
+/**
+ * re/task. The seed has no task due today, so there is no Today shot; its
+ * due dates are relative to the day it ran (1 to 21 days ahead, one overdue).
+ */
+const TASK_SCREENS = [
+  { id: 'task-list', say: 'All tasks: the task list from the top, with due dates and stars' },
+  {
+    id: 'task-detail',
+    say: 'Open "Prepare quarterly presentation": the description, the subtasks and the due date on screen'
+  },
+  { id: 'upcoming', say: 'Upcoming: tap the calendar icon, the tasks of the coming days' },
+  { id: 'lists', say: 'Task Lists: tap the lists icon, Personal, Work and Shopping with their tasks' },
+  { id: 'starred', say: 'Starred: tap the star icon' },
+  { id: 'search', say: 'Search: tap the magnifier, type a word (for example "review")' },
+  {
+    id: 'reminders',
+    say: 'Settings > Notifications with reminders on (optional, s to skip)'
+  }
+];
+
+const SCREENS_BY_APP = { notes: NOTES_SCREENS, task: TASK_SCREENS };
 
 // ---------------------------------------------------------------- arguments
 
@@ -98,6 +125,10 @@ function fail(message) {
 
 const args = parseArgs(process.argv.slice(2));
 
+const app = typeof args.app === 'string' ? args.app : 'notes';
+if (!(app in SCREENS_BY_APP)) fail('--app=notes or --app=task');
+const SCREENS = SCREENS_BY_APP[app];
+
 if (args.list) {
   for (const [index, screen] of SCREENS.entries()) {
     console.log(`${String(index + 1).padStart(2, '0')}-${screen.id}: ${screen.say}`);
@@ -109,6 +140,7 @@ const platform = args.platform;
 if (!['android', 'ios', 'macos'].includes(platform)) {
   fail('--platform=android, --platform=ios or --platform=macos');
 }
+if (app === 'task' && platform === 'macos') fail('re/task has no macOS app');
 const lang = typeof args.lang === 'string' ? args.lang : 'en';
 if (!/^[a-z]{2}(-[A-Za-z]{2,4})?$/.test(lang)) fail('--lang must look like "en" or "pt-BR"');
 const themes = String(args.themes ?? 'light,dark')
@@ -118,7 +150,8 @@ for (const theme of themes) {
   if (theme !== 'light' && theme !== 'dark') fail('--themes takes light and/or dark');
 }
 const requestedDevice = typeof args.device === 'string' ? args.device : null;
-const outDir = resolve(ROOT, String(args.out ?? 'tmp/screenshots/native'), platform, lang);
+const defaultOut = app === 'task' ? 'tmp/screenshots/native-task' : 'tmp/screenshots/native';
+const outDir = resolve(ROOT, String(args.out ?? defaultOut), platform, lang);
 
 // -------------------------------------------------------------------- tools
 
