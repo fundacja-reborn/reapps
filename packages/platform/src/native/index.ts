@@ -9,7 +9,7 @@
  * entry. Plugin packages the functions load must also be dependencies of the
  * app itself: `cap sync` registers native plugins from the app's package.json.
  */
-export { createCapacitorPlatform } from './platform';
+export { createCapacitorPlatform, type CapacitorPlatformOptions } from './platform';
 export {
   BIOMETRY_TYPE,
   getCapacitorBiometryStatus,

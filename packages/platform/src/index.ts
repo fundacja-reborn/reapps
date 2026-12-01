@@ -11,6 +11,7 @@ export type {
   WebPlatformOptions
 } from './types';
 export { createWebPlatform } from './web';
+export { recheckWhenSyncIsSlow, SLOW_SYNC_RECHECK_MS, type SyncingSource } from './slow-sync';
 export { copyTextWeb } from './clipboard';
 export {
   defaultStoreUrl,

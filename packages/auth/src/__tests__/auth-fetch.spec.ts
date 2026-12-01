@@ -763,4 +763,43 @@ describe('createAuthFetch', () => {
 
     expect((fetchImpl.mock.calls[0][1] as RequestInit).body).toBe('{}');
   });
+
+  describe('a transport that ignores the abort signal (native POST through CapacitorHttp)', () => {
+    /** Never settles, whatever the signal says. */
+    const hang = () =>
+      new Promise<Response>(() => {
+        /* never settles */
+      });
+
+    it('rejects with the timeout instead of hanging', async () => {
+      const authFetch = createAuthFetch({
+        refreshUrl: '/api/auth/refresh',
+        storage: makeStorage('access-1'),
+        fetchImpl: vi.fn(hang),
+        defaultTimeoutMs: 50
+      });
+      await expect(
+        authFetch('/api/notes', { method: 'POST', body: '{}' })
+      ).rejects.toMatchObject({ name: 'TimeoutError' });
+    });
+
+    it('gives up a hanging refresh as transient and returns the original 401', async () => {
+      const fetchImpl = vi.fn(async (input: RequestInfo | URL) =>
+        String(input).includes('/auth/refresh') ? hang() : new Response('', { status: 401 })
+      );
+      const onSessionExpired = vi.fn();
+      const authFetch = createAuthFetch({
+        refreshUrl: '/api/auth/refresh',
+        storage: makeStorage('access-1'),
+        fetchImpl,
+        defaultTimeoutMs: 50,
+        gracePeriodMs: 0,
+        onSessionExpired
+      });
+      const res = await authFetch('/api/notes');
+      expect(res.status).toBe(401);
+      expect(onSessionExpired).not.toHaveBeenCalled();
+      await expect(authFetch.refresh()).rejects.toBeInstanceOf(TransientRefreshError);
+    });
+  });
 });
