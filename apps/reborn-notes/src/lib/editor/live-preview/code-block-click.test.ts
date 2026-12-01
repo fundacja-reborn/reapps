@@ -362,4 +362,109 @@ describe('codeBlockTapSelection (in the editor)', () => {
     browserCaret(editor, fence);
     expect(editor.state.selection.main.head).toBe(text.indexOf('first'));
   });
+
+  describe('first tap into an unfocused editor (Firefox)', () => {
+    /** jsdom does not focus a contenteditable; the test says when the editor has focus. */
+    function focusable(editor: EditorView): { focus: () => void; blur: () => void } {
+      let focused = false;
+      Object.defineProperty(editor, 'hasFocus', { get: () => focused, configurable: true });
+      return {
+        focus: () => {
+          focused = true;
+        },
+        blur: () => {
+          focused = false;
+        }
+      };
+    }
+
+    /** What Gecko does on focus: the browser's caret at the start of the content. */
+    function geckoFocusCaret(editor: EditorView): void {
+      editor.dom.ownerDocument.getSelection()!.collapse(editor.contentDOM, 0);
+    }
+
+    function click(target: Element): void {
+      target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    }
+
+    it('puts the caret on the tapped character when no caret change came', () => {
+      const editor = mount(text);
+      const focus = focusable(editor);
+      const code = codeOf(editor);
+      // Edit just opened: the state has its caret at the start of the note.
+      expect(editor.state.selection.main.head).toBe(0);
+      tap(code, { x: 50, y: 40 });
+      focus.focus();
+      geckoFocusCaret(editor);
+      click(code);
+      expect(editor.state.selection.main.empty).toBe(true);
+      expect(editor.state.selection.main.head).toBe(text.indexOf('second') + 2);
+    });
+
+    it('keeps the tapped line under the finger', () => {
+      const editor = mount(text);
+      const focus = focusable(editor);
+      const code = codeOf(editor);
+      const requestMeasure = vi.spyOn(editor, 'requestMeasure');
+      tap(code, { x: 50, y: 40 });
+      focus.focus();
+      geckoFocusCaret(editor);
+      click(code);
+      expect(requestMeasure.mock.calls.filter(([request]) => request)).toHaveLength(1);
+    });
+
+    it('leaves a browser caret that is still to be read to the caret filter', () => {
+      const editor = mount(text);
+      const focus = focusable(editor);
+      const code = codeOf(editor);
+      tap(code, { x: 50, y: 40 });
+      focus.focus();
+      // The browser put its caret elsewhere; CodeMirror reads it after the click.
+      const intro = editor.contentDOM.querySelector('.cm-line')!.firstChild!;
+      editor.dom.ownerDocument.getSelection()!.collapse(intro, 2);
+      click(code);
+      expect(editor.state.selection.main.head).toBe(0);
+      browserCaret(editor, fence);
+      expect(editor.state.selection.main.head).toBe(text.indexOf('second') + 2);
+    });
+
+    it('does nothing on the click of a tap into an editor that had focus', () => {
+      const editor = mount(text);
+      const focus = focusable(editor);
+      const code = codeOf(editor);
+      focus.focus();
+      tap(code, { x: 50, y: 40 });
+      geckoFocusCaret(editor);
+      click(code);
+      expect(editor.state.selection.main.head).toBe(0);
+    });
+
+    it('does nothing for a swipe, a late click or a changed note', () => {
+      const editor = mount(text);
+      const focus = focusable(editor);
+      const code = codeOf(editor);
+
+      tap(code, { x: 50, y: 40 }, { x: 50, y: 70 });
+      focus.focus();
+      geckoFocusCaret(editor);
+      click(code);
+      expect(editor.state.selection.main.head).toBe(0);
+
+      focus.blur();
+      tap(code, { x: 50, y: 40 });
+      focus.focus();
+      geckoFocusCaret(editor);
+      now += 2000;
+      click(code);
+      expect(editor.state.selection.main.head).toBe(0);
+
+      focus.blur();
+      tap(code, { x: 50, y: 40 });
+      editor.dispatch({ changes: { from: text.length, insert: 'more' } });
+      focus.focus();
+      geckoFocusCaret(editor);
+      click(code);
+      expect(editor.state.selection.main.head).toBe(0);
+    });
+  });
 });
