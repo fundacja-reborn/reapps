@@ -69,24 +69,57 @@ function outerScrollContainer(view: EditorView): HTMLElement | null {
   return null;
 }
 
+/** How many frames in a row the clicked line may be put back under the pointer. */
+const LINE_CORRECTION_FRAMES = 3;
+
 /**
- * After the next layout, scroll so the line holding `pos()` is under the
- * pointer row `pointerY` again (nothing when it already is).
+ * After the new layout is settled, scroll so the line holding `pos()` is under
+ * the pointer row `pointerY` again (nothing when it already is).
+ *
+ * Measured one frame later, not in the measure cycle of the click's update:
+ * CodeMirror keeps the top visible line in place itself, also in a scrolling
+ * parent while the editor has focus or was just touched (@codemirror/view
+ * 6.43, `scroll.scrollTop += diff` after the measure requests). When the click
+ * moves the caret out of a code block ABOVE, that block folds back into its
+ * widget, everything below moves up, and CodeMirror scrolls it back. A
+ * correction measured in the same cycle saw the moved layout too, so the note
+ * was moved twice: on a block a long way above the clicked one the view landed
+ * that far above the clicked line (2026-12-01, -1139 px from here plus
+ * -1156 px from CodeMirror). One frame later only what CodeMirror leaves is
+ * corrected: the clicked block's own new lines (fences, wrapped code) above
+ * the clicked one.
+ *
+ * A long note may still be settling then (lines whose height CodeMirror only
+ * estimated get measured once they come into view, and it keeps its top line
+ * again), so after a correction the line is checked again in the next frame,
+ * up to {@link LINE_CORRECTION_FRAMES} times, until it stays under the pointer.
  */
-function keepLineUnderPointer(view: EditorView, pos: () => number, pointerY: number): void {
-  view.requestMeasure({
-    read(v) {
-      const coords = v.coordsAtPos(pos());
-      if (!coords || (pointerY >= coords.top && pointerY < coords.bottom)) return null;
-      const container = outerScrollContainer(v);
-      if (!container) return null;
-      return { container, delta: (coords.top + coords.bottom) / 2 - pointerY };
-    },
-    write(shift) {
-      if (shift) shift.container.scrollTop += shift.delta;
-    }
+function keepLineUnderPointer(
+  view: EditorView,
+  pos: () => number,
+  pointerY: number,
+  frames: number = LINE_CORRECTION_FRAMES
+): void {
+  const win = view.dom.ownerDocument.defaultView ?? window;
+  win.requestAnimationFrame(() => {
+    if (!view.dom.isConnected) return;
+    view.requestMeasure({
+      read(v) {
+        const coords = v.coordsAtPos(pos());
+        if (!coords || (pointerY >= coords.top && pointerY < coords.bottom)) return null;
+        const container = outerScrollContainer(v);
+        if (!container) return null;
+        return { container, delta: (coords.top + coords.bottom) / 2 - pointerY };
+      },
+      write(shift) {
+        if (!shift) return;
+        shift.container.scrollTop += shift.delta;
+        if (frames > 1) keepLineUnderPointer(view, pos, pointerY, frames - 1);
+      }
+    });
   });
 }
+
 
 /** Where the code of a fenced block lies in the document. */
 export interface CodeBlockBody {
