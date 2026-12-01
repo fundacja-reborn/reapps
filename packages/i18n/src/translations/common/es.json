@@ -67,7 +67,11 @@
     "coming_soon": "Próximamente",
     "empty": "Aún no hay notas de versión.",
     "show_older": "Mostrar actualizaciones anteriores",
-    "full_changelog": "Registro de cambios completo"
+    "full_changelog": "Registro de cambios completo",
+    "unread": "Novedades sin leer",
+    "menu_unread": "{menu}, novedades sin leer",
+    "auto_open": "Abrir automáticamente tras las actualizaciones importantes",
+    "auto_open_desc": "Las actualizaciones menores solo añaden un punto junto a «Novedades»."
   },
   "dates": {
     "today": "hoy",

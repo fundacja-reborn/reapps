@@ -29,6 +29,7 @@
     ShieldAlert,
     CalendarDays,
     Sparkles,
+    AppWindow,
     SlidersHorizontal,
     History
   } from '@lucide/svelte';
@@ -44,10 +45,14 @@
   import { textDirection } from '@reborn/i18n';
   import { formatDateWithSetting } from '@reborn/utils';
   import { dateFormat } from '$lib/stores/app-settings.store';
-  import { cn, GithubMark, scrollMemory, toastStore } from '@reborn/ui';
+  import { cn, GithubMark, scrollMemory, Switch, toastStore, WhatsNewUnreadDot } from '@reborn/ui';
   import { authStore } from '$lib/stores/auth.store';
   import AccountRequiredDialog from '$lib/components/shared/AccountRequiredDialog.svelte';
-  import { openWhatsNew } from '$lib/stores/whats-new.svelte';
+  import { openWhatsNew, whatsNew } from '$lib/stores/whats-new.svelte';
+  import {
+    isWhatsNewAutoOpenEnabled,
+    setWhatsNewAutoOpen
+  } from '$lib/services/whats-new.service';
   import { onMount } from 'svelte';
   import {
     quotaUsedBytes,
@@ -125,6 +130,14 @@
   const itemClasses = cn(
     'flex items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/50 rounded-lg'
   );
+
+  // Device-local opt-out of the automatic What's new dialog (highlights then
+  // only light the unread dot, like smaller updates).
+  let whatsNewAutoOpen = $state(isWhatsNewAutoOpenEnabled('notes'));
+  function updateWhatsNewAutoOpen(enabled: boolean) {
+    whatsNewAutoOpen = enabled;
+    setWhatsNewAutoOpen('notes', enabled);
+  }
 
   const securityItems = [
     {
@@ -637,11 +650,31 @@
           >
             <Sparkles class="h-5 w-5 text-muted-foreground shrink-0" />
             <div class="flex-1 min-w-0">
-              <div class="font-medium">{$t('whats_new.settings_row')}</div>
+              <div class="flex items-center gap-2 font-medium">
+                {$t('whats_new.settings_row')}
+                {#if whatsNew.unread}
+                  <WhatsNewUnreadDot label={$t('whats_new.unread')} />
+                {/if}
+              </div>
               <div class="text-sm text-muted-foreground">{$t('whats_new.settings_row_desc')}</div>
             </div>
             <ChevronRight class="h-5 w-5 text-muted-foreground shrink-0" />
           </button>
+          <div class={itemClasses}>
+            <AppWindow class="h-5 w-5 text-muted-foreground shrink-0" />
+            <div class="flex-1 min-w-0">
+              <label for="whats-new-auto-open" class="block font-medium">{$t('whats_new.auto_open')}</label>
+              <div id="whats-new-auto-open-desc" class="text-sm text-muted-foreground">
+                {$t('whats_new.auto_open_desc')}
+              </div>
+            </div>
+            <Switch
+              id="whats-new-auto-open"
+              aria-describedby="whats-new-auto-open-desc"
+              checked={whatsNewAutoOpen}
+              onCheckedChange={(v: boolean) => updateWhatsNewAutoOpen(v)}
+            />
+          </div>
           <div class={itemClasses}>
             <Scale class="h-5 w-5 text-muted-foreground shrink-0" />
             <div class="flex-1 min-w-0">

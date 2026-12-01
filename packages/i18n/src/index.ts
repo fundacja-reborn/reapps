@@ -87,7 +87,7 @@ export {
   UPCOMING,
   compareVersions,
   getLatestReleaseVersion,
-  hasUnseenReleaseNotes,
+  summarizeUnseenReleaseNotes,
   selectReleases,
   selectUpcoming
 } from './release-notes';
@@ -100,6 +100,7 @@ export type {
   ReleaseEntry,
   ReleaseNotesText,
   ReleaseFilter,
+  UnseenReleaseNotesSummary,
   LocalizedReleaseItem,
   LocalizedRelease,
   UpcomingItem,

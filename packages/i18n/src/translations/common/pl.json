@@ -67,7 +67,11 @@
     "coming_soon": "Wkrótce",
     "empty": "Brak informacji o zmianach.",
     "show_older": "Pokaż starsze aktualizacje",
-    "full_changelog": "Pełna lista zmian"
+    "full_changelog": "Pełna lista zmian",
+    "unread": "Nieprzeczytane zmiany",
+    "menu_unread": "{menu}, nieprzeczytane zmiany",
+    "auto_open": "Otwieraj automatycznie po ważnych aktualizacjach",
+    "auto_open_desc": "Mniejsze aktualizacje dodają tylko kropkę przy „Co nowego”."
   },
   "dates": {
     "today": "dzisiaj",
