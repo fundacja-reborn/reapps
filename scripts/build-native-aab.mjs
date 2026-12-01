@@ -7,8 +7,9 @@
  *
  *   1. the monotonic versionCode bump Play requires on every upload, and
  *   2. reading the finished AAB back instead of trusting the sources it was
- *      built from - the shipped `_app/env.js`, the manifest inside the bundle
- *      and the signing certificate, not the files on disk.
+ *      built from - the shipped `_app/env.js`, the manifest inside the bundle,
+ *      the R8 output (mapping file, plugin classes the bridge loads by name,
+ *      Play's DEX metrics) and the signing certificate, not the files on disk.
  *
  * versionCode policy (idempotent): bump only when the working tree value equals
  * the value committed in HEAD. A pending, uncommitted bump is reused as-is, so
@@ -33,6 +34,17 @@ const MIN_NODE_MAJOR = 22;
 
 /** The upload certificate the AAB must carry (Play App Signing re-signs later). */
 const EXPECTED_SIGNER_CN = 'CN=Fundacja Reborn';
+
+/**
+ * R8 output that AGP packs into the bundle. The mapping file is what Play uses
+ * to deobfuscate crash and ANR reports (no separate upload for an AAB), and
+ * r8.json carries the statistics behind Play's DEX code optimization metrics.
+ */
+const R8_MAPPING = 'BUNDLE-METADATA/com.android.tools.build.obfuscation/proguard.map';
+const R8_METADATA = 'BUNDLE-METADATA/com.android.tools/r8.json';
+
+/** Play's floor for each DEX metric (obfuscation, optimization, shrinking). */
+const PLAY_DEX_MIN_PERCENT = 25;
 
 const HELP = `
 Build a signed, verified Android App Bundle for a Capacitor shell in this repo.
@@ -256,6 +268,32 @@ const entry = (aab, path) => {
 
 const jsEnvValue = (text, key) => text.match(new RegExp(`${key}\\s*:\\s*"([^"]*)"`))?.[1] ?? null;
 
+/**
+ * R8 reports the share of code the keep rules exempt from each step ("no
+ * obfuscation", "no optimization", "no shrinking"); the Play metrics are read
+ * as the complement (to be confirmed against App bundle explorer on the first
+ * R8 upload). Returns null when the file does not have that shape, so the
+ * caller warns instead of guessing.
+ */
+const readDexMetrics = (r8Json) => {
+	let stats;
+	try {
+		stats = JSON.parse(r8Json.toString('utf8'))?.stats;
+	} catch {
+		return null;
+	}
+	const metrics = {
+		obfuscation: stats?.noObfuscationPercentage,
+		optimization: stats?.noOptimizationPercentage,
+		shrinking: stats?.noShrinkingPercentage
+	};
+	if (!Object.values(metrics).every((v) => typeof v === 'number' && v >= 0 && v <= 100)) return null;
+	return Object.fromEntries(Object.entries(metrics).map(([k, v]) => [k, 100 - v]));
+};
+
+/** DEX type descriptor of a Java class name: a.b.C -> La/b/C; */
+const dexDescriptor = (className) => Buffer.from(`L${className.replaceAll('.', '/')};`, 'utf8');
+
 const humanSize = (bytes) => `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 
 // ------------------------------------------------------------------- main
@@ -414,6 +452,62 @@ else {
 	}
 }
 
+// R8 (guideline 62, "R8"). A missing mapping means the release build type lost
+// minifyEnabled; a plugin class missing from the DEX means a keep rule stopped
+// covering it, which no build or store review notices - only the user, when
+// the plugin is gone at runtime.
+check(
+	entry(aabPath, R8_MAPPING) !== null,
+	'R8 ran: the mapping file is inside the AAB (Play deobfuscates crashes with it)',
+	`no ${R8_MAPPING} - is minifyEnabled still true in the release build type?`
+);
+
+const dex = capture('unzip', ['-p', aabPath, 'base/dex/*']);
+if (dex.status !== 0 || dex.stdout.length === 0) {
+	check(false, 'DEX readable from the AAB');
+} else {
+	// Capacitor loads these classes by name (Class.forName on the classpath
+	// strings in capacitor.plugins.json), so each must survive R8 unrenamed.
+	let plugins;
+	try {
+		plugins = JSON.parse(entry(aabPath, 'base/assets/capacitor.plugins.json')?.toString('utf8') ?? 'null');
+	} catch {
+		plugins = null;
+	}
+	if (!Array.isArray(plugins) || plugins.length === 0) {
+		check(false, 'capacitor.plugins.json readable from the AAB');
+	} else {
+		const missing = plugins
+			.map((p) => p.classpath)
+			.filter((cls) => typeof cls !== 'string' || !dex.stdout.includes(dexDescriptor(cls)));
+		check(
+			missing.length === 0,
+			`all ${plugins.length} plugins in capacitor.plugins.json kept under their class names`,
+			`renamed or removed by R8: ${missing.join(', ')}`
+		);
+	}
+	// The bridge reads @CapacitorPlugin at runtime; R8 full mode drops an
+	// annotation type nothing keeps, and the app then dies on start.
+	check(
+		dex.stdout.includes(dexDescriptor('com.getcapacitor.annotation.CapacitorPlugin')),
+		'@CapacitorPlugin annotation type kept'
+	);
+}
+
+const r8Json = entry(aabPath, R8_METADATA);
+const dexMetrics = r8Json ? readDexMetrics(r8Json) : null;
+if (!dexMetrics) {
+	warn(`could not read the DEX metrics from ${R8_METADATA} - check them in Play Console (App bundle explorer) after the upload`);
+} else {
+	for (const [metric, percent] of Object.entries(dexMetrics)) {
+		const msg = `${metric} ${percent.toFixed(1)}% (Play expects >= ${PLAY_DEX_MIN_PERCENT}%)`;
+		// Policy, not correctness: the bundle works, Play only flags it. A drop
+		// usually means a new dependency brought a package-wide keep rule.
+		if (percent >= PLAY_DEX_MIN_PERCENT) pass(msg);
+		else warn(`${msg} - look for a broad "-keep ... { *; }" in the newest dependency's consumer rules`);
+	}
+}
+
 let signer = null;
 let fingerprint = null;
 const cert = capture('keytool', ['-J-Duser.language=en', '-printcert', '-jarfile', aabPath]);
@@ -432,6 +526,13 @@ step('Summary');
 info(`app           ${opts.app} (${opts.target})`);
 info(`version       ${versionName} (build ${version.to})`);
 info(`artifact      ${relative(REPO_ROOT, aabPath)} (${humanSize(aabStat.size)})`);
+if (dexMetrics) {
+	info(
+		`dex (R8)      ${Object.entries(dexMetrics)
+			.map(([metric, percent]) => `${metric} ${percent.toFixed(1)}%`)
+			.join(', ')}`
+	);
+}
 if (signer) info(`signer        ${signer}`);
 if (fingerprint) info(`upload SHA-256 ${fingerprint}`);
 info(`checks        ${checksPassed} passed, ${failures.length} failed, ${warnings.length} warning(s)`);
@@ -445,6 +546,9 @@ if (failures.length > 0) {
 
 console.log('\nNext steps');
 console.log('  1. Play Console -> Internal testing -> upload the AAB above.');
+if (dexMetrics) {
+	console.log('     App bundle explorer then shows Play\'s DEX metrics - expect the "dex (R8)" line above.');
+}
 if (version.to !== version.from || version.reason.startsWith('pending')) {
 	const branch = `chore/${opts.app.replace(/^reborn-/, '')}-versioncode-${version.to}`;
 	console.log('  2. Land the versionCode bump (main is protected, so it goes through a PR):');

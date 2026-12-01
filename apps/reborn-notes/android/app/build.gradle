@@ -54,8 +54,20 @@ android {
     }
     buildTypes {
         release {
-            minifyEnabled false
-            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            // R8 shrinks, optimizes and obfuscates the Java/Kotlin layer. Google
+            // Play measures all three per uploaded bundle and expects >= 25% each
+            // (enforced from February 2027). Full mode is AGP's default; the rules
+            // the plugin bridge needs ship with @capacitor/android (see
+            // proguard-rules.pro). The mapping file travels inside the AAB
+            // (BUNDLE-METADATA), so Play deobfuscates crash reports by itself.
+            //
+            // shrinkResources stays off on purpose: plugins look resources up by
+            // a name that only exists in capacitor.config or JS
+            // (Resources.getIdentifier - notification icons and sounds, the splash
+            // drawable), which the resource shrinker cannot see. Play's DEX
+            // metrics do not count resources. Runbook: guideline 62, "R8".
+            minifyEnabled true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             signingConfig hasReleaseSigning ? signingConfigs.release : null
         }
     }

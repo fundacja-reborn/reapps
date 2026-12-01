@@ -1,21 +1,18 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
+# R8 rules for the release build (minifyEnabled true in app/build.gradle).
 #
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# Nothing app-specific needs a keep rule today. @capacitor/android ships
+# consumer rules that keep every class extending com.getcapacitor.Plugin with
+# all its members (the bridge finds plugins by name and calls their
+# @PluginMethod / callback methods by reflection) and the annotation types
+# themselves. MainActivity is kept through the manifest.
+#
+# Add a rule here only for code R8 cannot see being used: reflection, JNI,
+# or a class named in JS or config. Keep it narrow - a package-wide
+# "-keep class x.** { *; }" lowers the obfuscation and optimization
+# percentages Google Play measures for every bundle.
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
-
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
-
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Readable stack traces in Play's crash reports: keep line numbers and hide
+# the original source file names (the mapping file restores class and method
+# names).
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile
