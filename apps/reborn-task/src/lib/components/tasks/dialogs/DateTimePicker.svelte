@@ -17,6 +17,7 @@
 	import { t } from '$lib/stores/i18n.store';
 	import { dateFormat, timeFormat, currentLanguage, weekStartsOn } from '$lib/stores/app-settings.store';
 	import { formatSettingsDateTime } from '$lib/services/task-formatting.service';
+	import { suggestedTaskTime } from '$lib/utils/suggested-time';
 	import { 
 		type DateValue, 
 		getLocalTimeZone,
@@ -64,12 +65,16 @@
 	let tempCalendarValue = $state<DateValue | undefined>();
 	let tempTimeValue = $state<Time>(new Time(0, 0));
 	let tempShowTimeCheckbox = $state(false);
+	// The user set the time in this popover: a new day no longer re-proposes it.
+	let tempTimeTouched = false;
 	
 	// Mobile native input refs
 	let dateInputRef = $state<HTMLInputElement>();
 	
 	// Mobile: Custom time picker drawer state
 	let mobileTimePickerOpen = $state(false);
+	// Proposed time in the drawer, taken when it opens (see suggestedTaskTime).
+	let mobileSuggestedTime = $state(suggestedTaskTime(undefined));
 	
 	// Derived hourCycle from user settings
 	let hourCycle = $derived(($timeFormat === '12h' ? 12 : 24) as 12 | 24);
@@ -117,11 +122,12 @@
 	$effect(() => {
 		if (popoverOpen) {
 			tempCalendarValue = calendarValue;
-			// Default to 9:30 when no time is set yet
+			// No time yet: propose one (9:30, or the next full hour today)
 			tempTimeValue = hasTime
 				? new Time(timeValue.hour, timeValue.minute)
-				: new Time(9, 30);
+				: suggestedTime(calendarValue);
 			tempShowTimeCheckbox = showTimeCheckbox;
+			tempTimeTouched = false;
 		}
 	});
 
@@ -160,9 +166,17 @@
 		}
 	}
 
+	/** The proposed time for `day` as a `Time` (see suggestedTaskTime). */
+	function suggestedTime(day: DateValue | undefined): Time {
+		const { hour, minute } = suggestedTaskTime(day);
+		return new Time(hour, minute);
+	}
+
 	// Handle calendar change — always writes to temp state
 	function handleCalendarChange(newValue: DateValue | undefined) {
 		tempCalendarValue = newValue;
+		// A proposal the user has not changed follows the day (today: next full hour).
+		if (!hasTime && !tempTimeTouched) tempTimeValue = suggestedTime(newValue);
 	}
 
 	// Handle time change from TimeFieldInput — always writes to temp state
@@ -171,6 +185,7 @@
 		// Skip if time hasn't actually changed
 		if (tempTimeValue.hour === newTime.hour && tempTimeValue.minute === newTime.minute) return;
 		tempTimeValue = newTime;
+		tempTimeTouched = true;
 	}
 
 	// Handle time checkbox change — always writes to temp state
@@ -296,6 +311,7 @@
 	// Tested 2026-04-16: required, value, min/max, step — none hide the Clear button.
 	function handleMobileTimeTrigger(e: Event) {
 		e.stopPropagation();
+		mobileSuggestedTime = suggestedTaskTime(calendarValue);
 		mobileTimePickerOpen = true;
 	}
 	
@@ -400,8 +416,8 @@
 		<!-- Mobile: Custom time picker drawer (replaces native <input type="time"> due to Chromium Clear button overflow bug) -->
 		<MobileTimePicker
 			bind:open={mobileTimePickerOpen}
-			hour={hasTime ? timeValue.hour : 9}
-			minute={hasTime ? timeValue.minute : 30}
+			hour={hasTime ? timeValue.hour : mobileSuggestedTime.hour}
+			minute={hasTime ? timeValue.minute : mobileSuggestedTime.minute}
 			title={$t('task.fields.set_time') || 'Set time'}
 			cancelLabel={$t('common.cancel') || 'Cancel'}
 			confirmLabel={$t('common.save') || 'Save'}

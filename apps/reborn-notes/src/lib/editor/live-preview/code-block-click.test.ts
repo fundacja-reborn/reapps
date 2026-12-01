@@ -17,6 +17,17 @@ type CaretAt = (x: number, y: number) => { offsetNode: Node; offset: number } | 
 const caretHost = document as unknown as { caretPositionFromPoint?: CaretAt };
 const originalCaret = caretHost.caretPositionFromPoint;
 
+/**
+ * The line correction is measured one frame later (after CodeMirror's own
+ * scroll anchoring). The tests run animation frames at once.
+ */
+function framesNow(): void {
+  vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+    callback(0);
+    return 0;
+  });
+}
+
 describe('codeBlockBodyAt', () => {
   it('gives the code between the fences, as the widget shows it', () => {
     const doc = 'Intro\n\n```js\nconst a = 1;\nconst b = 2;\n```\n\nAfter';
@@ -100,9 +111,11 @@ describe('codeBlockClickSelection (in the editor)', () => {
     view?.destroy();
     view = null;
     caretHost.caretPositionFromPoint = originalCaret;
+    vi.restoreAllMocks();
   });
 
   function mount(text: string): EditorView {
+    framesNow();
     const state = EditorState.create({
       doc: text,
       extensions: [getMarkdownExtension(), createLivePreviewExtension()]
@@ -181,6 +194,42 @@ describe('codeBlockClickSelection (in the editor)', () => {
     expect(requestMeasure).toHaveBeenCalledTimes(1);
   });
 
+  it('measures the line correction a frame later, after CodeMirror keeps its top line', () => {
+    // Measuring in the click's own cycle corrected a block folding ABOVE the
+    // clicked one a second time, on top of CodeMirror's anchoring.
+    const text = '```\nfirst line\nsecond line\n```\n';
+    const editor = mount(text);
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+      frames.push(callback);
+      return frames.length;
+    });
+    const code = editor.contentDOM.querySelector('.cm-lp-codeblock code')!;
+    caretHost.caretPositionFromPoint = () => ({ offsetNode: code.firstChild!, offset: 3 });
+    const requestMeasure = vi.spyOn(editor, 'requestMeasure');
+    const event = new MouseEvent('mousedown', { button: 0, detail: 1 });
+    Object.defineProperty(event, 'target', { value: code });
+    const style = editor.state
+      .facet(EditorView.mouseSelectionStyle)
+      .map((make) => make(editor, event))
+      .find((s) => s !== null)!;
+    const selection = style.get(event, false, false);
+    style.update({
+      docChanged: false,
+      transactions: [
+        editor.state.update({
+          selection: EditorSelection.create(selection.ranges),
+          userEvent: 'select.pointer'
+        })
+      ]
+    } as unknown as ViewUpdate);
+    const corrections = () => requestMeasure.mock.calls.filter(([request]) => request).length;
+    expect(corrections()).toBe(0);
+    expect(frames).toHaveLength(1);
+    frames[0](0);
+    expect(corrections()).toBe(1);
+  });
+
   it('leaves shift-clicks and double clicks to CodeMirror', () => {
     const editor = mount('```\ncode\n```\n');
     const code = editor.contentDOM.querySelector('.cm-lp-codeblock code')!;
@@ -210,6 +259,7 @@ describe('codeBlockTapSelection (in the editor)', () => {
 
   function mount(text: string): EditorView {
     vi.spyOn(Date, 'now').mockImplementation(() => now);
+    framesNow();
     const state = EditorState.create({
       doc: text,
       extensions: [getMarkdownExtension(), createLivePreviewExtension()]
@@ -361,5 +411,110 @@ describe('codeBlockTapSelection (in the editor)', () => {
     tap(pre, { x: 300, y: 40 });
     browserCaret(editor, fence);
     expect(editor.state.selection.main.head).toBe(text.indexOf('first'));
+  });
+
+  describe('first tap into an unfocused editor (Firefox)', () => {
+    /** jsdom does not focus a contenteditable; the test says when the editor has focus. */
+    function focusable(editor: EditorView): { focus: () => void; blur: () => void } {
+      let focused = false;
+      Object.defineProperty(editor, 'hasFocus', { get: () => focused, configurable: true });
+      return {
+        focus: () => {
+          focused = true;
+        },
+        blur: () => {
+          focused = false;
+        }
+      };
+    }
+
+    /** What Gecko does on focus: the browser's caret at the start of the content. */
+    function geckoFocusCaret(editor: EditorView): void {
+      editor.dom.ownerDocument.getSelection()!.collapse(editor.contentDOM, 0);
+    }
+
+    function click(target: Element): void {
+      target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    }
+
+    it('puts the caret on the tapped character when no caret change came', () => {
+      const editor = mount(text);
+      const focus = focusable(editor);
+      const code = codeOf(editor);
+      // Edit just opened: the state has its caret at the start of the note.
+      expect(editor.state.selection.main.head).toBe(0);
+      tap(code, { x: 50, y: 40 });
+      focus.focus();
+      geckoFocusCaret(editor);
+      click(code);
+      expect(editor.state.selection.main.empty).toBe(true);
+      expect(editor.state.selection.main.head).toBe(text.indexOf('second') + 2);
+    });
+
+    it('keeps the tapped line under the finger', () => {
+      const editor = mount(text);
+      const focus = focusable(editor);
+      const code = codeOf(editor);
+      const requestMeasure = vi.spyOn(editor, 'requestMeasure');
+      tap(code, { x: 50, y: 40 });
+      focus.focus();
+      geckoFocusCaret(editor);
+      click(code);
+      expect(requestMeasure.mock.calls.filter(([request]) => request)).toHaveLength(1);
+    });
+
+    it('leaves a browser caret that is still to be read to the caret filter', () => {
+      const editor = mount(text);
+      const focus = focusable(editor);
+      const code = codeOf(editor);
+      tap(code, { x: 50, y: 40 });
+      focus.focus();
+      // The browser put its caret elsewhere; CodeMirror reads it after the click.
+      const intro = editor.contentDOM.querySelector('.cm-line')!.firstChild!;
+      editor.dom.ownerDocument.getSelection()!.collapse(intro, 2);
+      click(code);
+      expect(editor.state.selection.main.head).toBe(0);
+      browserCaret(editor, fence);
+      expect(editor.state.selection.main.head).toBe(text.indexOf('second') + 2);
+    });
+
+    it('does nothing on the click of a tap into an editor that had focus', () => {
+      const editor = mount(text);
+      const focus = focusable(editor);
+      const code = codeOf(editor);
+      focus.focus();
+      tap(code, { x: 50, y: 40 });
+      geckoFocusCaret(editor);
+      click(code);
+      expect(editor.state.selection.main.head).toBe(0);
+    });
+
+    it('does nothing for a swipe, a late click or a changed note', () => {
+      const editor = mount(text);
+      const focus = focusable(editor);
+      const code = codeOf(editor);
+
+      tap(code, { x: 50, y: 40 }, { x: 50, y: 70 });
+      focus.focus();
+      geckoFocusCaret(editor);
+      click(code);
+      expect(editor.state.selection.main.head).toBe(0);
+
+      focus.blur();
+      tap(code, { x: 50, y: 40 });
+      focus.focus();
+      geckoFocusCaret(editor);
+      now += 2000;
+      click(code);
+      expect(editor.state.selection.main.head).toBe(0);
+
+      focus.blur();
+      tap(code, { x: 50, y: 40 });
+      editor.dispatch({ changes: { from: text.length, insert: 'more' } });
+      focus.focus();
+      geckoFocusCaret(editor);
+      click(code);
+      expect(editor.state.selection.main.head).toBe(0);
+    });
   });
 });

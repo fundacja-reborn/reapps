@@ -15,6 +15,8 @@ import { user } from '$lib/stores/auth.store';
 import { recurrenceService } from './recurrence.service';
 import { taskIndex } from './task-title-index.svelte';
 import { syncService } from './sync.service';
+import { reminderTimeChanged } from './reminder-schedule';
+import { notifyReminderPassedAtSave } from './reminder-at-save';
 
 const logger = createLogger('TaskOperationsService');
 
@@ -152,6 +154,19 @@ export class TaskOperationsService {
 			});
 			syncService.scheduleSyncSoon();
 
+			// A reminder time already past at creation comes now, not never.
+			if (data.due_date) {
+				void notifyReminderPassedAtSave({
+					id: encryptedTask.id,
+					title: data.title!,
+					due_date: data.due_date,
+					has_time: data.has_time || false,
+					is_completed: false,
+					is_template: encryptedTask.is_template ?? false,
+					deleted_at: null
+				});
+			}
+
 			// Update counts
 			await taskCounts.refresh();
 			await tick();
@@ -284,8 +299,8 @@ export class TaskOperationsService {
 			await taskStore.save(updatedTask);
 
 			// Update index — always update to keep all fields in sync
+			const currentTitle = updates.title ?? taskIndex.getTitle(id) ?? '';
 			{
-				const currentTitle = updates.title ?? taskIndex.getTitle(id) ?? '';
 				taskIndex.update(id, {
 					title: currentTitle,
 					listId: updatedTask.task_list_id,
@@ -321,6 +336,19 @@ export class TaskOperationsService {
 				data: taskForSync
 			});
 			syncService.scheduleSyncSoon();
+
+			// A new due date or time whose reminder time already passed: remind now.
+			if (reminderTimeChanged(currentMetadata, updatedMetadata)) {
+				void notifyReminderPassedAtSave({
+					id,
+					title: currentTitle,
+					due_date: updatedMetadata.due_date ?? null,
+					has_time: updatedMetadata.has_time ?? false,
+					is_completed: updatedMetadata.is_completed ?? false,
+					is_template: updatedTask.is_template ?? false,
+					deleted_at: updatedTask.deleted_at ?? null
+				});
+			}
 
 			// Update counts
 			await taskCounts.refresh();

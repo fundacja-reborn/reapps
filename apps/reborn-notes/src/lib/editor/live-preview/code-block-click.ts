@@ -30,7 +30,9 @@
  * itself puts the caret where the tap lands, which on the rendered block is
  * again its edge, in front of the opening fence. The tap is left to the
  * browser (focus, on-screen keyboard, long press, scrolling) and only the
- * caret it produces is moved to the tapped character.
+ * caret it produces is moved to the tapped character. The first tap into an
+ * unfocused editor in Firefox produces no caret change at all (see
+ * `codeBlockTapSelection`), so it is finished on the tap's click.
  */
 import { syntaxTree } from '@codemirror/language';
 import {
@@ -41,6 +43,7 @@ import {
   type Text
 } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
+import { readScrollStack, restoreScrollStack, type ScrollPosition } from '../focus-keep-scroll';
 
 /**
  * A pointer that moved less than this (px) since mousedown is still a click.
@@ -69,24 +72,57 @@ function outerScrollContainer(view: EditorView): HTMLElement | null {
   return null;
 }
 
+/** How many frames in a row the clicked line may be put back under the pointer. */
+const LINE_CORRECTION_FRAMES = 3;
+
 /**
- * After the next layout, scroll so the line holding `pos()` is under the
- * pointer row `pointerY` again (nothing when it already is).
+ * After the new layout is settled, scroll so the line holding `pos()` is under
+ * the pointer row `pointerY` again (nothing when it already is).
+ *
+ * Measured one frame later, not in the measure cycle of the click's update:
+ * CodeMirror keeps the top visible line in place itself, also in a scrolling
+ * parent while the editor has focus or was just touched (@codemirror/view
+ * 6.43, `scroll.scrollTop += diff` after the measure requests). When the click
+ * moves the caret out of a code block ABOVE, that block folds back into its
+ * widget, everything below moves up, and CodeMirror scrolls it back. A
+ * correction measured in the same cycle saw the moved layout too, so the note
+ * was moved twice: on a block a long way above the clicked one the view landed
+ * that far above the clicked line (2026-12-01, -1139 px from here plus
+ * -1156 px from CodeMirror). One frame later only what CodeMirror leaves is
+ * corrected: the clicked block's own new lines (fences, wrapped code) above
+ * the clicked one.
+ *
+ * A long note may still be settling then (lines whose height CodeMirror only
+ * estimated get measured once they come into view, and it keeps its top line
+ * again), so after a correction the line is checked again in the next frame,
+ * up to {@link LINE_CORRECTION_FRAMES} times, until it stays under the pointer.
  */
-function keepLineUnderPointer(view: EditorView, pos: () => number, pointerY: number): void {
-  view.requestMeasure({
-    read(v) {
-      const coords = v.coordsAtPos(pos());
-      if (!coords || (pointerY >= coords.top && pointerY < coords.bottom)) return null;
-      const container = outerScrollContainer(v);
-      if (!container) return null;
-      return { container, delta: (coords.top + coords.bottom) / 2 - pointerY };
-    },
-    write(shift) {
-      if (shift) shift.container.scrollTop += shift.delta;
-    }
+function keepLineUnderPointer(
+  view: EditorView,
+  pos: () => number,
+  pointerY: number,
+  frames: number = LINE_CORRECTION_FRAMES
+): void {
+  const win = view.dom.ownerDocument.defaultView ?? window;
+  win.requestAnimationFrame(() => {
+    if (!view.dom.isConnected) return;
+    view.requestMeasure({
+      read(v) {
+        const coords = v.coordsAtPos(pos());
+        if (!coords || (pointerY >= coords.top && pointerY < coords.bottom)) return null;
+        const container = outerScrollContainer(v);
+        if (!container) return null;
+        return { container, delta: (coords.top + coords.bottom) / 2 - pointerY };
+      },
+      write(shift) {
+        if (!shift) return;
+        shift.container.scrollTop += shift.delta;
+        if (frames > 1) keepLineUnderPointer(view, pos, pointerY, frames - 1);
+      }
+    });
   });
 }
+
 
 /** Where the code of a fenced block lies in the document. */
 export interface CodeBlockBody {
@@ -261,6 +297,27 @@ interface PendingTap {
   pointerY: number | null;
   /** `Date.now()` after which the tap no longer waits. */
   until: number;
+  /** The editor had no focus when the finger came down: the tap focuses it. */
+  focuses: boolean;
+  /** Scroll positions when the finger lifted, before the tap's focus. */
+  scroll: ScrollPosition[];
+}
+
+/**
+ * Whether the browser's selection is where the editor state has its caret,
+ * i.e. CodeMirror has nothing left to read from it. False while a change of
+ * the browser's selection still waits to be read (it then arrives as a
+ * `select` transaction) or when the selection is outside the editor.
+ */
+function domCaretMatchesState(view: EditorView): boolean {
+  const selection = view.dom.ownerDocument.getSelection();
+  const node = selection?.focusNode;
+  if (!selection || !node || !view.contentDOM.contains(node)) return false;
+  try {
+    return view.posAtDOM(node, selection.focusOffset) === view.state.selection.main.head;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -281,19 +338,29 @@ interface PendingTap {
  * fling (no caret follows it), a tap on the copy button, and a selected range
  * (long press, double tap) are never changed.
  *
+ * The first tap into an unfocused editor in Firefox (Gecko) brings no caret
+ * change to move: focusing the editor puts the browser's caret at the start
+ * of the content, CodeMirror keeps that for a touch (it resets it only for a
+ * mouse), and right after Edit opens the editor state has its caret there too,
+ * so no transaction follows and the caret stayed at the start of the note.
+ * The tap's click (the last event the browser makes up for a tap) finishes
+ * such a tap: when the editor is focused, nothing moved the caret and the
+ * browser's selection matches the state, it puts the caret on the tapped
+ * character itself, after putting back any scrolling the focus caused.
+ *
  * A factory, not a constant: the pending tap is state of one editor.
  */
 export function codeBlockTapSelection(): Extension {
-  let touch: { x: number; y: number; time: number } | null = null;
+  let touch: { x: number; y: number; time: number; focused: boolean } | null = null;
   let pending: PendingTap | null = null;
 
   const watchTouch = EditorView.domEventObservers({
-    touchstart(event) {
+    touchstart(event, view) {
       pending = null;
       const first = event.touches[0];
       touch =
         event.touches.length === 1 && first
-          ? { x: first.clientX, y: first.clientY, time: Date.now() }
+          ? { x: first.clientX, y: first.clientY, time: Date.now(), focused: view.hasFocus }
           : null;
     },
     touchmove(event) {
@@ -332,8 +399,30 @@ export function codeBlockTapSelection(): Extension {
         doc: view.state.doc,
         pos: tapped.pos,
         pointerY: tapped.exact ? lifted.clientY : null,
-        until: Date.now() + TAP_CARET_WINDOW_MS
+        until: Date.now() + TAP_CARET_WINDOW_MS,
+        focuses: !start.focused,
+        scroll: readScrollStack(view.contentDOM)
       };
+    },
+    // Last event of a tap: a first tap whose caret change never came (Gecko).
+    click(_event, view) {
+      const tap = pending;
+      if (!tap?.focuses || !view.hasFocus) return;
+      if (Date.now() > tap.until || view.state.doc !== tap.doc) {
+        pending = null;
+        return;
+      }
+      const { selection } = view.state;
+      if (selection.ranges.length !== 1 || !selection.main.empty) return;
+      // A browser caret still to be read comes as a transaction: moveTapCaret.
+      if (selection.main.head === tap.pos || !domCaretMatchesState(view)) return;
+      pending = null;
+      restoreScrollStack(tap.scroll);
+      view.dispatch({
+        selection: EditorSelection.cursor(tap.pos),
+        userEvent: 'select',
+        annotations: tap.pointerY === null ? [] : tappedCodeLine.of(tap.pointerY)
+      });
     }
   });
 

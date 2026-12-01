@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { NetworkState } from '../types';
 
 type Listener = (payload: unknown) => void | Promise<void>;
 const appListeners = new Map<string, Listener>();
@@ -59,6 +60,71 @@ describe('createCapacitorPlatform', () => {
     expect(seen).toEqual(['unknown', 'online', 'offline']);
     expect(platform.network.getState().status).toBe('offline');
     platform.network.destroy();
+  });
+
+  describe('with a probe of the remote API', () => {
+    /** A probe whose result the test sets; refresh() / markFailure() are counted. */
+    function fakeProbe(initial: NetworkState['status'] = 'unknown') {
+      let state: NetworkState = { status: initial, lastProbeAt: null };
+      const listeners = new Set<(s: NetworkState) => void>();
+      const probe = {
+        subscribe(listener: (s: NetworkState) => void) {
+          listeners.add(listener);
+          listener(state);
+          return () => listeners.delete(listener);
+        },
+        getState: () => state,
+        refresh: vi.fn(async () => state.status !== 'offline'),
+        markFailure: vi.fn(),
+        destroy: vi.fn(),
+        set(status: NetworkState['status']) {
+          state = { status, lastProbeAt: Date.now() };
+          for (const l of listeners) l(state);
+        }
+      };
+      return probe;
+    }
+
+    it('follows the probe while the system says connected (a VPN with no upstream)', async () => {
+      const probe = fakeProbe();
+      const platform = createCapacitorPlatform({ probe });
+      await vi.waitFor(() => expect(networkListener).not.toBeNull());
+      // The system answered "connected": the probe is asked to check.
+      expect(probe.refresh).toHaveBeenCalled();
+      probe.set('online');
+      expect(platform.network.getState().status).toBe('online');
+      probe.set('offline');
+      expect(platform.network.getState().status).toBe('offline');
+      platform.network.destroy();
+    });
+
+    it('is offline when the system says so, whatever the probe', async () => {
+      const probe = fakeProbe('online');
+      const platform = createCapacitorPlatform({ probe });
+      await vi.waitFor(() => expect(networkListener).not.toBeNull());
+      networkListener?.({ connected: false });
+      expect(platform.network.getState().status).toBe('offline');
+      probe.set('online');
+      expect(platform.network.getState().status).toBe('offline');
+      platform.network.markFailure();
+      expect(probe.markFailure).not.toHaveBeenCalled();
+      platform.network.destroy();
+    });
+
+    it('re-checks the API on a system change, a failed request and a resume', async () => {
+      const probe = fakeProbe('online');
+      const platform = createCapacitorPlatform({ probe });
+      await vi.waitFor(() => expect(networkListener).not.toBeNull());
+      probe.refresh.mockClear();
+      networkListener?.({ connected: true });
+      expect(probe.refresh).toHaveBeenCalledTimes(1);
+      platform.network.markFailure();
+      expect(probe.markFailure).toHaveBeenCalledTimes(1);
+      await wired('appStateChange');
+      appListeners.get('appStateChange')?.({ isActive: true });
+      await vi.waitFor(() => expect(probe.refresh).toHaveBeenCalledTimes(2));
+      platform.network.destroy();
+    });
   });
 
   it('maps appStateChange to resume and pause', async () => {
