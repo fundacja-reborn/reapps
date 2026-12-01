@@ -239,6 +239,42 @@ export function syncNativeReminders(input: NativeReminderInput): Promise<void> {
 	});
 }
 
+/** A reminder shown right away (see {@link showNativeReminderNow}). */
+export interface ImmediateReminder {
+	taskId: string;
+	title: string;
+	body: string;
+	/** Localized name of the Android channel (created if missing). */
+	channelName: string;
+}
+
+/**
+ * Show a task's reminder now: its time had already passed when the task was
+ * saved (`isReminderPassedAtSave`), so the planner skips it. Same id, channel
+ * and tap target as a planned one; nothing is left pending, so the next
+ * re-plan (which only cancels pending ones) leaves it in the notification
+ * shade. Queued with the planning runs. Never throws.
+ */
+export function showNativeReminderNow(reminder: ImmediateReminder): Promise<void> {
+	if (!__REBORN_NATIVE__) return Promise.resolve();
+	return serialize(async () => {
+		const { LocalNotifications } = await loadPlugin();
+		if ((await LocalNotifications.checkPermissions()).display !== 'granted') return;
+		if (await isAndroid()) await ensureReminderChannel(reminder.channelName);
+		await LocalNotifications.schedule({
+			notifications: [
+				{
+					id: reminderIdForTask(reminder.taskId),
+					title: reminder.title,
+					body: reminder.body,
+					channelId: REMINDER_CHANNEL_ID,
+					extra: { taskId: reminder.taskId }
+				}
+			]
+		});
+	});
+}
+
 /**
  * Cancel every planned reminder: logout, account deletion, data wipe. Runs
  * before the hard redirect, so the next account never inherits the previous
