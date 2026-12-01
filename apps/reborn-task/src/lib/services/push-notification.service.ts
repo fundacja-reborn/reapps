@@ -295,6 +295,31 @@ class PushNotificationService {
 		}
 	}
 
+	/**
+	 * Show a task's reminder now, from the page: its time had already passed
+	 * when the task was saved here (`isReminderPassedAtSave`), so neither the
+	 * service worker nor the server schedule it. Same look, tap target and
+	 * `task-<id>` tag as both scheduled paths, so the browser keeps one
+	 * notification per task. Nothing goes to the server. Never throws.
+	 */
+	async showReminderNow(reminder: { taskId: string; title: string; body: string }): Promise<boolean> {
+		if (!this.isSupported() || Notification.permission !== 'granted') return false;
+		try {
+			const registration = await navigator.serviceWorker.ready;
+			await registration.showNotification(reminder.title, {
+				body: reminder.body,
+				icon: `${PUBLIC_BASE_PATH}/icons/icon-192.png`,
+				badge: `${PUBLIC_BASE_PATH}/icons/icon-192.png`,
+				data: { url: `${PUBLIC_BASE_PATH}/tasks/${reminder.taskId}` },
+				tag: `task-${reminder.taskId}`
+			});
+			return true;
+		} catch (error: unknown) {
+			logger.warn('Immediate reminder failed:', error);
+			return false;
+		}
+	}
+
 	/** Cancel a single scheduled notification on the SW (local path only). */
 	async cancelNotification(taskId: string): Promise<void> {
 		if (!this.isSupported()) return;
