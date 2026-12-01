@@ -2,6 +2,7 @@ import { writable, derived, get } from 'svelte/store';
 import { browser } from '$app/environment';
 import { noteStore, folderStore, tagStore } from '@reborn/storage';
 import type { SyncErrorCode } from '@reborn/types';
+import { recheckWhenSyncIsSlow } from '@reborn/platform';
 import {
   connectivity,
   connectivityStore,
@@ -78,6 +79,11 @@ if (browser && connectivityStore) {
 // ── Sync progress (set by sync service) ─────────────────────────
 
 export const isSyncing = writable(false);
+
+// A sync still running after a few seconds may be waiting on a network that
+// only looks connected (a VPN with no upstream): check connectivity then, so
+// "offline" shows within seconds instead of after the request timeout.
+if (browser && connectivityStore) recheckWhenSyncIsSlow(isSyncing, connectivityStore);
 // Determinate progress for the notes phase of a pull (paginated delta sync):
 // {done, total} as pages land, or null when no pull is counting. Set by
 // notes-sync.service's pullNotes, cleared in runPullFromServer's finally. Read

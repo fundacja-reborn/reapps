@@ -1,3 +1,4 @@
+import { untilAborted } from '@reborn/utils';
 import { withRefreshLock } from './refresh-lock';
 
 /**
@@ -151,11 +152,17 @@ export function createAuthFetch(config: AuthFetchConfig): AuthFetch {
 
     let refreshRes: Response;
     try {
-      refreshRes = await fetchImpl(config.refreshUrl, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: requestBody
-      });
+      // Same budget as a request: a refresh must not hang either.
+      const signal = AbortSignal.timeout(timeoutMs);
+      refreshRes = await untilAborted(
+        fetchImpl(config.refreshUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: requestBody,
+          signal
+        }),
+        signal
+      );
     } catch (err) {
       // Network error / DNS / timeout — server is unreachable, not an expiry.
       throw new TransientRefreshError(
@@ -293,7 +300,8 @@ export function createAuthFetch(config: AuthFetchConfig): AuthFetch {
     }
 
     const signal = buildSignal(init);
-    const response = await fetchImpl(input, { ...init, headers, signal });
+    // untilAborted: the native shells' fetch ignores the signal for writes.
+    const response = await untilAborted(fetchImpl(input, { ...init, headers, signal }), signal);
 
     if (response.status !== 401) return response;
 
@@ -319,7 +327,7 @@ export function createAuthFetch(config: AuthFetchConfig): AuthFetch {
     // retry inherits the caller's cancellation / timeout budget.
     const retryHeaders = new Headers(init?.headers);
     retryHeaders.set('Authorization', `Bearer ${newToken}`);
-    return fetchImpl(input, { ...init, headers: retryHeaders, signal });
+    return untilAborted(fetchImpl(input, { ...init, headers: retryHeaders, signal }), signal);
   }) as AuthFetch;
 
   authFetch.refresh = refresh;

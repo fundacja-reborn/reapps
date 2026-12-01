@@ -24,16 +24,29 @@ import type {
 } from '../types';
 
 /**
- * Device connectivity via `@capacitor/network`, replacing the web HTTP probe
- * (which is meaningless in the shell - local assets answer same-origin
- * regardless of upstream).
+ * Device connectivity in the shell. `@capacitor/network` gives the system's
+ * view: "not connected" is trusted at once (airplane mode). "Connected" is not
+ * proof: a VPN whose tunnel has no upstream (Proton with airplane mode on, kill
+ * switch) keeps the system connected while nothing gets through, and sync
+ * waited on requests that never came back (2026-12-01).
+ *
+ * With a `probe` (an HTTP check of the remote API: the app passes
+ * `getConnectivity` from `@reborn/api-client`, as the desktop shell does), a
+ * connected system follows the probe; every system change, `refresh()` and
+ * failed request re-checks it. The probe goes to the remote API, never to the
+ * shell's own origin, whose local assets answer regardless of upstream.
+ * Without a probe: the system state alone.
  */
 class NativeNetwork implements PlatformNetwork {
+  /** The system's view; null until the plugin answered. */
+  private connected: boolean | null = null;
   private state: NetworkState = { status: 'unknown', lastProbeAt: null };
   private listeners = new Set<(state: NetworkState) => void>();
   private removeListener: (() => void) | null = null;
+  private readonly removeProbeListener: (() => void) | null;
 
-  constructor() {
+  constructor(private readonly probe: PlatformNetwork | null = null) {
+    this.removeProbeListener = probe ? probe.subscribe(() => this.publish()) : null;
     void this.init();
   }
 
@@ -41,9 +54,9 @@ class NativeNetwork implements PlatformNetwork {
     try {
       const { Network } = await import('@capacitor/network');
       const status = await Network.getStatus();
-      this.set(status.connected);
+      this.setConnected(status.connected);
       const handle = await Network.addListener('networkStatusChange', (s) =>
-        this.set(s.connected)
+        this.setConnected(s.connected)
       );
       this.removeListener = () => void handle.remove();
     } catch {
@@ -52,10 +65,24 @@ class NativeNetwork implements PlatformNetwork {
     }
   }
 
-  private set(connected: boolean): void {
-    const status: NetworkState['status'] = connected ? 'online' : 'offline';
+  /** A system state came in: connected means "check that it really is". */
+  private setConnected(connected: boolean): void {
+    this.connected = connected;
+    if (connected) void this.probe?.refresh();
+    this.publish();
+  }
+
+  private publish(): void {
+    let status: NetworkState['status'];
+    let lastProbeAt: number | null;
+    if (this.connected === false || !this.probe) {
+      status = this.connected === null ? 'unknown' : this.connected ? 'online' : 'offline';
+      lastProbeAt = this.connected === null ? null : Date.now();
+    } else {
+      ({ status, lastProbeAt } = this.probe.getState());
+    }
     const changed = status !== this.state.status;
-    this.state = { status, lastProbeAt: Date.now() };
+    this.state = { status, lastProbeAt };
     if (changed) for (const listener of [...this.listeners]) listener(this.state);
   }
 
@@ -74,21 +101,28 @@ class NativeNetwork implements PlatformNetwork {
   async refresh(): Promise<boolean> {
     try {
       const { Network } = await import('@capacitor/network');
-      const status = await Network.getStatus();
-      this.set(status.connected);
-      return status.connected;
+      this.connected = (await Network.getStatus()).connected;
     } catch {
+      // Keep the last known system state.
+    }
+    if (this.connected === false || !this.probe) {
+      this.publish();
       return this.state.status !== 'offline';
     }
+    const ok = await this.probe.refresh();
+    this.publish();
+    return ok;
   }
 
   markFailure(): void {
-    // Connectivity comes from the OS, not from request outcomes - nothing to do.
+    // A failed request while the system says "connected": check the API.
+    if (this.connected !== false) this.probe?.markFailure();
   }
 
   destroy(): void {
     this.removeListener?.();
     this.removeListener = null;
+    this.removeProbeListener?.();
     this.listeners.clear();
   }
 }
@@ -262,11 +296,25 @@ function createNativeDeepLinks(): PlatformDeepLinks {
 }
 
 /** Assemble the Capacitor platform. Network is device-based, so no options needed. */
-export function createCapacitorPlatform(): Platform {
+/** Options of {@link createCapacitorPlatform}. */
+export interface CapacitorPlatformOptions {
+  /**
+   * HTTP check of the remote API (the app's `getConnectivity` bound to the
+   * API's `/health`). Without it connectivity is the system's view alone, which
+   * a VPN with no upstream reports as online.
+   */
+  probe?: PlatformNetwork;
+}
+
+export function createCapacitorPlatform(options: CapacitorPlatformOptions = {}): Platform {
+  const network = new NativeNetwork(options.probe ?? null);
+  const lifecycle = createNativeLifecycle();
+  // Back in the foreground: the network may have changed while away.
+  if (options.probe) lifecycle.onResume(() => void network.refresh());
   return {
     isNative: true,
-    network: new NativeNetwork(),
-    lifecycle: createNativeLifecycle(),
+    network,
+    lifecycle,
     backButton: createNativeBackButton(),
     deepLinks: createNativeDeepLinks()
   };

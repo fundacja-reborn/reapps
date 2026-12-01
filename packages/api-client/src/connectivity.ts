@@ -13,7 +13,7 @@
  * `markFailure()` to trigger an immediate re-probe.
  */
 
-import { createLogger } from '@reborn/utils';
+import { createLogger, untilAborted } from '@reborn/utils';
 
 const logger = createLogger('Connectivity');
 
@@ -48,21 +48,19 @@ export async function probeOnline(
   timeoutMs: number = DEFAULT_PROBE_TIMEOUT_MS
 ): Promise<boolean> {
   if (typeof fetch === 'undefined') return false;
+  // untilAborted: the budget holds even where fetch ignores the signal.
+  const probe = (method: 'HEAD' | 'GET') => {
+    const signal = AbortSignal.timeout(timeoutMs);
+    return untilAborted(
+      fetch(endpoint, { method, cache: 'no-store', credentials: 'omit', signal }),
+      signal
+    );
+  };
   try {
-    const res = await fetch(endpoint, {
-      method: 'HEAD',
-      cache: 'no-store',
-      credentials: 'omit',
-      signal: AbortSignal.timeout(timeoutMs),
-    });
+    const res = await probe('HEAD');
     if (res.ok) return true;
     if (res.status === 404 || res.status === 405) {
-      const getRes = await fetch(endpoint, {
-        method: 'GET',
-        cache: 'no-store',
-        credentials: 'omit',
-        signal: AbortSignal.timeout(timeoutMs),
-      });
+      const getRes = await probe('GET');
       return getRes.ok;
     }
     return false;
