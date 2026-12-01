@@ -43,14 +43,14 @@ export function isEmbeddedWebKit(
   return /Apple Computer/.test(nav.vendor ?? '') && !/\bVersion\/\d/.test(nav.userAgent ?? '');
 }
 
-interface ScrollPosition {
+export interface ScrollPosition {
   node: Element;
   top: number;
   left: number;
 }
 
 /** Scroll positions of `dom` and every ancestor (through shadow roots). */
-function readScrollStack(dom: Element): ScrollPosition[] {
+export function readScrollStack(dom: Element): ScrollPosition[] {
   const stack: ScrollPosition[] = [];
   for (let cur: Node | null = dom; cur; ) {
     if (cur.nodeType === Node.ELEMENT_NODE) {
@@ -62,7 +62,8 @@ function readScrollStack(dom: Element): ScrollPosition[] {
   return stack;
 }
 
-function restoreScrollStack(stack: ScrollPosition[]): void {
+/** Put back the positions read by {@link readScrollStack}. */
+export function restoreScrollStack(stack: ScrollPosition[]): void {
   for (const { node, top, left } of stack) {
     if (node.scrollTop !== top) node.scrollTop = top;
     if (node.scrollLeft !== left) node.scrollLeft = left;
