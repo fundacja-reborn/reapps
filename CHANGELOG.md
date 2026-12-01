@@ -7,7 +7,7 @@
 ### 🩹 Fixes
 
 - **deps:** pin cross-spawn to 7.1.2 for GHSA-ghv9-86vm-4v8m ([#680](https://github.com/fundacja-reborn/reapps/pull/680))
-- **deps:** override glob 14.0.7 and minimatch 11.0.9 for three GHSAs ([#688](https://github.com/fundacja-reborn/reapps/pull/688), [#302](https://github.com/fundacja-reborn/reapps/issues/302), [#303](https://github.com/fundacja-reborn/reapps/issues/303), [#282](https://github.com/fundacja-reborn/reapps/issues/282))
+- **deps:** override glob 14.0.7 and minimatch 11.0.9 for three GHSAs ([#688](https://github.com/fundacja-reborn/reapps/pull/688))
 - **notes:** no empty gap under the table of contents in Preview ([#682](https://github.com/fundacja-reborn/reapps/pull/682), [#557](https://github.com/fundacja-reborn/reapps/issues/557))
 - **notes:** first tap on a code block in Firefox puts the caret on the tapped character ([#685](https://github.com/fundacja-reborn/reapps/pull/685), [#676](https://github.com/fundacja-reborn/reapps/issues/676))
 - **notes:** keep the tapped code line in view when a block above folds ([#687](https://github.com/fundacja-reborn/reapps/pull/687), [#675](https://github.com/fundacja-reborn/reapps/issues/675), [#676](https://github.com/fundacja-reborn/reapps/issues/676))
