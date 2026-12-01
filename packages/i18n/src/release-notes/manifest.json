@@ -1,5 +1,72 @@
 [
   {
+    "version": "0.62.0",
+    "date": "2026-12-01",
+    "items": [
+      {
+        "id": "0.62.0-whats-new-quiet",
+        "category": "improved",
+        "highlight": true,
+        "apps": [
+          "notes",
+          "task"
+        ],
+        "platforms": "all"
+      },
+      {
+        "id": "0.62.0-time-suggestion",
+        "category": "improved",
+        "apps": [
+          "task"
+        ],
+        "platforms": "all"
+      },
+      {
+        "id": "0.62.0-offline-vpn",
+        "category": "fixed",
+        "apps": [
+          "notes",
+          "task"
+        ],
+        "platforms": "all"
+      },
+      {
+        "id": "0.62.0-reminder-passed",
+        "category": "fixed",
+        "apps": [
+          "task"
+        ],
+        "platforms": "all"
+      },
+      {
+        "id": "0.62.0-code-block-jump",
+        "category": "fixed",
+        "apps": [
+          "notes"
+        ],
+        "platforms": "all"
+      },
+      {
+        "id": "0.62.0-toc-gap",
+        "category": "fixed",
+        "apps": [
+          "notes"
+        ],
+        "platforms": "all"
+      },
+      {
+        "id": "0.62.0-firefox-first-tap",
+        "category": "fixed",
+        "apps": [
+          "notes"
+        ],
+        "platforms": [
+          "web"
+        ]
+      }
+    ]
+  },
+  {
     "version": "0.61.1",
     "date": "2026-11-30",
     "items": [
