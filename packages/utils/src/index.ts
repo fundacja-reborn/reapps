@@ -22,6 +22,9 @@ export * from './search-text';
 // DOM helpers (browser only)
 export * from './dom';
 
+// A promise that gives up when its abort signal fires
+export * from './abort';
+
 // Re-export commonly used functions for convenience
 export { createLogger, LoggerGlobal, LOG_LEVELS } from './logger';
 export {

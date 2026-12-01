@@ -1,4 +1,4 @@
-import { createLogger } from '@reborn/utils';
+import { createLogger, untilAborted } from '@reborn/utils';
 import type {
   ApiClientConfig,
   ApiResponse,
@@ -155,12 +155,16 @@ export class ApiClient {
       const controller = config.cancelToken || new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), this.config.timeout);
 
-      // Make the request
-      let response = await fetch(fullUrl, {
-        ...requestConfig,
-        signal: controller.signal,
-        credentials: 'include' // Important: include cookies in requests
-      });
+      // Make the request. untilAborted: in the native shells Capacitor's fetch
+      // ignores the signal for writes, so the timeout would never end them.
+      let response = await untilAborted(
+        fetch(fullUrl, {
+          ...requestConfig,
+          signal: controller.signal,
+          credentials: 'include' // Important: include cookies in requests
+        }),
+        controller.signal
+      );
 
       // Refresh-on-401: if a non-auth endpoint returns 401, give the caller a
       // chance to refresh the access token, then retry the request once with
@@ -189,11 +193,14 @@ export class ApiClient {
 
         if (unauthorizedResult === 'refreshed') {
           requestConfig = await buildRequestConfig();
-          response = await fetch(fullUrl, {
-            ...requestConfig,
-            signal: controller.signal,
-            credentials: 'include'
-          });
+          response = await untilAborted(
+            fetch(fullUrl, {
+              ...requestConfig,
+              signal: controller.signal,
+              credentials: 'include'
+            }),
+            controller.signal
+          );
         } else if (unauthorizedResult === 'session-expired') {
           this.config.onSessionExpired();
         }

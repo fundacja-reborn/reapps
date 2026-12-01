@@ -1,5 +1,8 @@
 import { derived } from 'svelte/store';
+import { browser } from '$app/environment';
+import { recheckWhenSyncIsSlow } from '@reborn/platform';
 import { isOnline } from './network.store';
+import { connectivityStore } from './connectivity.store';
 import { syncProgress, lastSyncedAt } from '$lib/services/sync.service';
 import { pendingOperations, failedOperations } from './offline-operations.store';
 import { sessionExpired } from './session-expired.store';
@@ -7,6 +10,16 @@ import { localOnly } from './local-mode.store';
 import { errorCount } from './sync-errors.store';
 
 export { lastSyncedAt };
+
+// A sync still running after a few seconds may be waiting on a network that
+// only looks connected (a VPN with no upstream): check connectivity then, so
+// "offline" shows within seconds instead of after the request timeout.
+if (browser && connectivityStore) {
+	recheckWhenSyncIsSlow(
+		derived(syncProgress, ($p) => $p.isInProgress),
+		connectivityStore
+	);
+}
 
 export type SyncStatusType =
 	| 'synced'
