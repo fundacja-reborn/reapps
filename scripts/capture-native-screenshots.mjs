@@ -88,10 +88,11 @@ const NOTES_SCREENS = [
 ];
 
 /**
- * re/task: the store set as it went to Google Play on 2026-12-01, so the
- * App Store set matches it - the same 8 shots, in the same order, each in
- * the theme it has there (6 light, 2 dark). A screen with `themes` is taken
- * only in those rounds; --all-themes takes every screen in both.
+ * re/task: the Google Play store set (2026-12-01), so the App Store set
+ * matches it - the same 8 shots, in the same order, each in its theme: 7
+ * light and the last one dark (light shots read better, one dark shot is
+ * enough to show the dark theme). A screen with `themes` is taken only in
+ * those rounds; --all-themes takes every screen in both.
  *
  * The seed has no task due today, so there is no Today shot; its due dates
  * are relative to the day it ran (1 to 21 days ahead, one overdue). Lists,
@@ -116,7 +117,7 @@ const TASK_SCREENS = [
   },
   {
     id: 'share',
-    themes: ['dark'],
+    themes: ['light'],
     say: 'Open "Prepare quarterly presentation", tap the share icon in its header: the "Share task read-only" window (do not tap Create link)'
   },
   {
