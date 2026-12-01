@@ -227,6 +227,9 @@ function countNewlines(s: string): number {
   return n;
 }
 
+/** One padding line of {@link toEditableTocBlock}: renders nothing, is not blank. */
+const TOC_PAD_LINE = '<!---->';
+
 /** The Markdown between the markers (`**Title**` + list), or `null` when there is no block. */
 export function tocInnerMarkdown(content: string): string | null {
   const m = content.match(TOC_BLOCK_RE);
@@ -249,10 +252,16 @@ export function tocInnerMarkdown(content: string): string | null {
  * `innerHtml` is the already-rendered (marked) title + list, so link labels keep
  * full Markdown fidelity; its newlines are collapsed so the `<nav>` stays a
  * single block. `buttonsHtml` is injected right after the opening tag (the
- * toolbar). Trailing newlines pad the replacement to the original block's newline
- * count, so every source line AFTER the TOC keeps its number and split-view
- * scroll-sync stays aligned. A function replacement keeps `$` sequences in the
- * HTML literal (not treated as `String.replace` patterns).
+ * toolbar). A function replacement keeps `$` sequences in the HTML literal (not
+ * treated as `String.replace` patterns).
+ *
+ * The replacement spans as many lines as the original block, so every source
+ * line AFTER the TOC keeps its number and split-view scroll-sync stays aligned.
+ * The padding lines are empty comments (`<!---->`, removed by the sanitizer),
+ * not blank lines: they continue the `<nav>` HTML block, so the TOC token covers
+ * the block's own lines. Blank lines there would count as the user's extra blank
+ * lines (`markExtraBlankLines`, kept by default) and leave one empty line per TOC
+ * entry under the TOC in Preview.
  *
  * Read-only renderers (snapshot, history) never call this - their markers are
  * just stripped by the sanitizer, leaving a plain bold title + list.
@@ -260,7 +269,7 @@ export function tocInnerMarkdown(content: string): string | null {
 export function toEditableTocBlock(content: string, innerHtml: string, buttonsHtml: string): string {
   const m = content.match(TOC_BLOCK_RE);
   if (!m) return content;
-  const pad = '\n'.repeat(countNewlines(m[0]));
+  const pad = `\n${TOC_PAD_LINE}`.repeat(countNewlines(m[0]));
   const nav = `<nav class="note-toc" data-note-toc>${buttonsHtml}${innerHtml.replace(/\s*\n\s*/g, ' ').trim()}</nav>`;
   return content.replace(TOC_BLOCK_RE, () => nav + pad);
 }

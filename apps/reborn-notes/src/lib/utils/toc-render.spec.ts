@@ -11,6 +11,9 @@ import { Marked } from 'marked';
 import DOMPurify from 'dompurify';
 
 import { applyToc, tocInnerMarkdown, toEditableTocBlock } from './toc';
+import { markExtraBlankLines } from './blank-lines';
+import { createMarkdownListRenderers } from './markdown-to-html';
+import { annotateTopLevelLines, type AnnotatedToken } from './source-line';
 
 const ALLOWED_URI =
   /^(?:(?:(?:f|ht)tps?|mailto|tel|callto|sms|cid|xmpp|note):|[^a-z]|[a-z+.\-]+(?:[^a-z+.\-:]|$))/i; // eslint-disable-line no-useless-escape
@@ -73,5 +76,55 @@ describe('editable TOC survives marked + DOMPurify', () => {
     expect(root.querySelector('nav.note-toc h2')).toBeNull();
     // The bold TOC title is a <strong>, never a heading (no outline/anchor pollution).
     expect(root.querySelector('nav.note-toc strong')).not.toBeNull();
+  });
+});
+
+/**
+ * MarkdownPreview with "Keep extra blank lines" on (the default): the padding
+ * that keeps the source lines aligned must not render as blank lines. It used
+ * to be one blank line per line of the TOC block, which left a long empty gap
+ * under a large TOC (2026-12-01, a 60-line TOC gave 60 empty lines).
+ */
+describe('editable TOC with kept blank lines', () => {
+  const headings = Array.from({ length: 30 }, (_, i) => `## Section ${i + 1}`).join('\n\n');
+  const content = applyToc(`# Doc\n\n${headings}\n`, { title: 'Contents' })!;
+
+  function renderWithBlankLines(source: string): { html: string; tokens: AnnotatedToken[] } {
+    const preview = new Marked({ gfm: true, breaks: true });
+    preview.use({ renderer: createMarkdownListRenderers().renderer });
+    const inner = tocMd.parse(tocInnerMarkdown(source)!) as string;
+    const tokens = preview.lexer(toEditableTocBlock(source, inner, buttons)) as AnnotatedToken[];
+    annotateTopLevelLines(tokens);
+    markExtraBlankLines(tokens);
+    return { html: sanitize(preview.parser(tokens) as string), tokens };
+  }
+
+  it('renders no empty lines under the TOC', () => {
+    const root = document.createElement('div');
+    root.innerHTML = renderWithBlankLines(content).html;
+    expect(root.querySelector('.md-blank-lines')).toBeNull();
+    // The padding comments are gone after the sanitizer.
+    const comments = document.createTreeWalker(root, NodeFilter.SHOW_COMMENT);
+    expect(comments.nextNode()).toBeNull();
+    expect(root.querySelector('nav.note-toc')!.nextElementSibling!.tagName).toBe('H2');
+  });
+
+  it('keeps an extra blank line the user typed after the TOC', () => {
+    const spaced = content.replace('<!-- /toc -->\n\n', '<!-- /toc -->\n\n\n');
+    const root = document.createElement('div');
+    root.innerHTML = renderWithBlankLines(spaced).html;
+    const spacer = root.querySelector('nav.note-toc + .md-blank-lines');
+    expect(spacer?.querySelectorAll('br').length).toBe(1);
+  });
+
+  it('maps the TOC token to the TOC lines and keeps the lines after it', () => {
+    const { tokens } = renderWithBlankLines(content);
+    const lines = content.split('\n');
+    const open = lines.indexOf('<!-- toc -->') + 1;
+    const close = lines.indexOf('<!-- /toc -->') + 1;
+    const toc = tokens.find((t) => t.type === 'html')!;
+    expect([toc._line, toc._endLine]).toEqual([open, close]);
+    const first = tokens.find((t) => t.type === 'heading' && t.raw === '## Section 1')!;
+    expect(first._line).toBe(lines.indexOf('## Section 1') + 1);
   });
 });
