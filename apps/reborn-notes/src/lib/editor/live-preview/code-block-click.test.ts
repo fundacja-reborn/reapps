@@ -17,6 +17,17 @@ type CaretAt = (x: number, y: number) => { offsetNode: Node; offset: number } | 
 const caretHost = document as unknown as { caretPositionFromPoint?: CaretAt };
 const originalCaret = caretHost.caretPositionFromPoint;
 
+/**
+ * The line correction is measured one frame later (after CodeMirror's own
+ * scroll anchoring). The tests run animation frames at once.
+ */
+function framesNow(): void {
+  vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+    callback(0);
+    return 0;
+  });
+}
+
 describe('codeBlockBodyAt', () => {
   it('gives the code between the fences, as the widget shows it', () => {
     const doc = 'Intro\n\n```js\nconst a = 1;\nconst b = 2;\n```\n\nAfter';
@@ -100,9 +111,11 @@ describe('codeBlockClickSelection (in the editor)', () => {
     view?.destroy();
     view = null;
     caretHost.caretPositionFromPoint = originalCaret;
+    vi.restoreAllMocks();
   });
 
   function mount(text: string): EditorView {
+    framesNow();
     const state = EditorState.create({
       doc: text,
       extensions: [getMarkdownExtension(), createLivePreviewExtension()]
@@ -181,6 +194,42 @@ describe('codeBlockClickSelection (in the editor)', () => {
     expect(requestMeasure).toHaveBeenCalledTimes(1);
   });
 
+  it('measures the line correction a frame later, after CodeMirror keeps its top line', () => {
+    // Measuring in the click's own cycle corrected a block folding ABOVE the
+    // clicked one a second time, on top of CodeMirror's anchoring.
+    const text = '```\nfirst line\nsecond line\n```\n';
+    const editor = mount(text);
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+      frames.push(callback);
+      return frames.length;
+    });
+    const code = editor.contentDOM.querySelector('.cm-lp-codeblock code')!;
+    caretHost.caretPositionFromPoint = () => ({ offsetNode: code.firstChild!, offset: 3 });
+    const requestMeasure = vi.spyOn(editor, 'requestMeasure');
+    const event = new MouseEvent('mousedown', { button: 0, detail: 1 });
+    Object.defineProperty(event, 'target', { value: code });
+    const style = editor.state
+      .facet(EditorView.mouseSelectionStyle)
+      .map((make) => make(editor, event))
+      .find((s) => s !== null)!;
+    const selection = style.get(event, false, false);
+    style.update({
+      docChanged: false,
+      transactions: [
+        editor.state.update({
+          selection: EditorSelection.create(selection.ranges),
+          userEvent: 'select.pointer'
+        })
+      ]
+    } as unknown as ViewUpdate);
+    const corrections = () => requestMeasure.mock.calls.filter(([request]) => request).length;
+    expect(corrections()).toBe(0);
+    expect(frames).toHaveLength(1);
+    frames[0](0);
+    expect(corrections()).toBe(1);
+  });
+
   it('leaves shift-clicks and double clicks to CodeMirror', () => {
     const editor = mount('```\ncode\n```\n');
     const code = editor.contentDOM.querySelector('.cm-lp-codeblock code')!;
@@ -210,6 +259,7 @@ describe('codeBlockTapSelection (in the editor)', () => {
 
   function mount(text: string): EditorView {
     vi.spyOn(Date, 'now').mockImplementation(() => now);
+    framesNow();
     const state = EditorState.create({
       doc: text,
       extensions: [getMarkdownExtension(), createLivePreviewExtension()]
