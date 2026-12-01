@@ -29,15 +29,23 @@
  *   node scripts/capture-native-screenshots.mjs --platform=android
  *   node scripts/capture-native-screenshots.mjs --platform=ios --themes=light
  *   node scripts/capture-native-screenshots.mjs --platform=macos
+ *   node scripts/capture-native-screenshots.mjs --app=task --platform=android
  *
  * Options:
  *   --platform=android|ios|macos   required
+ *   --app=notes|task         whose screens to list (default notes); re/task has
+ *                            no desktop app, so not with macos
  *   --bundle-id=<id>         macOS: the running app (default eu.reapps.notes.dev)
  *   --lang=<code>            only names the output folder (default en); the UI
  *                            language is whatever the device and the account use
- *   --themes=light,dark      which rounds to run (default light,dark)
+ *   --themes=light,dark      which rounds to run (default light,dark); a screen
+ *                            with its own themes (the re/task store set) is
+ *                            taken only in those rounds
+ *   --all-themes             every screen in every round, ignoring the themes
+ *                            set per screen
  *   --device=<id>            adb serial or simulator UDID when several are running
- *   --out=<dir>              output directory (default tmp/screenshots/native)
+ *   --out=<dir>              output directory (default tmp/screenshots/native,
+ *                            tmp/screenshots/native-task for re/task)
  *   --no-status-bar          leave the status bar as it is
  *   --list                   print the screens, then exit
  *
@@ -56,10 +64,11 @@ import { fileURLToPath } from 'node:url';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 /**
- * Screens in store order: the first two are the ones a store shows in search
- * results. Titles are the English seed titles (packages/database/src/seed-data.ts).
+ * Screens in store order, per app: the first two are the ones a store shows in
+ * search results. Titles are the English seed titles
+ * (packages/database/src/seed-data.ts).
  */
-const SCREENS = [
+const NOTES_SCREENS = [
   { id: 'note-list', say: 'Note list: tap the book icon (All Notes), scroll to the top' },
   {
     id: 'note',
@@ -77,6 +86,61 @@ const SCREENS = [
   { id: 'search', say: 'Search: tap the magnifier icon, type a word (for example "plan")' },
   { id: 'history', say: 'Version history of a note (optional, s to skip)' }
 ];
+
+/**
+ * re/task: the Google Play store set (2026-12-01), so the App Store set
+ * matches it - the same 8 shots, in the same order, each in its theme: 7
+ * light and the last one dark (light shots read better, one dark shot is
+ * enough to show the dark theme). A screen with `themes` is taken only in
+ * those rounds; --all-themes takes every screen in both.
+ *
+ * The seed has no task due today, so there is no Today shot; its due dates
+ * are relative to the day it ran (1 to 21 days ahead, one overdue). Lists,
+ * Starred and Search were left out of the store set: the account's default
+ * list carries its own name, and Starred and Search show one or two rows.
+ */
+const TASK_SCREENS = [
+  {
+    id: 'task-list',
+    themes: ['light'],
+    say: 'All tasks: the task list from the top, with due dates and stars'
+  },
+  {
+    id: 'task-detail',
+    themes: ['light'],
+    say: 'Open "Prepare quarterly presentation": the description, the subtasks and the due date on screen'
+  },
+  {
+    id: 'upcoming',
+    themes: ['light'],
+    say: 'Upcoming: tap the calendar icon, the tasks of the coming days'
+  },
+  {
+    id: 'share',
+    themes: ['light'],
+    say: 'Open "Prepare quarterly presentation", tap the share icon in its header: the "Share task read-only" window (do not tap Create link)'
+  },
+  {
+    id: 'reminders',
+    themes: ['light'],
+    say: 'Settings > Notifications, with "Receive notifications from the app" on'
+  },
+  {
+    id: 'security',
+    themes: ['light'],
+    say: 'Settings, scrolled so the Security section is on screen (App Lock, Password, Backup Codes, Two-Factor Authentication)'
+  },
+  {
+    id: 'active-shares',
+    themes: ['light'],
+    say:
+      'Active shares: first share two tasks (open the task > share icon > Create link), for example "Prepare quarterly presentation" and "Update API documentation", then tap the share icon in the side bar.\n' +
+      'After Enter, delete both links in this window (bin icon): they are public until they expire, and the dark round should show the same list as the light one'
+  },
+  { id: 'task-list', themes: ['dark'], say: 'All tasks from the top again, as in the first shot' }
+];
+
+const SCREENS_BY_APP = { notes: NOTES_SCREENS, task: TASK_SCREENS };
 
 // ---------------------------------------------------------------- arguments
 
@@ -98,9 +162,18 @@ function fail(message) {
 
 const args = parseArgs(process.argv.slice(2));
 
+const app = typeof args.app === 'string' ? args.app : 'notes';
+if (!(app in SCREENS_BY_APP)) fail('--app=notes or --app=task');
+const SCREENS = SCREENS_BY_APP[app];
+
+/** The rounds a screen is taken in: its own themes, or both. */
+const themesOf = (screen) =>
+  args['all-themes'] || !screen.themes ? ['light', 'dark'] : screen.themes;
+
 if (args.list) {
   for (const [index, screen] of SCREENS.entries()) {
-    console.log(`${String(index + 1).padStart(2, '0')}-${screen.id}: ${screen.say}`);
+    const number = String(index + 1).padStart(2, '0');
+    console.log(`${number}-${screen.id} [${themesOf(screen).join(', ')}]: ${screen.say}`);
   }
   process.exit(0);
 }
@@ -109,6 +182,7 @@ const platform = args.platform;
 if (!['android', 'ios', 'macos'].includes(platform)) {
   fail('--platform=android, --platform=ios or --platform=macos');
 }
+if (app === 'task' && platform === 'macos') fail('re/task has no macOS app');
 const lang = typeof args.lang === 'string' ? args.lang : 'en';
 if (!/^[a-z]{2}(-[A-Za-z]{2,4})?$/.test(lang)) fail('--lang must look like "en" or "pt-BR"');
 const themes = String(args.themes ?? 'light,dark')
@@ -118,7 +192,8 @@ for (const theme of themes) {
   if (theme !== 'light' && theme !== 'dark') fail('--themes takes light and/or dark');
 }
 const requestedDevice = typeof args.device === 'string' ? args.device : null;
-const outDir = resolve(ROOT, String(args.out ?? 'tmp/screenshots/native'), platform, lang);
+const defaultOut = app === 'task' ? 'tmp/screenshots/native-task' : 'tmp/screenshots/native';
+const outDir = resolve(ROOT, String(args.out ?? defaultOut), platform, lang);
 
 // -------------------------------------------------------------------- tools
 
@@ -459,9 +534,13 @@ async function main() {
   try {
     for (const theme of themes) {
       if (quit) break;
+      // Numbers stay those of the whole list (store order) when a round
+      // takes only some of the screens.
+      const round = [...SCREENS.entries()].filter(([, screen]) => themesOf(screen).includes(theme));
+      if (round.length === 0) continue;
       device.setTheme(theme);
       console.log(`--- ${theme} theme (the app follows the system when its theme is "System") ---`);
-      for (const [index, screen] of SCREENS.entries()) {
+      for (const [index, screen] of round) {
         const name = `${String(index + 1).padStart(2, '0')}-${screen.id}-${theme}.png`;
         let duplicate = false;
         for (;;) {
