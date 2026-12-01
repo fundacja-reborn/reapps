@@ -26,7 +26,8 @@
 		Share2,
 		Heart,
 		UserPlus,
-		Lock
+		Lock,
+		Sparkles
 	} from '@lucide/svelte';
 	import {
 		overdueTasks,
@@ -37,7 +38,14 @@
 	} from '$lib/stores/decrypted-tasks.store';
 	import * as Tooltip from '@reborn/ui/components/tooltip';
 	import * as DropdownMenu from '@reborn/ui/components/dropdown-menu';
-	import { Button, Sheet, SheetContent, SheetHeader, SheetTitle } from '@reborn/ui';
+	import {
+		Button,
+		Sheet,
+		SheetContent,
+		SheetHeader,
+		SheetTitle,
+		WhatsNewUnreadDot
+	} from '@reborn/ui';
 	import { session } from '$lib/stores/auth.store';
 	import { cryptoManager } from '@reborn/crypto';
 	import { isWebLockEnabled, lockWebNow } from '$lib/services/web-lock.service';
@@ -50,6 +58,7 @@
 	import { requireActiveSession } from '$lib/utils/require-active-session';
 	import ManageSharesDialog from '$lib/components/tasks/ManageSharesDialog.svelte';
 	import AccountRequiredDialog from '$lib/components/shared/AccountRequiredDialog.svelte';
+	import { openWhatsNew, whatsNew } from '$lib/stores/whats-new.svelte';
 
 	let {
 		activeSection = $bindable<Section>('lists'),
@@ -72,6 +81,19 @@
 	const isMobileQuery = useIsMobile();
 	let loggingOut = $state(false);
 	let userSheetOpen = $state(false);
+
+	// What's new lives in the avatar menu; while release notes are unread the
+	// avatar carries a dot and its accessible name says so (the dot itself is
+	// aria-hidden there).
+	const userMenuLabel = $derived.by(() => {
+		const menu = $t('common.user_menu', { default: 'Menu użytkownika' });
+		return whatsNew.unread ? $t('whats_new.menu_unread', { values: { menu } }) : menu;
+	});
+
+	function handleOpenWhatsNew() {
+		userSheetOpen = false;
+		openWhatsNew();
+	}
 
 	// Donations page on the foundation site (EN + PL only). Plain <a target="_blank">
 	// leaves the app: new tab on web, SYSTEM browser in the native shell (the
@@ -495,13 +517,18 @@
 					type="button"
 					onclick={() => (userSheetOpen = true)}
 					class="flex h-11 w-11 md:h-9 md:w-9 items-center justify-center rounded-lg hover:bg-sidebar-accent transition-colors"
-					aria-label={$t('common.user_menu', { default: 'Menu użytkownika' })}
+					aria-label={userMenuLabel}
 				>
 					<span
-						class="flex h-8 w-8 md:h-7 md:w-7 select-none items-center justify-center rounded-full bg-primary/10
+						class="relative flex h-8 w-8 md:h-7 md:w-7 select-none items-center justify-center rounded-full bg-primary/10
 							text-xs font-semibold text-primary"
 					>
 						{getUserInitial($session.user?.username ?? null)}
+						{#if whatsNew.unread}
+							<WhatsNewUnreadDot
+								class="absolute -top-0.5 -inset-e-0.5 size-2.5 ring-2 ring-[var(--icon-rail)]"
+							/>
+						{/if}
 					</span>
 				</button>
 			{:else}
@@ -512,13 +539,18 @@
 								{...props}
 								type="button"
 								class="flex h-9 w-9 items-center justify-center rounded-lg hover:bg-sidebar-accent transition-colors"
-								aria-label={$t('common.user_menu', { default: 'Menu użytkownika' })}
+								aria-label={userMenuLabel}
 							>
 								<span
-									class="flex h-7 w-7 select-none items-center justify-center rounded-full bg-primary/10
+									class="relative flex h-7 w-7 select-none items-center justify-center rounded-full bg-primary/10
 										text-xs font-semibold text-primary"
 								>
 									{getUserInitial($session.user?.username ?? null)}
+									{#if whatsNew.unread}
+										<WhatsNewUnreadDot
+											class="absolute -top-0.5 -inset-e-0.5 size-2.5 ring-2 ring-[var(--icon-rail)]"
+										/>
+									{/if}
 								</span>
 							</button>
 						{/snippet}
@@ -551,6 +583,13 @@
 							<DropdownMenu.Item onclick={() => goto('/settings')}>
 								<Settings class="h-4 w-4" />
 								{$t('settings.app_settings')}
+							</DropdownMenu.Item>
+							<DropdownMenu.Item onclick={handleOpenWhatsNew}>
+								<Sparkles class="h-4 w-4" />
+								{$t('whats_new.title')}
+								{#if whatsNew.unread}
+									<WhatsNewUnreadDot class="ms-auto" label={$t('whats_new.unread')} />
+								{/if}
 							</DropdownMenu.Item>
 							{#if $session.isLocalOnly && cryptoManager.isLocalPasscodeEnabled()}
 								<DropdownMenu.Item onclick={handleLockNow}>
@@ -633,6 +672,13 @@
 			>
 				<Settings class="me-2 h-4 w-4" />
 				{$t('settings.app_settings')}
+			</Button>
+			<Button variant="ghost" class="w-full justify-start" onclick={handleOpenWhatsNew}>
+				<Sparkles class="me-2 h-4 w-4" />
+				{$t('whats_new.title')}
+				{#if whatsNew.unread}
+					<WhatsNewUnreadDot class="ms-auto" label={$t('whats_new.unread')} />
+				{/if}
 			</Button>
 			{#if $session.isLocalOnly && cryptoManager.isLocalPasscodeEnabled()}
 				<Button

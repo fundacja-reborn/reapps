@@ -7,7 +7,7 @@ import {
   RELEASE_NOTES,
   UPCOMING,
   compareVersions,
-  hasUnseenReleaseNotes,
+  summarizeUnseenReleaseNotes,
   selectReleases
 } from '../release-notes';
 import type { ReleaseNotesText } from '../release-notes';
@@ -51,6 +51,32 @@ describe('release-notes manifest', () => {
           for (const p of item.platforms) {
             expect(VALID_PLATFORMS.has(p), `platform ${p} (${item.id})`).toBe(true);
           }
+        }
+      }
+    }
+  });
+
+  it('highlight is either true or absent (never false or another value)', () => {
+    // The flag is an editorial opt-in: `false` would read like a decision while
+    // meaning the same as no flag, and a typo ("yes", 1) must not slip through.
+    for (const release of RELEASE_NOTES) {
+      for (const item of release.items) {
+        const raw = item as unknown as Record<string, unknown>;
+        if ('highlight' in raw) {
+          expect(raw.highlight, `highlight ${item.id}`).toBe(true);
+        }
+      }
+    }
+  });
+
+  it('items carry only known fields', () => {
+    // Catches a misspelt flag ("highlighted", "hightlight") that would silently
+    // never open the dialog.
+    const KNOWN = new Set(['id', 'category', 'apps', 'platforms', 'highlight']);
+    for (const release of RELEASE_NOTES) {
+      for (const item of release.items) {
+        for (const key of Object.keys(item)) {
+          expect(KNOWN.has(key), `unknown field "${key}" on ${item.id}`).toBe(true);
         }
       }
     }
@@ -118,14 +144,33 @@ describe('selectReleases', () => {
     expect(android.some((i) => i.id === '0.33.0-ios-2fa')).toBe(false); // ios-only
   });
 
-  it('auto-open trigger stays per-platform: web is not prompted by a native-only release', () => {
-    // 0.33.0 carries only native items for notes. A web user crossing it should
-    // NOT be auto-prompted (they cannot act on native-only changes) even though
-    // selectReleases would show those items once the dialog is open. The same
-    // window does prompt an iOS native user.
+  it('post-update trigger stays per-platform: web is not signalled by a native-only release', () => {
+    // 0.33.0 carries only native items for notes. A web user crossing it gets
+    // neither the unread dot nor the dialog (they cannot act on native-only
+    // changes) even though selectReleases shows those items once the dialog is
+    // open. The same window does signal an iOS native user.
     const win = { app: 'notes' as const, lastSeenVersion: '0.32.1', currentVersion: '0.33.0' };
-    expect(hasUnseenReleaseNotes({ ...win, platform: 'web' })).toBe(false);
-    expect(hasUnseenReleaseNotes({ ...win, platform: 'ios' })).toBe(true);
+    expect(summarizeUnseenReleaseNotes({ ...win, platform: 'web' }).notable).toBe(false);
+    expect(summarizeUnseenReleaseNotes({ ...win, platform: 'ios' }).notable).toBe(true);
+  });
+
+  it('a fix-only window stays quiet, a new/improved item lights the dot', () => {
+    // 0.61.1 has only fixes for notes; 0.61.0 adds a new item.
+    const fixesOnly = summarizeUnseenReleaseNotes({
+      app: 'notes',
+      platform: 'web',
+      lastSeenVersion: '0.61.0',
+      currentVersion: '0.61.1'
+    });
+    expect(fixesOnly).toEqual({ highlight: false, notable: false });
+
+    const withNew = summarizeUnseenReleaseNotes({
+      app: 'notes',
+      platform: 'web',
+      lastSeenVersion: '0.60.0',
+      currentVersion: '0.61.1'
+    });
+    expect(withNew.notable).toBe(true);
   });
 
   it('caps at untilVersion (frozen native bundle never shows newer notes)', () => {

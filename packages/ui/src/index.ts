@@ -375,8 +375,8 @@ export {
 } from './components/settings';
 export type { WebLockChangeResult } from './components/settings';
 
-// What's new (release notes) dialog
-export { WhatsNewDialog } from './components/whats-new';
+// What's new (release notes) dialog + unread dot for its entry points
+export { WhatsNewDialog, WhatsNewUnreadDot } from './components/whats-new';
 
 // Time Field
 export { TimeFieldInput } from './components/time-field';

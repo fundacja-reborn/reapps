@@ -32,6 +32,13 @@ export interface ReleaseItem {
   apps: ReleaseApp[];
   /** `'all'` or an explicit list of platforms. */
   platforms: ReleasePlatform[] | 'all';
+  /**
+   * Editorial "worth interrupting for" flag, chosen at the content gate (not
+   * derived from `category`). Only a highlighted item opens the What's new
+   * dialog on its own after an update; everything else waits behind the unread
+   * dot. Either `true` or absent - the integrity test rejects `false`.
+   */
+  highlight?: true;
 }
 
 export interface ReleaseEntry {

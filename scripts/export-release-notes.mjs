@@ -79,6 +79,10 @@ const releases = manifest.map((release) => ({
     category: item.category,
     apps: item.apps,
     platforms: item.platforms,
+    // Editorial "opens the in-app dialog" flag (guideline 68). Carried only when
+    // set, so the file stays as before for unflagged items; the site does not
+    // render it today - it is there for a future "highlights" view.
+    ...(item.highlight === true ? { highlight: true } : {}),
     text: Object.fromEntries(LOCALES.map((l) => [l, text[l][item.id]]))
   }))
 }));

@@ -58,7 +58,7 @@
   import { applyDocumentLocale, readDirectionOverride, type ReleasePlatform } from '@reborn/i18n';
   import { whatsNew } from '$lib/stores/whats-new.svelte';
   import { resolveWhatsNewPlatform } from '$lib/utils/whats-new-platform';
-  import { maybeShowWhatsNew } from '$lib/services/whats-new.service';
+  import { markWhatsNewSeen, maybeShowWhatsNew } from '$lib/services/whats-new.service';
   import { applyNoteLeading, applyTextSize, devicePrefs } from '$lib/stores/device-prefs.store';
   import { applyNoteFont, loadNoteFonts } from '$lib/utils/note-font';
 
@@ -165,17 +165,26 @@
     }
   });
 
-  // What's new: auto-open the dialog once the app is unlocked and showing
-  // content - never over a lock/auth screen. Mirrors the guard above: account
-  // user with the E2E key, or local-only, and not gated behind a passcode /
-  // App Lock. maybeShowWhatsNew acts at most once and only advances its baseline
-  // when it actually runs, so a still-locked session never burns the prompt.
+  // What's new: once the app is unlocked and showing content - never over a
+  // lock/auth screen - open the dialog for a highlighted update or light the
+  // unread dot (avatar menu, Settings row) for a smaller one. Mirrors the guard
+  // above: account user with the E2E key, or local-only, and not gated behind a
+  // passcode / App Lock. maybeShowWhatsNew opens at most once and the baseline
+  // moves only when the dialog is shown, so a still-locked session never burns
+  // the prompt.
   $effect(() => {
     if (!browser || !appReady || !wnPlatformReady) return;
     const unlocked = ($authStore.isAuthenticated && $authStore.hasE2E) || $authStore.isLocalOnly;
     if (!unlocked) return;
     if (cryptoManager.isLocalPasscodeLocked() || cryptoManager.isAppLockLocked()) return;
     maybeShowWhatsNew('notes', wnPlatform);
+  });
+
+  // Any way the dialog opens (automatically, avatar menu, Settings) counts as
+  // seen: advance the baseline and put the unread dot out.
+  $effect(() => {
+    if (!whatsNew.open) return;
+    untrack(() => markWhatsNewSeen('notes'));
   });
 
   // Re-decrypt all stores when E2E key becomes available (e.g. after unlock/login flow).

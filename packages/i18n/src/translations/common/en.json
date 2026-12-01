@@ -67,7 +67,11 @@
     "coming_soon": "Coming soon",
     "empty": "No release notes to show yet.",
     "show_older": "Show older updates",
-    "full_changelog": "Full changelog"
+    "full_changelog": "Full changelog",
+    "unread": "Unread updates",
+    "menu_unread": "{menu}, unread updates",
+    "auto_open": "Open automatically after important updates",
+    "auto_open_desc": "Smaller updates only add a dot next to What's new."
   },
   "dates": {
     "today": "today",

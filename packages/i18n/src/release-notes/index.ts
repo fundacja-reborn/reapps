@@ -77,21 +77,40 @@ export function getLatestReleaseVersion(): string {
   );
 }
 
+/** What the not-yet-seen release notes call for after an update. */
+export interface UnseenReleaseNotesSummary {
+  /** At least one unseen item is flagged `highlight`: open the dialog on its own. */
+  highlight: boolean;
+  /**
+   * At least one unseen item is `new`, `improved` or highlighted: light the
+   * unread dot. Fix-only releases stay quiet (the fixes are still listed the
+   * next time the dialog opens).
+   */
+  notable: boolean;
+}
+
 /**
- * Whether at least one release in the (lastSeenVersion, currentVersion] window
- * carries an item relevant to this app + platform. Manifest-only (no text load)
- * so it is cheap enough to run on every startup to decide the post-update toast.
+ * Summarize the items in the (lastSeenVersion, currentVersion] window relevant
+ * to this app + platform. Manifest-only (no text load) so it is cheap enough to
+ * run on every startup. Uses the per-platform trigger filter (`webSeesAll` off):
+ * a native-only release neither opens the dialog nor lights the dot for a web
+ * user - it simply shows up once they open the dialog.
  */
-export function hasUnseenReleaseNotes(
+export function summarizeUnseenReleaseNotes(
   opts: ReleaseFilter & { lastSeenVersion: string; currentVersion: string }
-): boolean {
+): UnseenReleaseNotesSummary {
   const { app, platform, lastSeenVersion, currentVersion } = opts;
-  return RELEASE_NOTES.some(
-    (r) =>
-      compareVersions(r.version, lastSeenVersion) > 0 &&
-      compareVersions(r.version, currentVersion) <= 0 &&
-      r.items.some((i) => itemMatches(i, app, platform))
-  );
+  const summary: UnseenReleaseNotesSummary = { highlight: false, notable: false };
+  for (const release of RELEASE_NOTES) {
+    if (compareVersions(release.version, lastSeenVersion) <= 0) continue;
+    if (compareVersions(release.version, currentVersion) > 0) continue;
+    for (const item of release.items) {
+      if (!itemMatches(item, app, platform)) continue;
+      if (item.highlight === true) summary.highlight = true;
+      if (item.highlight === true || item.category !== 'fixed') summary.notable = true;
+    }
+  }
+  return summary;
 }
 
 /**

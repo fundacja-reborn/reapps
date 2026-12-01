@@ -1,6 +1,6 @@
 <script lang="ts">
 	import '../app.css';
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import { browser } from '$app/environment';
 	import { base } from '$app/paths';
 	import { page } from '$app/stores';
@@ -23,7 +23,7 @@
 	import { taskCounts } from '$lib/stores/task-counts.store';
 	import { sharesStore } from '$lib/stores/shares.store';
 	import { whatsNew } from '$lib/stores/whats-new.svelte';
-	import { maybeShowWhatsNew } from '$lib/services/whats-new.service';
+	import { markWhatsNewSeen, maybeShowWhatsNew } from '$lib/services/whats-new.service';
 	import { applyDocumentLocale, readDirectionOverride } from '@reborn/i18n';
 	import { shareDeepLinkToRoute } from '@reborn/platform';
 	import { platform } from '$lib/platform';
@@ -148,13 +148,22 @@
 		});
 	});
 
-	// What's new: auto-open the dialog once the app is unlocked (the E2E key is
-	// available, so the user is past login/unlock and looking at content), never
-	// over a lock/auth screen. Web-only app -> platform 'web'. maybeShowWhatsNew
-	// acts at most once and only advances its baseline when it actually runs.
+	// What's new: once the app is unlocked (the E2E key is available, so the user
+	// is past login/unlock and looking at content), never over a lock/auth
+	// screen, open the dialog for a highlighted update or light the unread dot
+	// (avatar menu, Settings row) for a smaller one. Web-only app -> platform
+	// 'web'. maybeShowWhatsNew opens at most once and the baseline moves only
+	// when the dialog is shown.
 	$effect(() => {
 		if (!browser || !$session?.hasE2E) return;
 		maybeShowWhatsNew('task', 'web');
+	});
+
+	// Any way the dialog opens (automatically, avatar menu, Settings) counts as
+	// seen: advance the baseline and put the unread dot out.
+	$effect(() => {
+		if (!whatsNew.open) return;
+		untrack(() => markWhatsNewSeen('task'));
 	});
 
 	// Initialize dark mode based on user preference or system setting
