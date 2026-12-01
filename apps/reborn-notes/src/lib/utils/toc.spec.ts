@@ -203,6 +203,13 @@ describe('toEditableTocBlock', () => {
     expect(count(out)).toBe(count(inserted));
   });
 
+  it('pads with lines that are not blank, so the padding is not an extra blank line', () => {
+    const out = toEditableTocBlock(inserted, inner, buttons);
+    const replaced = out.slice(out.indexOf('<nav'), out.indexOf('\n\n## S1'));
+    expect(replaced.split('\n').slice(1).every((line) => line === '<!---->')).toBe(true);
+    expect(replaced).not.toMatch(/\n\s*\n/);
+  });
+
   it('inserts `$` sequences in the html literally (no replace-pattern expansion)', () => {
     const out = toEditableTocBlock(inserted, '<a href="#x">$&$1</a>', '$&');
     expect(out).toContain('<nav class="note-toc" data-note-toc>$&<a href="#x">$&$1</a>');
