@@ -73,7 +73,11 @@
 	onmouseenter={() => (showDeleteButton = true)}
 	onmouseleave={() => (showDeleteButton = false)}
 >
-	<div class="pt-2">
+	<!-- Flex, not a line box: an inline checkbox sits on the text baseline, and WebKit
+	     (iOS, Safari) gives the empty (unchecked) box a different baseline than the
+	     checked one with its icon, so unchecked boxes dropped below the title. h-9 =
+	     the title column's py-1.5 + one 24px line, so the box centres on the first line. -->
+	<div class="flex h-9 shrink-0 items-center">
 		<Checkbox checked={subtask.is_completed} onCheckedChange={handleComplete} {disabled} />
 	</div>
 
