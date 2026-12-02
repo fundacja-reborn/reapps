@@ -49,10 +49,45 @@ export function parseAppConfig(
     minBuild: positiveInt(record.min_build),
     recommendedBuild: positiveInt(record.recommended_build),
     storeUrl:
-      typeof record.store_url === 'string' && record.store_url.length > 0
+      typeof record.store_url === 'string' && isTrustedStoreUrl(platform, record.store_url)
         ? record.store_url
         : null
   };
+}
+
+/**
+ * The store each platform updates from. The server's `store_url` only
+ * overrides the link INSIDE that store: the gate is unclosable, so a server
+ * that could point its button anywhere (someone who took over the server)
+ * could send every user of the app to a look-alike download or sign-in page.
+ * Anything else is dropped and the caller falls back to `defaultStoreUrl`,
+ * which the app carries itself. A new store channel (F-Droid, Windows) adds
+ * its host here.
+ */
+const TRUSTED_STORES: Readonly<
+  Record<NativePlatform, { protocols: readonly string[]; host: string }>
+> = {
+  android: { protocols: ['https:'], host: 'play.google.com' },
+  ios: { protocols: ['https:'], host: 'apps.apple.com' },
+  macos: { protocols: ['https:', 'macappstore:'], host: 'apps.apple.com' }
+};
+
+/** Whether `url` is a plain link into the store of `platform`. */
+export function isTrustedStoreUrl(platform: NativePlatform, url: string): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+  const store = TRUSTED_STORES[platform];
+  return (
+    store.protocols.includes(parsed.protocol) &&
+    parsed.hostname === store.host &&
+    parsed.port === '' &&
+    parsed.username === '' &&
+    parsed.password === ''
+  );
 }
 
 /**
@@ -82,14 +117,28 @@ export function desktopUpdatePlatform(system: string | null): NativePlatform | n
 }
 
 /**
- * Store listing fallback when the server does not provide one. Android's URL
- * derives from the package id; iOS and macOS need the numeric App Store id,
- * which only exists post-publication - served via NATIVE_STORE_URL_IOS /
- * NATIVE_STORE_URL_MACOS then.
+ * App Store ids of our apps, by bundle id (assigned by App Store Connect; the
+ * iOS and the Mac app of re/notes share one record - universal purchase).
+ */
+const APP_STORE_IDS: ReadonlyMap<string, string> = new Map([
+  ['eu.reapps.notes', '6781237599'],
+  ['eu.reapps.task', '6840377160']
+]);
+
+/**
+ * The store listing the app carries itself, used when the server provides no
+ * (trusted) one. Android's URL derives from the package id; iOS and macOS need
+ * the numeric App Store id from APP_STORE_IDS. Unknown ids (a fork, a dev
+ * variant) get null, which hides the store button.
  */
 export function defaultStoreUrl(platform: NativePlatform, appId: string): string | null {
-  if (platform === 'android' && appId) {
+  if (!appId) return null;
+  if (platform === 'android') {
     return `https://play.google.com/store/apps/details?id=${encodeURIComponent(appId)}`;
   }
-  return null;
+  const appStoreId = APP_STORE_IDS.get(appId);
+  if (!appStoreId) return null;
+  // macappstore:// opens the Mac App Store app directly instead of the browser.
+  const scheme = platform === 'macos' ? 'macappstore' : 'https';
+  return `${scheme}://apps.apple.com/app/id${appStoreId}`;
 }

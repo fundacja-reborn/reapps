@@ -25,9 +25,10 @@ declare const __APP_VERSION__: string;
  *   TASK_NATIVE_RECOMMENDED_BUILD_ANDROID / _IOS
  *     below which the shell shows a one-per-session "update available" toast.
  *   TASK_NATIVE_STORE_URL_ANDROID / _IOS
- *     store listing URL override. Android falls back to the Play listing
- *     derived client-side from the package id; iOS has no derivable URL
- *     (numeric App Store id), so its update button hides until this is set.
+ *     store listing URL override. Without it the client uses the listing it
+ *     carries itself (Play from the package id, App Store from the built-in
+ *     numeric id, `defaultStoreUrl` in @reborn/platform). The client accepts
+ *     only links into the platform's own store and drops anything else.
  *
  * No DB, no auth, static per process - as cheap as /api/health.
  */
