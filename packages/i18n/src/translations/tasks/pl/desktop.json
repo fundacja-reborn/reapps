@@ -1,0 +1,25 @@
+{
+  "menu": {
+    "about": "Informacje o re/task",
+    "settings": "Ustawienia…",
+    "services": "Usługi",
+    "hide": "Ukryj re/task",
+    "hide_others": "Ukryj pozostałe",
+    "show_all": "Pokaż wszystkie",
+    "quit": "Zakończ re/task",
+    "file": "Plik",
+    "new_task": "Nowe zadanie",
+    "edit": "Edycja",
+    "undo": "Cofnij",
+    "redo": "Przywróć",
+    "cut": "Wytnij",
+    "copy": "Kopiuj",
+    "paste": "Wklej",
+    "select_all": "Zaznacz wszystko",
+    "view": "Widok",
+    "window": "Okno",
+    "minimize": "Minimalizuj okno",
+    "zoom": "Zoom",
+    "close_window": "Zamknij okno"
+  }
+}

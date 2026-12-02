@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
- * One command from a checkout to a verified Mac App Store package of the
- * re/notes desktop app (Tauri shell in apps/reborn-notes/src-tauri).
+ * One command from a checkout to a verified Mac App Store package of a desktop
+ * app: re/notes (default, Tauri shell in apps/reborn-notes/src-tauri) or
+ * re/task (--app=task, apps/reborn-task/src-tauri).
  *
  * The macOS counterpart of build-native-aab.mjs. It does the steps that are
  * easiest to get wrong by hand and then reads the finished artifact back
@@ -15,6 +16,9 @@
  *   4. checks on the result: Info.plist, signature and team, the exact set of
  *      entitlements, the embedded profile, both architectures, the API origin
  *      compiled into the binary, the installer signature.
+ *
+ * Apps (--app): notes (default) or task. Each has its own bundle identifiers,
+ * API path, nx project, provisioning profiles and build number.
  *
  * Variants:
  *   appstore      (default) the package to upload (Transporter).
@@ -43,24 +47,19 @@ import { fileURLToPath } from 'node:url';
 import { readSupportedLocales } from './supported-locales.mjs';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const APP_DIR = join(REPO_ROOT, 'apps', 'reborn-notes');
-const TAURI_DIR = join(APP_DIR, 'src-tauri');
-const BASE_CONFIG = join(TAURI_DIR, 'tauri.conf.json');
 
-/** Team of Fundacja Reborn: the iOS app and the App Store Connect record. */
+/** Team of Fundacja Reborn: the iOS apps and the App Store Connect records. */
 const TEAM_ID = '9ML434R9RK';
 
-/** The API origin of the store build, also the only HTTP capability it gets. */
-const PRODUCTION_API = 'https://reapps.eu/notes/api';
-
-/** Strings that must not be in a store binary (dev origins, dev identifier, devtools). */
-const FORBIDDEN_IN_BINARY = [
-	'http://localhost/notes/api',
-	'staging.reapps.eu',
-	'10.0.2.2',
-	'eu.reapps.notes.dev',
-	'developerExtrasEnabled'
-];
+/**
+ * The desktop apps, by the name `--app` takes. The name is also the app's path
+ * segment (`/notes`, `/task`) and the end of its bundle identifier; `binary`
+ * is the Cargo package of its src-tauri.
+ */
+const APPS = {
+	notes: { project: 'reborn-notes', title: 're/notes', binary: 'reborn-notes-desktop' },
+	task: { project: 'reborn-task', title: 're/task', binary: 'reborn-task-desktop' }
+};
 
 /**
  * Crypto that must not be compiled into a store binary: a TLS stack of our
@@ -72,16 +71,17 @@ const FORBIDDEN_IN_BINARY = [
  */
 const FORBIDDEN_CRYPTO_IN_BINARY = ['rustls', 'ring_core_'];
 
-const VARIANTS = {
+/** The build variants of the app `app` (a key of APPS). */
+const variantsOf = (app) => ({
 	appstore: {
 		overlay: 'tauri.appstore.conf.json',
 		entitlements: 'macos/appstore.entitlements',
-		identifier: 'eu.reapps.notes',
-		productName: 're-notes',
-		displayName: 're/notes',
+		identifier: `eu.reapps.${app}`,
+		productName: `re-${app}`,
+		displayName: `re/${app}`,
 		nxTarget: 'build-desktop-prod',
-		apiBase: PRODUCTION_API,
-		profile: join(homedir(), 'reborn-keys', 're-notes-macos-appstore.provisionprofile'),
+		apiBase: productionApi(app),
+		profile: join(homedir(), 'reborn-keys', `re-${app}-macos-appstore.provisionprofile`),
 		profileEnv: 'REBORN_MAS_PROFILE',
 		// The CN of a distribution certificate names the team.
 		identity: new RegExp(`^Apple Distribution: .+ \\(${TEAM_ID}\\)$`),
@@ -96,12 +96,12 @@ const VARIANTS = {
 	'dev-sandbox': {
 		overlay: 'tauri.dev-sandbox.conf.json',
 		entitlements: 'macos/dev-sandbox.entitlements',
-		identifier: 'eu.reapps.notes.dev',
-		productName: 're-notes-dev',
-		displayName: 're/notes dev',
+		identifier: `eu.reapps.${app}.dev`,
+		productName: `re-${app}-dev`,
+		displayName: `re/${app} dev`,
 		nxTarget: 'build-desktop-local',
-		apiBase: 'http://localhost/notes/api',
-		profile: join(homedir(), 'reborn-keys', 're-notes-macos-dev.provisionprofile'),
+		apiBase: localApi(app),
+		profile: join(homedir(), 'reborn-keys', `re-${app}-macos-dev.provisionprofile`),
 		profileEnv: 'REBORN_DEV_PROFILE',
 		// The CN of a development certificate names the person, not the team:
 		// the identity is given explicitly and the team checked after signing.
@@ -112,19 +112,37 @@ const VARIANTS = {
 		archs: null,
 		distribution: false
 	}
-};
+});
+
+/** The API origin of the store build, also the only HTTP capability it gets. */
+const productionApi = (app) => `https://reapps.eu/${app}/api`;
+/** The API origin of the development builds (the local stack). */
+const localApi = (app) => `http://localhost/${app}/api`;
+
+/**
+ * Strings that must not be in a store binary: the development origins and
+ * identifiers of either app (a store binary of one app has no business naming
+ * the other's), devtools.
+ */
+const FORBIDDEN_IN_BINARY = [
+	...Object.keys(APPS).flatMap((app) => [localApi(app), `eu.reapps.${app}.dev`]),
+	'staging.reapps.eu',
+	'10.0.2.2',
+	'developerExtrasEnabled'
+];
 
 const HELP = `
-Build and verify the Mac App Store package of the re/notes desktop app.
+Build and verify the Mac App Store package of a desktop app (re/notes, re/task).
 
   node scripts/build-desktop-mas.mjs [options]
 
 Options
+  --app=<name>          notes (default) or task
   --variant=<name>      appstore (default) or dev-sandbox
   --profile=<path>      provisioning profile (default: $REBORN_MAS_PROFILE or
-                        ~/reborn-keys/re-notes-macos-appstore.provisionprofile;
+                        ~/reborn-keys/re-<app>-macos-appstore.provisionprofile;
                         dev-sandbox: $REBORN_DEV_PROFILE or
-                        ~/reborn-keys/re-notes-macos-dev.provisionprofile)
+                        ~/reborn-keys/re-<app>-macos-dev.provisionprofile)
   --identity=<name>     signing identity (default for appstore: the one
                         "Apple Distribution: ... (${TEAM_ID})" in the keychain;
                         dev-sandbox: $APPLE_SIGNING_IDENTITY, an Apple
@@ -139,6 +157,7 @@ Examples
   node scripts/build-desktop-mas.mjs --keep-version        # first upload: build 1
   node scripts/build-desktop-mas.mjs                       # bump, build, sign, package, verify
   node scripts/build-desktop-mas.mjs --skip-build          # re-verify the last package
+  node scripts/build-desktop-mas.mjs --app=task            # the same for re/task
   APPLE_SIGNING_IDENTITY="Apple Development: ..." \\
     node scripts/build-desktop-mas.mjs --variant=dev-sandbox
 `;
@@ -147,6 +166,7 @@ Examples
 
 const parseArgs = (argv) => {
 	const opts = {
+		app: 'notes',
 		variant: 'appstore',
 		profile: null,
 		identity: null,
@@ -164,6 +184,9 @@ const parseArgs = (argv) => {
 			case '--help':
 				console.log(HELP);
 				process.exit(0);
+				break;
+			case '--app':
+				opts.app = value;
 				break;
 			case '--variant':
 				opts.variant = value;
@@ -189,10 +212,13 @@ const parseArgs = (argv) => {
 			default:
 				die(`unknown option: ${arg}\n${HELP}`);
 		}
-		const needsValue = ['--variant', '--profile', '--identity', '--build-number'];
+		const needsValue = ['--app', '--variant', '--profile', '--identity', '--build-number'];
 		if (needsValue.includes(flag) && !value) die(`${flag} needs a value, e.g. ${flag}=...`);
 	}
-	if (!VARIANTS[opts.variant]) die(`unknown variant "${opts.variant}" (appstore, dev-sandbox)`);
+	if (!Object.hasOwn(APPS, opts.app)) die(`unknown app "${opts.app}" (notes, task)`);
+	if (!Object.hasOwn(variantsOf(opts.app), opts.variant)) {
+		die(`unknown variant "${opts.variant}" (appstore, dev-sandbox)`);
+	}
 	if (opts.buildNumber !== null && !(Number.isInteger(opts.buildNumber) && opts.buildNumber > 0)) {
 		die('--build-number needs a positive integer');
 	}
@@ -384,7 +410,12 @@ const writeBuildNumber = (build) => {
 // ------------------------------------------------------------------- main
 
 const opts = parseArgs(process.argv.slice(2));
-const variant = VARIANTS[opts.variant];
+const app = APPS[opts.app];
+const variant = variantsOf(opts.app)[opts.variant];
+const PRODUCTION_API = productionApi(opts.app);
+const APP_DIR = join(REPO_ROOT, 'apps', app.project);
+const TAURI_DIR = join(APP_DIR, 'src-tauri');
+const BASE_CONFIG = join(TAURI_DIR, 'tauri.conf.json');
 
 const baseConfig = JSON.parse(readFileSync(BASE_CONFIG, 'utf8'));
 const marketingVersion = baseConfig.version;
@@ -397,9 +428,9 @@ const targetDir = process.env.CARGO_TARGET_DIR
 	: join(REPO_ROOT, 'target');
 const outDir = join(targetDir, ...(variant.cargoTarget ? [variant.cargoTarget] : []), variant.profileName, 'bundle');
 const appPath = join(outDir, 'macos', `${variant.productName}.app`);
-const binaryPath = join(appPath, 'Contents', 'MacOS', 'reborn-notes-desktop');
+const binaryPath = join(appPath, 'Contents', 'MacOS', app.binary);
 
-step(`Preflight (${opts.variant})`);
+step(`Preflight (${app.title}, ${opts.variant})`);
 
 if (process.platform !== 'darwin') die('this builds a macOS app: run it on a Mac');
 info(`node ${process.versions.node}, ${opts.variant} -> ${relative(REPO_ROOT, appPath)}`);
@@ -527,7 +558,7 @@ const tauriArgs = [
 if (opts.dryRun) {
 	step('Dry run, stopping here');
 	info(`would build ${variant.identifier} ${marketingVersion} (${version.to})`);
-	info(`would run: pnpm nx ${variant.nxTarget} reborn-notes`);
+	info(`would run: pnpm nx ${variant.nxTarget} ${app.project}`);
 	info(`would run: APPLE_SIGNING_IDENTITY="${identity}" cargo ${tauriArgs.join(' ')}`);
 	if (installerIdentity) info(`would run: productbuild --sign "${installerIdentity}" -> ${relative(REPO_ROOT, pkgPath)}`);
 	info('would verify the result');
@@ -547,7 +578,7 @@ if (opts.skipBuild) {
 	step('Build skipped (--skip-build)');
 } else {
 	step('Web bundle');
-	run('pnpm', ['nx', variant.nxTarget, 'reborn-notes'], REPO_ROOT);
+	run('pnpm', ['nx', variant.nxTarget, app.project], REPO_ROOT);
 
 	step('Shell: compile, bundle, sign');
 	run('cargo', tauriArgs, TAURI_DIR, { APPLE_SIGNING_IDENTITY: identity });
@@ -681,6 +712,7 @@ if (variant.distribution) {
 // --------------------------------------------------------------- summary
 
 step('Summary');
+info(`app           ${app.title}`);
 info(`variant       ${opts.variant} (${variant.identifier})`);
 info(`version       ${marketingVersion} (build ${version.to})`);
 info(`app           ${relative(REPO_ROOT, appPath)}`);
@@ -701,12 +733,12 @@ if (variant.distribution) {
 	console.log('  1. Transporter -> drop the package above -> Deliver (TestFlight for macOS after processing).');
 	if (version.to !== version.from || version.reason.startsWith('pending')) {
 		console.log('  2. Land the CFBundleVersion bump (main is protected, so it goes through a PR):');
-		console.log(`       git checkout -b chore/notes-macos-build-${version.to}`);
+		console.log(`       git checkout -b chore/${opts.app}-macos-build-${version.to}`);
 		console.log(`       git add ${relative(REPO_ROOT, BASE_CONFIG)}`);
-		console.log(`       git commit -m "chore(notes): bump the macOS build to ${version.to} for TestFlight"`);
+		console.log(`       git commit -m "chore(${opts.app}): bump the macOS build to ${version.to} for TestFlight"`);
 	}
 	console.log('  Note: build-desktop/ now holds the production web bundle. Before the next development');
-	console.log('  build (cargo tauri build --debug / cargo tauri dev) run: pnpm nx build-desktop-local reborn-notes');
+	console.log(`  build (cargo tauri build --debug / cargo tauri dev) run: pnpm nx build-desktop-local ${app.project}`);
 } else {
 	console.log(`  open "${appPath}"`);
 }

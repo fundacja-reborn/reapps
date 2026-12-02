@@ -3,6 +3,7 @@
 	"$schema": "../../node_modules/nx/schemas/project-schema.json",
 	"sourceRoot": "apps/reborn-task/src",
 	"projectType": "application",
+	"implicitDependencies": ["desktop-shell"],
 	"targets": {
 		"build": {
 			"executor": "nx:run-commands",
@@ -42,6 +43,22 @@
 			"options": {
 				"cwd": "apps/reborn-task",
 				"command": "node ../../scripts/gen-native-template.mjs && NODE_ENV=production BUILD_TARGET=native PUBLIC_BASE_PATH= PUBLIC_SITE_URL=https://reapps.eu PUBLIC_NOTES_URL=https://reapps.eu/notes PUBLIC_API_BASE_URL=https://reapps.eu/task/api vite build"
+			}
+		},
+		"build-desktop-local": {
+			"executor": "nx:run-commands",
+			"outputs": ["{projectRoot}/build-desktop"],
+			"options": {
+				"cwd": "apps/reborn-task",
+				"command": "node ../../scripts/gen-native-template.mjs && NODE_ENV=production BUILD_TARGET=native NATIVE_SHELL=tauri PUBLIC_BASE_PATH= PUBLIC_SITE_URL=https://reapps.eu PUBLIC_NOTES_URL=https://reapps.eu/notes PUBLIC_API_BASE_URL=http://localhost/task/api vite build"
+			}
+		},
+		"build-desktop-prod": {
+			"executor": "nx:run-commands",
+			"outputs": ["{projectRoot}/build-desktop"],
+			"options": {
+				"cwd": "apps/reborn-task",
+				"command": "node ../../scripts/gen-native-template.mjs && NODE_ENV=production BUILD_TARGET=native NATIVE_SHELL=tauri PUBLIC_BASE_PATH= PUBLIC_SITE_URL=https://reapps.eu PUBLIC_NOTES_URL=https://reapps.eu/notes PUBLIC_API_BASE_URL=https://reapps.eu/task/api vite build"
 			}
 		},
 		"dev": {

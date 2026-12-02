@@ -1,0 +1,25 @@
+{
+  "menu": {
+    "about": "Über re/task",
+    "settings": "Einstellungen …",
+    "services": "Dienste",
+    "hide": "re/task ausblenden",
+    "hide_others": "Andere ausblenden",
+    "show_all": "Alle einblenden",
+    "quit": "re/task beenden",
+    "file": "Ablage",
+    "new_task": "Neue Aufgabe",
+    "edit": "Bearbeiten",
+    "undo": "Widerrufen",
+    "redo": "Wiederholen",
+    "cut": "Ausschneiden",
+    "copy": "Kopieren",
+    "paste": "Einsetzen",
+    "select_all": "Alles auswählen",
+    "view": "Darstellung",
+    "window": "Fenster",
+    "minimize": "Minimieren",
+    "zoom": "Zoomen",
+    "close_window": "Fenster schließen"
+  }
+}

@@ -12,7 +12,11 @@
 
 [workspace]
 resolver = "2"
-members = ["packages/desktop-shell", "apps/reborn-notes/src-tauri"]
+members = [
+  "packages/desktop-shell",
+  "apps/reborn-notes/src-tauri",
+  "apps/reborn-task/src-tauri",
+]
 
 [workspace.package]
 license = "AGPL-3.0-only"

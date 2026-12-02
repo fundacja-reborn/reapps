@@ -69,7 +69,12 @@
 	// permission; iOS can open the app's page in Settings.
 	let exactAlarms = $state<ExactAlarmState>('unsupported');
 	let canOpenSystemSettings = $state(false);
-	const supported = __REBORN_NATIVE__ || pushNotificationService.isSupported();
+	// The desktop shell plans no reminders yet (native-reminders.ts; the Mac's
+	// own notification center comes with re/task macOS M3), and its webview has
+	// no Web Push either.
+	const supported = __REBORN_DESKTOP__
+		? false
+		: __REBORN_NATIVE__ || pushNotificationService.isSupported();
 
 	function fromNative(permission: NativeNotificationPermission): PermissionState {
 		return permission === 'prompt' ? 'default' : permission;

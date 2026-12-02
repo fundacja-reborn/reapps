@@ -18,6 +18,16 @@ import { startPwaInstallPrompt } from '$lib/services/pwa-install.service';
 import { initWebLock } from '$lib/services/web-lock.service';
 import { createNativeMasterKeyVault } from '$lib/utils/native-master-key-vault';
 import { applyNativeStatusBarStyle } from '$lib/utils/native-shell';
+import { installDesktopFetch } from '@reborn/platform/desktop';
+
+// Desktop (Tauri) shell: route API requests through the shell's HTTP layer.
+// Kept above every other side effect of the client entry on purpose - nothing
+// below (storage init, master-key restore, the layout) may issue a request
+// before the transport is in place. CapacitorHttp does the same job on mobile,
+// patched in by the native bridge. Same as re/notes.
+if (__REBORN_DESKTOP__) {
+	installDesktopFetch();
+}
 
 const logger = createLogger('hooks.client');
 
@@ -64,8 +74,9 @@ if (__REBORN_NATIVE__) {
 	void navigator.storage?.persist?.()?.catch(() => {});
 
 	// Status-bar icons over the brand band the root layout paints behind the
-	// transparent system bar (PWA parity). Cosmetic fire-and-forget.
-	void applyNativeStatusBarStyle();
+	// transparent system bar (PWA parity). Cosmetic fire-and-forget. The
+	// desktop shell has no system status bar (its title bar is native chrome).
+	if (!__REBORN_DESKTOP__) void applyNativeStatusBarStyle();
 }
 
 // Eagerly construct the session manager singleton at module load time so that
@@ -361,9 +372,11 @@ if (!isPublicShareRoute) {
 				}
 			}
 
-			// Native shells: reminders are device-local notifications planned from
-			// the decrypted tasks (guideline 61, "Przypomnienia lokalne").
-			if (__REBORN_NATIVE__) {
+			// Phone shells: reminders are device-local notifications planned from
+			// the decrypted tasks (guideline 61, "Przypomnienia lokalne"). Not yet
+			// in the desktop shell: the Mac plans its reminders through its own
+			// notification center (re/task macOS plan, M3).
+			if (__REBORN_NATIVE__ && !__REBORN_DESKTOP__) {
 				const { startNativeReminderSync } = await import('$lib/services/native-reminder-sync');
 				await startNativeReminderSync();
 			}

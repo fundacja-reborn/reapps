@@ -5,18 +5,25 @@ import { blobToBase64, shareFileFromCache } from '@reborn/platform/native';
  * Markdown).
  *
  * - **Web:** an `<a download>` click on a blob URL - the browser saves it.
- * - **Native (Capacitor):** WKWebView silently ignores `<a download>` on blob
+ * - **Capacitor shells:** WKWebView silently ignores `<a download>` on blob
  *   URLs (re/notes Faza 4 smoke), so the shell writes the file to the app cache
  *   and opens the system share sheet ("Save to Files", AirDrop, mail...) -
  *   `shareFileFromCache` in `@reborn/platform/native`, the same path re/notes
  *   uses. Dismissing the sheet is a user choice, not an error.
+ * - **Desktop (Tauri) shell:** a desktop has no share sheet and the Capacitor
+ *   plugins do not exist there - the system "Save as..." dialog is the export
+ *   UX (`saveFileDesktop` in `@reborn/platform/desktop`). Cancelling it is a
+ *   user choice too.
  *
- * The native branch is dead code on web (`__REBORN_NATIVE__` is a build-time
- * `false`), so the web bundle keeps only the anchor path.
+ * The native branches are dead code on web (`__REBORN_NATIVE__` is a
+ * build-time `false`), so the web bundle keeps only the anchor path.
  */
 export async function downloadBlob(blob: Blob, filename: string): Promise<void> {
 	if (__REBORN_NATIVE__) {
-		await shareFileFromCache(filename, await blobToBase64(blob));
+		const data = await blobToBase64(blob);
+		// One branch per build (a constant ternary is what the bundler folds; a
+		// block with a return keeps the code after it).
+		await (__REBORN_DESKTOP__ ? saveDesktop(filename, data) : shareFileFromCache(filename, data));
 		return;
 	}
 	const url = URL.createObjectURL(blob);
@@ -28,4 +35,9 @@ export async function downloadBlob(blob: Blob, filename: string): Promise<void> 
 	document.body.removeChild(a);
 	// Defer revoke so the browser has time to start the download.
 	setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+async function saveDesktop(filename: string, data: string): Promise<void> {
+	const { saveFileDesktop } = await import('@reborn/platform/desktop');
+	await saveFileDesktop(filename, data);
 }
