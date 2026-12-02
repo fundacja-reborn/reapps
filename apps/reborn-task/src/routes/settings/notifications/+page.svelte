@@ -423,11 +423,16 @@
 								<Clock class="h-4 w-4 text-muted-foreground" />
 								{$t('settings.notification_all_day_time.label')}
 							</Label>
+							<!-- iOS WebKit draws a time input as a menu button whose value
+							     keeps its own margins, so the field ignored h-10 and stuck out
+							     past the card (App Store shots, 2026-12-02). appearance-none and
+							     min-w-0 let the classes size it; the value pseudo-element loses
+							     its margins and is aligned to the start, as the other fields. -->
 							<input
 								id="notification-all-day-time"
 								type="time"
 								step="300"
-								class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+								class="flex h-10 w-full min-w-0 appearance-none rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 [&::-webkit-date-and-time-value]:m-0 [&::-webkit-date-and-time-value]:text-start"
 								value={allDayTime}
 								disabled={isLoading}
 								onchange={(e) =>
