@@ -1,5 +1,6 @@
 import UIKit
 import Capacitor
+import Security
 
 /**
  * App-level setup only. The app runs on the UIScene life cycle (required for
@@ -11,6 +12,7 @@ import Capacitor
 class AppDelegate: UIResponder, UIApplicationDelegate {
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+        AppDelegate.clearKeychainLeftByPreviousInstall()
         AppDelegate.excludeWebDataFromBackup()
         return true
     }
@@ -23,6 +25,51 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         let configuration = UISceneConfiguration(name: "Default Configuration", sessionRole: connectingSceneSession.role)
         configuration.delegateClass = SceneDelegate.self
         return configuration
+    }
+
+    /// UserDefaults (Library/Preferences) goes with the app when it is deleted,
+    /// so these two flags describe this install only.
+    private static let installRanKey = "eu.reapps.installRan"
+    private static let keychainClearPendingKey = "eu.reapps.keychainClearPending"
+
+    /// Drop the Keychain entries a previous install of the app left behind.
+    ///
+    /// iOS deletes an app's files with the app but keeps its Keychain items.
+    /// The secure storage plugin keeps the session refresh token and the
+    /// master key there, so a reinstalled app found the old session: it
+    /// showed "Session expired" with an empty username (the username lived in
+    /// the deleted web storage), and with a token the server still accepts it
+    /// would have opened the previous account without the password, past an
+    /// App Lock whose setting was deleted with the files.
+    ///
+    /// A first launch after installing is told apart by what goes with the
+    /// files: no `installRanKey` and no WebKit store (Library/WebKit, created
+    /// by the web view and by `excludeWebDataFromBackup`, so this runs
+    /// first). No flag but a store = the first launch of an update from a
+    /// version without the flag: the session stays, only the flag is written.
+    /// A failed delete is retried on the next launch (`keychainClearPendingKey`),
+    /// because by then the store exists.
+    private static func clearKeychainLeftByPreviousInstall() {
+        let defaults = UserDefaults.standard
+        if defaults.bool(forKey: installRanKey) { return }
+        let fileManager = FileManager.default
+        let webStore = fileManager.urls(for: .libraryDirectory, in: .userDomainMask).first?
+            .appendingPathComponent("WebKit", isDirectory: true)
+        let hasWebStore = webStore.map { fileManager.fileExists(atPath: $0.path) } ?? true
+        if !hasWebStore || defaults.bool(forKey: keychainClearPendingKey) {
+            let query: [String: Any] = [
+                kSecClass as String: kSecClassGenericPassword,
+                kSecAttrSynchronizable as String: kSecAttrSynchronizableAny
+            ]
+            let status = SecItemDelete(query as CFDictionary)
+            guard status == errSecSuccess || status == errSecItemNotFound else {
+                NSLog("re/task: could not clear the Keychain left by a previous install: \(status)")
+                defaults.set(true, forKey: keychainClearPendingKey)
+                return
+            }
+            defaults.removeObject(forKey: keychainClearPendingKey)
+        }
+        defaults.set(true, forKey: installRanKey)
     }
 
     /// Keep decrypted local state out of iCloud/Finder device backups.
