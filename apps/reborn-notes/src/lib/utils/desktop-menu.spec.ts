@@ -1,10 +1,12 @@
 /**
- * The desktop menu has its texts in three places that only meet at runtime:
- * the English fallback in the shell (`src-tauri/src/app_menu.rs`), the keys
- * the page sends (`DESKTOP_MENU_KEYS`) and the translations
- * (`desktop.menu.*`). A key added or renamed in one place only would leave a
- * menu item in English, so the three are compared here, together with the
- * command and event names shared with the shell.
+ * The desktop menu has its texts in four places that only meet at runtime:
+ * the English fallback in the shell - the shared items in
+ * `packages/desktop-shell/src/menu.rs` (`COMMON_TEXTS`) and re/notes' own in
+ * `src-tauri/src/app_menu.rs` (`TEXTS`) - the keys the page sends
+ * (`DESKTOP_MENU_KEYS`) and the translations (`desktop.menu.*`). A key added
+ * or renamed in one place only would leave a menu item in English, so they
+ * are compared here, together with the command and event names shared with
+ * the shell.
  */
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -26,8 +28,12 @@ import {
   takeNewNotePending
 } from './desktop-menu';
 
-const rustSource = readFileSync(
+const appMenuSource = readFileSync(
   new URL('../../../src-tauri/src/app_menu.rs', import.meta.url),
+  'utf8'
+);
+const sharedMenuSource = readFileSync(
+  new URL('../../../../../packages/desktop-shell/src/menu.rs', import.meta.url),
   'utf8'
 );
 const enNotes = JSON.parse(
@@ -37,17 +43,24 @@ const enNotes = JSON.parse(
   )
 ) as { desktop?: { menu?: Record<string, string> } };
 
-/** `DEFAULT_TEXTS` of app_menu.rs as [key, text] pairs. */
-function rustDefaultTexts(): [string, string][] {
-  const block = /const DEFAULT_TEXTS[^=]*=\s*&\[([\s\S]*?)\];/.exec(rustSource)?.[1] ?? '';
+/** A Rust `const <name>: &[(&str, &str)] = &[ ... ];` as [key, text] pairs. */
+function rustTexts(source: string, name: string): [string, string][] {
+  const block = new RegExp(`const ${name}[^=]*=\\s*&\\[([\\s\\S]*?)\\];`).exec(source)?.[1] ?? '';
   return [...block.matchAll(/\("([a-z_]+)",\s*"([^"]*)"\)/g)].map((m) => [m[1], m[2]]);
+}
+
+/** The shell's English fallback: re/notes' own texts, then the shared ones. */
+function rustDefaultTexts(): [string, string][] {
+  return [...rustTexts(appMenuSource, 'TEXTS'), ...rustTexts(sharedMenuSource, 'COMMON_TEXTS')];
 }
 
 describe('desktop menu contract', () => {
   it('sends exactly the keys the shell knows', () => {
-    const rustKeys = rustDefaultTexts().map(([key]) => key);
-    expect(rustKeys.length).toBeGreaterThan(0);
-    expect([...DESKTOP_MENU_KEYS]).toEqual(rustKeys);
+    const appKeys = rustTexts(appMenuSource, 'TEXTS').map(([key]) => key);
+    const sharedKeys = rustTexts(sharedMenuSource, 'COMMON_TEXTS').map(([key]) => key);
+    expect(appKeys.length).toBeGreaterThan(0);
+    expect(sharedKeys.length).toBeGreaterThan(0);
+    expect([...DESKTOP_MENU_KEYS]).toEqual([...appKeys, ...sharedKeys]);
   });
 
   it('has an English translation equal to the shell fallback for every key', () => {
@@ -55,14 +68,14 @@ describe('desktop menu contract', () => {
   });
 
   it('shares the command and event names with the shell', () => {
-    expect(rustSource).toContain('pub fn desktop_menu_localize(');
-    expect(rustSource).toContain(
+    expect(sharedMenuSource).toContain('pub fn desktop_menu_localize(');
+    expect(sharedMenuSource).toContain(
       `pub const OPEN_SETTINGS_EVENT: &str = "${DESKTOP_MENU_SETTINGS_EVENT}";`
     );
-    expect(rustSource).toContain(
+    expect(appMenuSource).toContain(
       `pub const NEW_NOTE_EVENT: &str = "${DESKTOP_MENU_NEW_NOTE_EVENT}";`
     );
-    expect(rustSource).toContain(
+    expect(appMenuSource).toContain(
       `pub const BACKUP_NOW_EVENT: &str = "${DESKTOP_MENU_BACKUP_NOW_EVENT}";`
     );
   });

@@ -1,0 +1,75 @@
+[package]
+name = "reborn-desktop"
+version = "0.0.1"
+description = "Shared code of the Reborn desktop shells (Tauri 2)"
+license.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+name = "reborn_desktop"
+
+[dependencies]
+tauri.workspace = true
+tauri-plugin-http.workspace = true
+tauri-plugin-dialog.workspace = true
+tauri-plugin-window-state.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+base64.workspace = true
+
+# Refresh token and master key on Windows: Credential Manager (D5). Pinned to
+# 3.x: 4.x moved to a different crate layout. macOS uses its own keychain code
+# (secure_storage.rs, below).
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+keyring = { version = "3", features = ["windows-native"] }
+
+# App Lock on macOS: LocalAuthentication (Touch ID, account password). The
+# objc2 crates are the bindings Tauri itself already builds on, so only the
+# LocalAuthentication one is new to the lockfile.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-local-authentication = { version = "0.3", default-features = false, features = [
+  "std",
+  "block2",
+  "LABiometryType",
+  "LAContext",
+  "LAError",
+] }
+objc2.workspace = true
+# NSBundle: build number (app_info), bundle checks (notifications). NSFileManager,
+# NSURL and NSValue: the Time Machine exclusion of the webview's data
+# (backup_exclusion). NSArray and NSError: the notification center.
+objc2-foundation = { workspace = true, features = [
+  "bitflags",
+  "NSArray",
+  "NSBundle",
+  "NSError",
+  "NSFileManager",
+  "NSPathUtilities",
+  "NSString",
+  "NSURL",
+  "NSValue",
+] }
+block2.workspace = true
+# External links (external_links.rs) and the notification settings page
+# (notifications.rs): NSWorkspace opens them in the default app.
+objc2-app-kit = { workspace = true, features = ["NSWorkspace"] }
+# Refresh token and master key on macOS: the data protection keychain, items
+# of this Mac only (secure_storage.rs). Both crates were already in the
+# lockfile (security-framework, rustls).
+security-framework-sys = { version = "2.17", features = ["OSX_10_15"] }
+core-foundation = "0.10"
+# Notifications the system delivers while the app is closed (notifications.rs):
+# UNUserNotificationCenter. Same objc2 family; the crate was already in the
+# lockfile (objc2-ui-kit, iOS).
+objc2-user-notifications = { version = "0.3", default-features = false, features = [
+  "std",
+  "block2",
+  "bitflags",
+  "UNUserNotificationCenter",
+  "UNNotificationSettings",
+  "UNNotificationContent",
+  "UNNotificationRequest",
+  "UNNotificationTrigger",
+] }

@@ -2,115 +2,55 @@
 name = "reborn-notes-desktop"
 version = "0.0.1"
 description = "re/notes desktop shell (Tauri 2)"
-license = "AGPL-3.0-only"
-edition = "2021"
-rust-version = "1.90"
-publish = false
+license.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
 
 [lib]
 name = "reborn_notes_desktop_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
-tauri-build = { version = "2", features = [] }
+tauri-build.workspace = true
 
 [dev-dependencies]
 # Mock runtime for the IPC permission tests (src/capability_tests.rs). Dev
 # dependency features apply to test builds only; no new crate in the lockfile.
-tauri = { version = "2", features = ["test"] }
+tauri = { workspace = true, features = ["test"] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
-# HTTP transport for the remote API (the webview is cross-origin to it and the
-# server sends no CORS headers - same role as CapacitorHttp on mobile).
-# Default features are off on purpose: the default `cookies` feature keeps a
-# cookie jar and writes it to a plaintext `.cookies` file in the app cache
-# directory. Native auth is token-based, so no cookie may be stored at all.
-# TLS comes from the operating system (`native-tls`: Security.framework on
-# macOS, SChannel on Windows), not from rustls + ring compiled into the app.
-# The App Store export compliance answer (ITSAppUsesNonExemptEncryption =
-# false, guideline 62) holds only while all encryption goes through the
-# system's cryptography; a TLS stack of our own would make it untrue
-# (decision 2026-11-24). `native-tls-alpn` keeps HTTP/2 negotiation.
-tauri-plugin-http = { version = "2", default-features = false, features = [
-  "native-tls",
-  "native-tls-alpn",
-  "http2",
-  "charset",
-  "system-proxy",
-] }
-# System folder dialog for linking a folder (folder sync, automated backup).
-# Only its Rust API is used; the webview gets no dialog permission.
-tauri-plugin-dialog = "2"
-# Window size, position and maximized state across launches. Only its Rust
-# side is used; the webview gets no window-state permission.
-tauri-plugin-window-state = "2"
+# The code shared with the other desktop shell (packages/desktop-shell).
+reborn-desktop.workspace = true
+tauri.workspace = true
+# The plugins are started by `reborn_desktop::shell::builder`, but they stay
+# direct dependencies here: tauri-build (build.rs) reads a plugin's
+# permissions only from the app's own dependencies, and the capabilities of
+# this app name the HTTP plugin's (`http:default`). Versions and features come
+# from the workspace (Cargo.toml in the repository root).
+tauri-plugin-http.workspace = true
+# The folder picker for linking a folder (folder sync, automated backup).
+tauri-plugin-dialog.workspace = true
+tauri-plugin-window-state.workspace = true
 # Folder grants: the token -> folder registry kept on the Rust side.
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde.workspace = true
+serde_json.workspace = true
 getrandom = "0.3"
-# Export payloads arrive from the webview as base64.
-base64 = "0.22"
+# File contents travel to and from the webview as base64.
+base64.workspace = true
 
-# Refresh token and master key on Windows: Credential Manager (D5). Pinned to
-# 3.x: 4.x moved to a different crate layout. macOS uses its own keychain code
-# (secure_storage.rs, below).
-[target.'cfg(not(target_os = "macos"))'.dependencies]
-keyring = { version = "3", features = ["windows-native"] }
-
-# App Lock on macOS: LocalAuthentication (Touch ID, account password). The
-# objc2 crates are the bindings Tauri itself already builds on, so only the
-# LocalAuthentication one is new to the lockfile.
 [target.'cfg(target_os = "macos")'.dependencies]
-objc2-local-authentication = { version = "0.3", default-features = false, features = [
-  "std",
-  "block2",
-  "LABiometryType",
-  "LAContext",
-  "LAError",
-] }
-objc2 = "0.6"
-# NSBundle: build number (app_info). NSFileManager, NSURL and NSValue: the
-# Time Machine exclusion of the webview's data (backup_exclusion). NSData and
-# the bookmark options (bitflags): security-scoped bookmarks of linked folders
-# (folder_fs).
-objc2-foundation = { version = "0.3", default-features = false, features = [
-  "std",
+objc2.workspace = true
+# NSData, NSURL and the bookmark options (bitflags): security-scoped bookmarks
+# of linked folders (folder_fs).
+objc2-foundation = { workspace = true, features = [
   "bitflags",
   "NSArray",
-  "NSBundle",
   "NSData",
   "NSError",
-  "NSFileManager",
-  "NSPathUtilities",
   "NSString",
   "NSURL",
-  "NSValue",
 ] }
-block2 = "0.6"
 # The user's real home folder (folder_fs, getpwuid_r): in the App Sandbox
 # HOME points into the app's container. Already in the lockfile (Tauri, std).
 libc = "0.2"
-# External links (external_links.rs): NSWorkspace opens them in the default
-# app. Same objc2 family; already in the lockfile (Tauri's window code).
-objc2-app-kit = { version = "0.3", default-features = false, features = [
-  "std",
-  "NSWorkspace",
-] }
-# Refresh token and master key on macOS: the data protection keychain, items
-# of this Mac only (secure_storage.rs). Both crates were already in the
-# lockfile (security-framework, rustls).
-security-framework-sys = { version = "2.17", features = ["OSX_10_15"] }
-core-foundation = "0.10"
-# Overdue-backup reminder (backup_reminder): UNUserNotificationCenter. Same
-# objc2 family; the crate was already in the lockfile (objc2-ui-kit, iOS).
-objc2-user-notifications = { version = "0.3", default-features = false, features = [
-  "std",
-  "block2",
-  "bitflags",
-  "UNUserNotificationCenter",
-  "UNNotificationSettings",
-  "UNNotificationContent",
-  "UNNotificationRequest",
-  "UNNotificationTrigger",
-] }

@@ -63,7 +63,7 @@
       "labels": ["dependencies", "ci"]
     },
     {
-      "description": "Rust crates of the desktop shell (src-tauri): Cargo.lock already holds the exact versions, so keep the semver ranges in Cargo.toml and update the lockfile instead of pinning. An exact '=x.y.z' requirement in Cargo.toml blocks every compatible release (cargo update cannot move it) and clashes with the Tauri plugins, which require a matching tauri. Same as Renovate's default for cargo, which the global 'pin' overrides.",
+      "description": "Rust crates of the desktop shells (one Cargo workspace: versions in [workspace.dependencies] of the root Cargo.toml, the root Cargo.lock): Cargo.lock already holds the exact versions, so keep the semver ranges in Cargo.toml and update the lockfile instead of pinning. An exact '=x.y.z' requirement in Cargo.toml blocks every compatible release (cargo update cannot move it) and clashes with the Tauri plugins, which require a matching tauri. Same as Renovate's default for cargo, which the global 'pin' overrides.",
       "matchManagers": ["cargo"],
       "rangeStrategy": "update-lockfile"
     },

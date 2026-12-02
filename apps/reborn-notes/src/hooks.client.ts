@@ -12,7 +12,7 @@ import { startSwUpdateWatcher } from '$lib/services/sw-update.service';
 import { startPwaInstallPrompt } from '$lib/services/pwa-install.service';
 import { createNativeMasterKeyVault } from '$lib/utils/native-master-key-vault';
 import { applyNativeStatusBarStyle } from '$lib/utils/native-system-bars';
-import { installDesktopFetch } from '$lib/utils/desktop-fetch';
+import { installDesktopFetch } from '@reborn/platform/desktop';
 
 // Desktop (Tauri) shell: route API requests through the shell's HTTP layer.
 // Kept above every other side effect of the client entry on purpose - nothing

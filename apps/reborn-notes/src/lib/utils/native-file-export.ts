@@ -30,12 +30,13 @@ export async function exportFileNative(blob: Blob, filename: string): Promise<vo
 
   // Desktop (Tauri) shell: a desktop has no share sheet and the Capacitor
   // plugins do not exist there - the system "Save as..." dialog is the export
-  // UX (see desktop-file-export.ts). One branch per build (a constant ternary
-  // is what the bundler folds; a block with a return keeps the code after it).
+  // UX (`saveFileDesktop` in `@reborn/platform/desktop`). One branch per build
+  // (a constant ternary is what the bundler folds; a block with a return keeps
+  // the code after it).
   await (__REBORN_DESKTOP__ ? saveDesktop(filename, data) : shareFileFromCache(filename, data));
 }
 
 async function saveDesktop(filename: string, data: string): Promise<void> {
-  const { saveFileDesktop } = await import('./desktop-file-export');
+  const { saveFileDesktop } = await import('@reborn/platform/desktop');
   await saveFileDesktop(filename, data);
 }

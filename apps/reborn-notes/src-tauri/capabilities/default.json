@@ -20,11 +20,11 @@
     "allow-app-lock-authenticate",
     "allow-app-info",
     "allow-desktop-menu-localize",
-    "allow-backup-reminder-status",
-    "allow-backup-reminder-request-permission",
+    "allow-notifications-status",
+    "allow-notifications-request-permission",
+    "allow-notifications-open-settings",
     "allow-backup-reminder-schedule",
     "allow-backup-reminder-cancel",
-    "allow-backup-reminder-open-settings",
     "core:event:allow-listen",
     "core:event:allow-unlisten"
   ]

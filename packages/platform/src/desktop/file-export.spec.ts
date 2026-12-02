@@ -1,11 +1,11 @@
 /**
  * Locks the desktop export facade to the shell's command contract
- * (`src-tauri/src/file_export.rs`): the command name and argument keys are
+ * (`packages/desktop-shell/src/file_export.rs`): the command name and argument keys are
  * plain strings on both sides.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { saveFileDesktop } from './desktop-file-export';
+import { saveFileDesktop } from './file-export';
 
 describe('desktop-file-export', () => {
   const globals = globalThis as { __TAURI__?: unknown };

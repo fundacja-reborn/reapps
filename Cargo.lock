@@ -370,9 +370,9 @@ checksum = "be95d4a884358a21a199689323c29e9256b4a1b315e22f183d155422041d3a9a"
 
 [[package]]
 name = "cookie"
-version = "0.18.2"
+version = "0.18.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1a373e3602691c3cdea496d2f0ee5935151e6168fe87739483c463db1b2f2f87"
+checksum = "d55f2d6c30eeec7d5c6f98bd4395d4abb1895629eab97ee6522d340623615f8a"
 dependencies = [
  "time",
  "version_check",
@@ -2793,21 +2793,37 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "20675572f6f24e9e76ef639bc5552774ed45f1c30e2951e1e99c59888861c539"
 
 [[package]]
-name = "reborn-notes-desktop"
+name = "reborn-desktop"
 version = "0.0.1"
 dependencies = [
  "base64 0.22.1",
  "block2",
  "core-foundation 0.10.1",
- "getrandom 0.3.4",
  "keyring",
- "libc",
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",
  "objc2-local-authentication",
  "objc2-user-notifications",
  "security-framework-sys",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-plugin-dialog",
+ "tauri-plugin-http",
+ "tauri-plugin-window-state",
+]
+
+[[package]]
+name = "reborn-notes-desktop"
+version = "0.0.1"
+dependencies = [
+ "base64 0.22.1",
+ "getrandom 0.3.4",
+ "libc",
+ "objc2",
+ "objc2-foundation",
+ "reborn-desktop",
  "serde",
  "serde_json",
  "tauri",

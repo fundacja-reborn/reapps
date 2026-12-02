@@ -1,18 +1,24 @@
 /**
  * Version of the desktop (Tauri) app, from the shell's `app_info` command
- * (`src-tauri/src/app_info.rs`).
+ * (`packages/desktop-shell/src/app_info.rs`).
  *
  * Desktop counterpart of `App.getInfo()` on the phones: the app's own version
- * and build number (`version` and `bundle > macOS > bundleVersion` in
- * `tauri.conf.json`), independent of the monorepo version of the bundled web
- * build. Also tells which desktop system runs the app, so What's new can pick
- * the entries tagged for it.
+ * and build number (`version` and `bundle > macOS > bundleVersion` in the
+ * app's `tauri.conf.json`), independent of the monorepo version of the bundled
+ * web build. Also tells which desktop system runs the app, so What's new can
+ * pick the entries tagged for it.
  *
  * Desktop-only: callers sit behind `__REBORN_DESKTOP__`.
  */
 
-import type { ReleasePlatform } from '@reborn/i18n';
-import { invokeDesktop } from './desktop-bridge';
+import { invokeDesktop } from './bridge';
+
+/**
+ * A desktop system, by Rust's `std::env::consts::OS` - the same names the
+ * release notes use for their platform badges (`ReleasePlatform` of
+ * `@reborn/i18n`).
+ */
+export type DesktopSystem = 'macos' | 'windows' | 'linux';
 
 export interface DesktopAppInfo {
   /** Marketing version, e.g. "0.1.0". */
@@ -20,11 +26,11 @@ export interface DesktopAppInfo {
   /** Build number, e.g. "1". */
   build: string;
   /** Release-notes platform of the running system, or null for an unknown one. */
-  platform: ReleasePlatform | null;
+  platform: DesktopSystem | null;
 }
 
-/** The systems a desktop build can report (Rust's `std::env::consts::OS`). */
-const DESKTOP_PLATFORMS: readonly ReleasePlatform[] = ['macos', 'windows', 'linux'];
+/** The systems a desktop build can report. */
+const DESKTOP_SYSTEMS: readonly DesktopSystem[] = ['macos', 'windows', 'linux'];
 
 const nonEmpty = (value: unknown): value is string =>
   typeof value === 'string' && value.trim().length > 0;
@@ -37,7 +43,7 @@ export function parseDesktopAppInfo(raw: unknown): DesktopAppInfo | null {
   return {
     version,
     build,
-    platform: DESKTOP_PLATFORMS.find((p) => p === platform) ?? null
+    platform: DESKTOP_SYSTEMS.find((p) => p === platform) ?? null
   };
 }
 

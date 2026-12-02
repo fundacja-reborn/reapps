@@ -106,7 +106,7 @@ fn data_dir_names<'a>(
 ///
 /// Best effort: a failure is reported on stderr and the app still starts. An
 /// unflagged directory is the state before this module existed, not a new
-/// leak, and refusing to start would lock the user out of their notes.
+/// leak, and refusing to start would lock the user out of their data.
 pub fn exclude_web_data(bundle_id: &str) {
     #[cfg(target_os = "macos")]
     macos::exclude_web_data(bundle_id);
@@ -198,7 +198,7 @@ mod macos {
 
     pub(super) fn exclude_web_data(bundle_id: &str) {
         let Some(library) = library_dir() else {
-            eprintln!("re/notes: no Library directory, web data stays in backups");
+            eprintln!("[desktop] no Library directory, web data stays in backups");
             return;
         };
         let executable = std::env::current_exe().ok();
@@ -224,14 +224,14 @@ mod macos {
         for dir in dirs {
             if let Err(error) = std::fs::create_dir_all(&dir) {
                 eprintln!(
-                    "re/notes: could not create {} for backup exclusion: {error}",
+                    "[desktop] could not create {} for backup exclusion: {error}",
                     dir.display()
                 );
                 continue;
             }
             if let Err(error) = exclude(&dir) {
                 eprintln!(
-                    "re/notes: could not exclude {} from backups: {error}",
+                    "[desktop] could not exclude {} from backups: {error}",
                     dir.display()
                 );
             }

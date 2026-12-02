@@ -21,7 +21,8 @@
  *
  * Shells: the phones plan through `@capacitor/local-notifications`, the
  * desktop shell through its own commands (macOS `UNUserNotificationCenter`,
- * `$lib/utils/desktop-backup-reminder.ts`). Both are delivered by the system
+ * `$lib/utils/desktop-backup-reminder.ts`, the permission from
+ * `@reborn/platform/desktop`). Both are delivered by the system
  * while the app is closed. A desktop build without a notification center
  * reports `unsupported`, and settings then drop the promise of a reminder;
  * with notifications turned off in the system they say so instead.
@@ -137,10 +138,14 @@ async function loadCapacitorScheduler(): Promise<ReminderScheduler> {
 }
 
 async function loadDesktopScheduler(): Promise<ReminderScheduler> {
-  const shell = await import('$lib/utils/desktop-backup-reminder');
+  const [shell, desktop] = await Promise.all([
+    import('$lib/utils/desktop-backup-reminder'),
+    import('@reborn/platform/desktop')
+  ]);
   return {
-    permission: shell.getDesktopReminderPermission,
-    requestPermission: shell.requestDesktopReminderPermission,
+    // The permission is the shell's shared one (re/task uses it too).
+    permission: desktop.getDesktopNotificationPermission,
+    requestPermission: desktop.requestDesktopNotificationPermission,
     cancel: shell.cancelDesktopReminders,
     // The shell owns the identifiers; it only needs the times, in plan order.
     schedule: (plan, title, body) =>
@@ -254,7 +259,7 @@ async function isCapacitorIos(): Promise<boolean> {
 }
 
 async function openDesktopSettings(): Promise<boolean> {
-  const { openDesktopNotificationSettings } = await import('$lib/utils/desktop-backup-reminder');
+  const { openDesktopNotificationSettings } = await import('@reborn/platform/desktop');
   return openDesktopNotificationSettings();
 }
 
