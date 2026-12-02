@@ -13,7 +13,7 @@ use tauri::test::{get_ipc_response, mock_builder, MockRuntime, INVOKE_KEY};
 use tauri::webview::InvokeRequest;
 use tauri::{App, Manager, WebviewWindow, WebviewWindowBuilder};
 
-use crate::MAIN_WINDOW;
+use reborn_desktop::shell::MAIN_WINDOW;
 
 /// The local origin the bundled page is served from on macOS.
 const LOCAL_URL: &str = "tauri://localhost";
@@ -36,11 +36,11 @@ const PAGE_COMMANDS: &[&str] = &[
     "app_lock_authenticate",
     "app_info",
     "desktop_menu_localize",
-    "backup_reminder_status",
-    "backup_reminder_request_permission",
+    "notifications_status",
+    "notifications_request_permission",
+    "notifications_open_settings",
     "backup_reminder_schedule",
     "backup_reminder_cancel",
-    "backup_reminder_open_settings",
 ];
 
 fn mock_app() -> App<MockRuntime> {
@@ -167,6 +167,6 @@ fn debug_build_adds_the_devtools_shortcut() {
     let window = main_window(&app);
     let toggle = "plugin:webview|internal_toggle_devtools";
     assert!(refused(&window, toggle));
-    crate::allow_devtools_shortcut(app.handle());
+    reborn_desktop::shell::allow_devtools_shortcut(app.handle());
     assert!(!refused(&window, toggle));
 }

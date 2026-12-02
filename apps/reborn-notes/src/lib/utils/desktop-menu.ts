@@ -1,5 +1,7 @@
 /**
- * The app menu of the desktop shell on macOS (`src-tauri/src/app_menu.rs`).
+ * The app menu of the desktop shell on macOS: what re/notes adds to the shared
+ * part (`@reborn/platform/desktop`, `menu.ts`; Rust: `reborn_desktop::menu`
+ * with this app's `src-tauri/src/app_menu.rs`).
  *
  * The menu is native, but its texts follow the app's language rather than the
  * system's: the page sends them (keys `desktop.menu.*`) at startup and on each
@@ -11,49 +13,39 @@
  * the shell has no menu and ignores the texts.
  */
 
-import { getDesktopBridge, invokeDesktop } from './desktop-bridge';
+import {
+  COMMON_DESKTOP_MENU_KEYS,
+  desktopMenuTexts as sharedMenuTexts,
+  localizeDesktopMenu as sharedLocalizeMenu,
+  onDesktopMenuEvent
+} from '@reborn/platform/desktop';
+
+export {
+  DESKTOP_MENU_SETTINGS_EVENT,
+  desktopMenuMessageId,
+  onDesktopMenuSettings
+} from '@reborn/platform/desktop';
 
 /**
- * One key per translated menu text, the same keys as `DEFAULT_TEXTS` in
- * `app_menu.rs` (checked by `desktop-menu.spec.ts`).
+ * One key per translated menu text: re/notes' own (`TEXTS` in `app_menu.rs`:
+ * the items that carry the app's name, New Note, Back Up Now) and the shared
+ * ones (`COMMON_TEXTS` in `menu.rs`), checked by `desktop-menu.spec.ts`.
  */
 export const DESKTOP_MENU_KEYS = [
   'about',
-  'settings',
-  'services',
   'hide',
-  'hide_others',
-  'show_all',
   'quit',
-  'file',
   'new_note',
   'backup_now',
-  'edit',
-  'undo',
-  'redo',
-  'cut',
-  'copy',
-  'paste',
-  'select_all',
-  'view',
-  'window',
-  'minimize',
-  'zoom',
-  'close_window'
+  ...COMMON_DESKTOP_MENU_KEYS
 ] as const;
 
 export type DesktopMenuKey = (typeof DESKTOP_MENU_KEYS)[number];
 
-/** Translation key of a menu text. */
-export const desktopMenuMessageId = (key: DesktopMenuKey): string => `desktop.menu.${key}`;
-
-/** Event the shell emits for "Settings..." (`OPEN_SETTINGS_EVENT` in Rust). */
-export const DESKTOP_MENU_SETTINGS_EVENT = 'desktop-menu:settings';
-
-/** Event the shell emits for "New Note" (`NEW_NOTE_EVENT` in Rust). */
+/** Event the shell emits for "New Note" (`NEW_NOTE_EVENT` in `app_menu.rs`). */
 export const DESKTOP_MENU_NEW_NOTE_EVENT = 'desktop-menu:new-note';
 
-/** Event the shell emits for "Back Up Now" (`BACKUP_NOW_EVENT` in Rust). */
+/** Event the shell emits for "Back Up Now" (`BACKUP_NOW_EVENT` in `app_menu.rs`). */
 export const DESKTOP_MENU_BACKUP_NOW_EVENT = 'desktop-menu:backup-now';
 
 /**
@@ -62,22 +54,12 @@ export const DESKTOP_MENU_BACKUP_NOW_EVENT = 'desktop-menu:backup-now';
  * the text it has.
  */
 export function desktopMenuTexts(translate: (id: string) => string): Record<string, string> {
-  const texts: Record<string, string> = {};
-  for (const key of DESKTOP_MENU_KEYS) {
-    const id = desktopMenuMessageId(key);
-    const text = translate(id);
-    if (text && text !== id) texts[key] = text;
-  }
-  return texts;
+  return sharedMenuTexts(DESKTOP_MENU_KEYS, translate);
 }
 
 /** Send the menu texts in the current language to the shell. Never rejects. */
-export async function localizeDesktopMenu(translate: (id: string) => string): Promise<void> {
-  try {
-    await invokeDesktop<null>('desktop_menu_localize', { texts: desktopMenuTexts(translate) });
-  } catch {
-    // The menu keeps its previous texts; nothing else depends on them.
-  }
+export function localizeDesktopMenu(translate: (id: string) => string): Promise<void> {
+  return sharedLocalizeMenu(DESKTOP_MENU_KEYS, translate);
 }
 
 /**
@@ -111,33 +93,6 @@ export function takeNewNotePending(): boolean {
   const pending = newNotePending;
   newNotePending = false;
   return pending;
-}
-
-/** Call `handler` each time the shell emits `event`. Returns an unsubscribe. */
-function onDesktopMenuEvent(event: string, handler: () => void): () => void {
-  const events = getDesktopBridge()?.event;
-  if (!events) return () => {};
-  let stop: (() => void) | null = null;
-  let stopped = false;
-  events.listen(event, () => handler()).then(
-    (unlisten) => {
-      // Unsubscribed before the listener was in place: drop it right away.
-      if (stopped) unlisten();
-      else stop = unlisten;
-    },
-    () => {
-      // No listener means the menu item does nothing; the app works on.
-    }
-  );
-  return () => {
-    stopped = true;
-    stop?.();
-  };
-}
-
-/** Call `handler` when the user picks "Settings...". Returns an unsubscribe. */
-export function onDesktopMenuSettings(handler: () => void): () => void {
-  return onDesktopMenuEvent(DESKTOP_MENU_SETTINGS_EVENT, handler);
 }
 
 /** Call `handler` when the user picks "New Note" (Cmd+N). Returns an unsubscribe. */

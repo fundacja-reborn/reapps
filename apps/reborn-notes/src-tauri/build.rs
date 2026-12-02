@@ -1,7 +1,9 @@
 //! Build script of the desktop shell.
 //!
-//! Besides the usual Tauri codegen it declares the app's own commands to the
-//! ACL (`AppManifest`). With that manifest in place Tauri checks app commands
+//! Besides the usual Tauri codegen it declares the app's commands to the ACL
+//! (`AppManifest`): its own and those it registers from the shared crate
+//! (`reborn_desktop`, packages/desktop-shell) - to Tauri both are app
+//! commands. With that manifest in place Tauri checks app commands
 //! like plugin commands: a command registered in `generate_handler!` (lib.rs)
 //! is callable from the page only when a capability grants its
 //! `allow-<command>` permission (`capabilities/default.json`). Without it every
@@ -29,11 +31,11 @@ const APP_COMMANDS: &[&str] = &[
     "app_lock_authenticate",
     "app_info",
     "desktop_menu_localize",
-    "backup_reminder_status",
-    "backup_reminder_request_permission",
+    "notifications_status",
+    "notifications_request_permission",
+    "notifications_open_settings",
     "backup_reminder_schedule",
     "backup_reminder_cancel",
-    "backup_reminder_open_settings",
 ];
 
 fn main() {

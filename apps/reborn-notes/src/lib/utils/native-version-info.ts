@@ -75,7 +75,7 @@ async function getCapacitorVersionInfo(): Promise<NativeVersionInfo | null> {
  * reports the same pair (tauri.conf.json version + build).
  */
 async function getDesktopVersionInfo(): Promise<NativeVersionInfo | null> {
-  const { getDesktopAppInfo } = await import('./desktop-app-info');
+  const { getDesktopAppInfo } = await import('@reborn/platform/desktop');
   const info = await getDesktopAppInfo();
   if (!info) return null;
   return {

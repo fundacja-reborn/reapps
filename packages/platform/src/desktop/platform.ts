@@ -1,28 +1,29 @@
 /**
- * Desktop (Tauri) platform implementation for the reborn-notes shell.
+ * Desktop (Tauri) platform implementation, shared by the re/notes and re/task
+ * shells (promoted from re/notes when re/task got its desktop shell).
  *
  * The desktop shell is a native build (`__REBORN_NATIVE__`: bundled static SPA,
  * token auth, no Service Worker) without the Capacitor bridge, so the plugins
- * behind `./native` are not there. This third implementation covers the same
- * capabilities with what the window itself offers:
+ * behind `@reborn/platform/native` are not there. This third implementation
+ * covers the same capabilities with what the window itself offers:
  *
- * - network: the web's active HTTP probe against the remote API's `/health`,
- *   carried by the shell's HTTP transport (`desktop-fetch.ts`);
+ * - network: the source the app passes in - the web's active HTTP probe
+ *   against the remote API's `/health` (`getConnectivity` from
+ *   `@reborn/api-client`), carried by the shell's HTTP transport (`./fetch.ts`);
  * - lifecycle: the window being in front (see {@link createDesktopLifecycle});
  * - back button, deep links: none on desktop (deep links come later).
  *
- * Selected in `./index.ts` only when `__REBORN_DESKTOP__` is true, so the web
- * and Capacitor bundles drop this module.
+ * Selected by the app's platform selector only when `__REBORN_DESKTOP__` is
+ * true (a constant ternary), so the web and Capacitor bundles drop this module.
  */
-import { getConnectivity } from '@reborn/api-client';
 import type {
   Platform,
   PlatformBackButton,
   PlatformDeepLinks,
-  PlatformLifecycle
-} from '@reborn/platform';
-import { API_BASE } from '$lib/utils/api-base';
-import { isShellDialogOpen, onShellDialogClosed } from '$lib/utils/desktop-bridge';
+  PlatformLifecycle,
+  PlatformNetwork
+} from '../types';
+import { isShellDialogOpen, onShellDialogClosed } from './bridge';
 
 /**
  * How long after a system dialog closes the window may take to get its focus
@@ -135,11 +136,21 @@ function createDesktopDeepLinks(): PlatformDeepLinks {
   };
 }
 
+export interface DesktopPlatformOptions {
+  /**
+   * Connectivity: an HTTP probe of the remote API (the app passes
+   * `getConnectivity` from `@reborn/api-client` with its API's `/health`). The
+   * probe goes to the remote API, never to the shell's own origin, whose
+   * bundled assets answer regardless of upstream.
+   */
+  network: PlatformNetwork;
+}
+
 /** Assemble the desktop platform. */
-export function createDesktopPlatform(): Platform {
+export function createDesktopPlatform({ network }: DesktopPlatformOptions): Platform {
   return {
     isNative: true,
-    network: getConnectivity({ endpoint: `${API_BASE}/health` }),
+    network,
     lifecycle: createDesktopLifecycle(),
     backButton: createDesktopBackButton(),
     deepLinks: createDesktopDeepLinks()

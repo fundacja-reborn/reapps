@@ -2793,21 +2793,37 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "20675572f6f24e9e76ef639bc5552774ed45f1c30e2951e1e99c59888861c539"
 
 [[package]]
-name = "reborn-notes-desktop"
+name = "reborn-desktop"
 version = "0.0.1"
 dependencies = [
  "base64 0.22.1",
  "block2",
  "core-foundation 0.10.1",
- "getrandom 0.3.4",
  "keyring",
- "libc",
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",
  "objc2-local-authentication",
  "objc2-user-notifications",
  "security-framework-sys",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-plugin-dialog",
+ "tauri-plugin-http",
+ "tauri-plugin-window-state",
+]
+
+[[package]]
+name = "reborn-notes-desktop"
+version = "0.0.1"
+dependencies = [
+ "base64 0.22.1",
+ "getrandom 0.3.4",
+ "libc",
+ "objc2",
+ "objc2-foundation",
+ "reborn-desktop",
  "serde",
  "serde_json",
  "tauri",

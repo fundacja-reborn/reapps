@@ -1,9 +1,11 @@
 /**
  * What the page may call in the desktop shell is spread over four places that
  * only meet when the shell is built: the commands registered in
- * `src-tauri/src/lib.rs` (`generate_handler!`), the same list declared to the
+ * `src-tauri/src/lib.rs` (`generate_handler!`: re/notes' own and those of the
+ * shared crate in `packages/desktop-shell`), the same list declared to the
  * ACL in `src-tauri/build.rs`, the permissions granted in
- * `src-tauri/capabilities/default.json`, and the calls in this app's code. A
+ * `src-tauri/capabilities/default.json`, and the calls in this app's code and
+ * in the shared desktop module it uses (`@reborn/platform/desktop`). A
  * command missing from one of them is refused at runtime (a broken feature
  * that only a smoke test would show), and a permission nothing uses is surface
  * for nothing. The Rust tests that check the ACL itself
@@ -30,6 +32,10 @@ import { describe, expect, it } from 'vitest';
 
 const srcTauri = new URL('../../../src-tauri/', import.meta.url);
 const appSrc = new URL('../../', import.meta.url);
+/** The shared desktop module of `@reborn/platform` (`./desktop`). */
+const sharedDesktopSrc = new URL('../../../../../packages/platform/src/desktop/', import.meta.url);
+/** The shared Rust crate of the desktop shells. */
+const sharedShellSrc = new URL('../../../../../packages/desktop-shell/src/', import.meta.url);
 
 function readShellFile(path: string): string {
   return readFileSync(new URL(path, srcTauri), 'utf8');
@@ -57,21 +63,30 @@ function allowPermission(command: string): string {
   return `allow-${command.replaceAll('_', '-')}`;
 }
 
-/** Every command name this app's code passes to the shell. */
+/**
+ * Every command name the page passes to the shell: in this app's code and in
+ * the shared desktop module (the app uses all of it).
+ */
 function invokedCommands(): string[] {
-  const files = readdirSync(appSrc, { recursive: true, encoding: 'utf8' }).filter(
-    (file) => /\.(ts|svelte)$/.test(file) && !/\.(spec|test)\.ts$/.test(file)
-  );
-  // `invokeDesktop` / `invokeDesktopDialog` from desktop-bridge.ts, and `call`,
+  // `invokeDesktop` / `invokeDesktopDialog` from the shared bridge, and `call`,
   // the error-mapping wrapper of desktop-folder-fs.ts.
   const callSite =
     /\b(?:invokeDesktop|invokeDesktopDialog|call)\s*(?:<[^()]*?>)?\(\s*'([a-z][a-z0-9_]*)'/g;
   const found = new Set<string>();
-  for (const file of files) {
-    const source = readFileSync(new URL(file, appSrc), 'utf8');
-    for (const match of source.matchAll(callSite)) found.add(match[1]);
+  for (const dir of [appSrc, sharedDesktopSrc]) {
+    const files = readdirSync(dir, { recursive: true, encoding: 'utf8' }).filter(
+      (file) => /\.(ts|svelte)$/.test(file) && !/\.(spec|test)\.ts$/.test(file)
+    );
+    for (const file of files) {
+      const source = readFileSync(new URL(file, dir), 'utf8');
+      for (const match of source.matchAll(callSite)) found.add(match[1]);
+    }
   }
   return [...found];
+}
+
+function readSharedShellFile(path: string): string {
+  return readFileSync(new URL(path, sharedShellSrc), 'utf8');
 }
 
 interface Capability {
@@ -119,9 +134,9 @@ describe('desktop shell capability', () => {
   });
 
   it('applies to the main window and the bundled page only', () => {
-    const lib = readShellFile('src/lib.rs');
     const config = readConfig('tauri.conf.json');
-    expect(lib).toContain('const MAIN_WINDOW: &str = "main";');
+    expect(readSharedShellFile('shell.rs')).toContain('pub const MAIN_WINDOW: &str = "main";');
+    expect(readShellFile('src/lib.rs')).toContain('shell::open_main_window(');
     expect(config.app?.windows?.map((w) => w.label)).toEqual(['main']);
     for (const name of ['default', 'http-local', 'http-production']) {
       const entry = readCapability(name);
@@ -255,7 +270,7 @@ describe('desktop shell build variants', () => {
 
   it('creates the main window in Rust, where the link policy is attached', () => {
     expect(base.app?.windows?.[0]?.create).toBe(false);
-    expect(readShellFile('src/lib.rs')).toContain('.on_new_window(');
+    expect(readSharedShellFile('shell.rs')).toContain('.on_new_window(');
   });
 
   it('ships the store build as eu.reapps.notes against the production API only', () => {

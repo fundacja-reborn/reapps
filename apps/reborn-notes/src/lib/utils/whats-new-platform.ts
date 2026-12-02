@@ -31,7 +31,7 @@ async function resolveCapacitorPlatform(): Promise<ReleasePlatform> {
 }
 
 async function resolveDesktopPlatform(): Promise<ReleasePlatform> {
-  const { getDesktopAppInfo } = await import('./desktop-app-info');
+  const { getDesktopAppInfo } = await import('@reborn/platform/desktop');
   // An unknown answer keeps the web filter, as before the shell reported it.
   return (await getDesktopAppInfo())?.platform ?? 'web';
 }

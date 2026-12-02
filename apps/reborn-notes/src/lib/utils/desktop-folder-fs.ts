@@ -15,7 +15,7 @@
  * returned.
  */
 
-import { invokeDesktop, invokeDesktopDialog } from './desktop-bridge';
+import { invokeDesktop, invokeDesktopDialog } from '@reborn/platform/desktop';
 import type { FolderFsPlugin, NativeFsEntry } from './native-folder-fs';
 
 /** Error payload of a rejected `folder_fs_*` command. */

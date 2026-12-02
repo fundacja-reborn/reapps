@@ -7,14 +7,15 @@
  * cross-origin. The server sends no CORS headers by design, so the webview's
  * own `fetch` cannot reach it. Requests to another http(s) origin are handed to
  * the shell's HTTP plugin instead, which performs them outside the webview;
- * the shell's capability file (`src-tauri/capabilities/`) is the allowlist of
- * origins it will actually contact. Everything else - bundled assets, `blob:`
- * and `data:` URLs - stays on the webview's fetch.
+ * the app shell's capability files (`src-tauri/capabilities/`) are the
+ * allowlist of origins it will actually contact. Everything else - bundled
+ * assets, `blob:` and `data:` URLs - stays on the webview's fetch.
  *
- * Installed from `hooks.client.ts` before anything can issue a request.
+ * Installed from the app's `hooks.client.ts` before anything can issue a
+ * request.
  */
 
-import { getDesktopBridge } from './desktop-bridge';
+import { getDesktopBridge } from './bridge';
 
 /** The URL a fetch call targets, whatever form `input` takes. */
 export function requestUrl(input: RequestInfo | URL): string {

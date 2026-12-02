@@ -1,0 +1,61 @@
+# Rust workspace of the desktop shells (Tauri 2).
+#
+# One Cargo.lock and one target directory (`target/` here, gitignored) for:
+# - packages/desktop-shell: the code both desktop apps share (credential
+#   store, App Lock, Time Machine exclusion, links, export, menu,
+#   notifications, window), with its tests;
+# - apps/<app>/src-tauri: each app's thin shell (its commands, menu items,
+#   capabilities, config and bundle).
+#
+# `cargo tauri build` runs from the app's src-tauri folder as before; the
+# bundle now lands in this folder's `target/` (scripts/build-desktop-mas.mjs).
+
+[workspace]
+resolver = "2"
+members = ["packages/desktop-shell", "apps/reborn-notes/src-tauri"]
+
+[workspace.package]
+license = "AGPL-3.0-only"
+edition = "2021"
+rust-version = "1.90"
+publish = false
+
+# Versions and features of the crates the shared library and the app shells
+# both use, so the two never drift apart. Crates only one of them uses stay in
+# its own Cargo.toml.
+[workspace.dependencies]
+reborn-desktop = { path = "packages/desktop-shell" }
+tauri = { version = "2", features = [] }
+tauri-build = { version = "2", features = [] }
+# HTTP transport for the remote API (the webview is cross-origin to it and the
+# server sends no CORS headers - same role as CapacitorHttp on mobile).
+# Default features are off on purpose: the default `cookies` feature keeps a
+# cookie jar and writes it to a plaintext `.cookies` file in the app cache
+# directory. Native auth is token-based, so no cookie may be stored at all.
+# TLS comes from the operating system (`native-tls`: Security.framework on
+# macOS, SChannel on Windows), not from rustls + ring compiled into the app.
+# The App Store export compliance answer (ITSAppUsesNonExemptEncryption =
+# false, guideline 62) holds only while all encryption goes through the
+# system's cryptography; a TLS stack of our own would make it untrue
+# (decision 2026-11-24). `native-tls-alpn` keeps HTTP/2 negotiation.
+tauri-plugin-http = { version = "2", default-features = false, features = [
+  "native-tls",
+  "native-tls-alpn",
+  "http2",
+  "charset",
+  "system-proxy",
+] }
+# System dialogs: "Save as..." for exports, the folder picker (re/notes).
+# Only the Rust API is used; the webview gets no dialog permission.
+tauri-plugin-dialog = "2"
+# Window size, position and maximized state across launches. Only its Rust
+# side is used; the webview gets no window-state permission.
+tauri-plugin-window-state = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Export payloads arrive from the webview as base64.
+base64 = "0.22"
+objc2 = "0.6"
+block2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std"] }

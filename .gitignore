@@ -118,3 +118,6 @@ deploy.sh
 # Removed from monorepo (now in separate repo: reapps-www)
 apps/reborn-site/
 
+
+# Cargo build output of the desktop shells (workspace in Cargo.toml).
+/target/

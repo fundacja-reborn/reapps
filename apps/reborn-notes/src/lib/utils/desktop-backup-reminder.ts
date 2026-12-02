@@ -6,49 +6,14 @@
  * `$lib/services/auto-backup/reminder.ts` picks this module on desktop builds.
  * The system delivers the reminder even when the app is closed (macOS:
  * `UNUserNotificationCenter`). The shell owns the identifiers, so the page can
- * only replace or cancel these reminders, never any other notification.
- *
- * `unsupported`: no notification center for this build - the bare binary of
- * `cargo tauri dev` (not an app bundle), and Windows until its phase.
+ * only replace or cancel these reminders, never any other notification. The
+ * permission and the way to System Settings are shared with re/task
+ * (`@reborn/platform/desktop`, `notifications_*` commands).
  *
  * Desktop-only: every caller sits behind `__REBORN_DESKTOP__`.
  */
 
-import { invokeDesktop, invokeDesktopDialog } from './desktop-bridge';
-
-/** The notification permission as the shell reports it. */
-export type ReminderPermission = 'granted' | 'denied' | 'prompt' | 'unsupported';
-
-const PERMISSIONS: readonly ReminderPermission[] = ['granted', 'denied', 'prompt', 'unsupported'];
-
-function toPermission(value: unknown): ReminderPermission {
-  return PERMISSIONS.includes(value as ReminderPermission)
-    ? (value as ReminderPermission)
-    : 'unsupported';
-}
-
-/** The current permission. Never rejects. */
-export async function getDesktopReminderPermission(): Promise<ReminderPermission> {
-  try {
-    return toPermission(await invokeDesktop<unknown>('backup_reminder_status'));
-  } catch {
-    return 'unsupported';
-  }
-}
-
-/**
- * Ask for the permission if it was never asked, then report it. Never rejects.
- *
- * Counted as a shell dialog: the system prompt may take the focus, which must
- * not read as "left the app" to App Lock (see `invokeDesktopDialog`).
- */
-export async function requestDesktopReminderPermission(): Promise<ReminderPermission> {
-  try {
-    return toPermission(await invokeDesktopDialog<unknown>('backup_reminder_request_permission'));
-  } catch {
-    return 'unsupported';
-  }
-}
+import { invokeDesktop } from '@reborn/platform/desktop';
 
 /**
  * Replace the pending reminders: `at` in epoch ms (at most two), the same
@@ -60,19 +25,6 @@ export async function scheduleDesktopReminders(
   body: string
 ): Promise<void> {
   await invokeDesktop<null>('backup_reminder_schedule', { at, title, body });
-}
-
-/**
- * Open this app's page in System Settings > Notifications (where notifications
- * turned off for re/notes are turned back on). Resolves whether it opened.
- * Never rejects.
- */
-export async function openDesktopNotificationSettings(): Promise<boolean> {
-  try {
-    return (await invokeDesktop<unknown>('backup_reminder_open_settings')) === true;
-  } catch {
-    return false;
-  }
 }
 
 /** Drop the pending reminders. Never rejects. */

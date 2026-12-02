@@ -1,12 +1,12 @@
 /**
  * Locks the desktop version facade to the shell's `app_info` command
- * (`src-tauri/src/app_info.rs`): the command name and the field names are
+ * (`packages/desktop-shell/src/app_info.rs`): the command name and the field names are
  * plain strings on both sides, so a rename on one side only would show up as
  * a Settings screen without the app version, not as a build error.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { getDesktopAppInfo, parseDesktopAppInfo } from './desktop-app-info';
+import { getDesktopAppInfo, parseDesktopAppInfo } from './app-info';
 
 describe('parseDesktopAppInfo', () => {
   it('reads version, build and a known desktop platform', () => {

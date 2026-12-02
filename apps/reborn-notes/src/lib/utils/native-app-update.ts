@@ -42,7 +42,7 @@ async function readCapacitorShell(): Promise<ShellBuild | null> {
 
 /** Desktop shell: its own `app_info` command (version, build, system). */
 async function readDesktopShell(): Promise<ShellBuild | null> {
-  const { getDesktopAppInfo } = await import('./desktop-app-info');
+  const { getDesktopAppInfo } = await import('@reborn/platform/desktop');
   const info = await getDesktopAppInfo();
   const platform = desktopUpdatePlatform(info?.platform ?? null);
   if (!info || !platform) return null;

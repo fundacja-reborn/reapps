@@ -6,7 +6,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { installDesktopFetch, isCrossOriginHttp, requestUrl } from './desktop-fetch';
+import { installDesktopFetch, isCrossOriginHttp, requestUrl } from './fetch';
 
 const MAC_PAGE = 'tauri://localhost/';
 const MAC_ORIGIN = 'tauri://localhost';
