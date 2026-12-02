@@ -46,7 +46,10 @@ async function readDesktopShell(): Promise<ShellBuild | null> {
   const info = await getDesktopAppInfo();
   const platform = desktopUpdatePlatform(info?.platform ?? null);
   if (!info || !platform) return null;
-  return { platform, build: Number.parseInt(info.build, 10), appId: '' };
+  // `app_info` has no bundle id. The only desktop app with a store channel is
+  // the Mac App Store one (eu.reapps.notes; the dev-sandbox variant points to
+  // the same listing, harmlessly).
+  return { platform, build: Number.parseInt(info.build, 10), appId: 'eu.reapps.notes' };
 }
 
 /**
