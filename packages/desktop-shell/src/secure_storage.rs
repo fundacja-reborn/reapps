@@ -165,7 +165,7 @@ mod store {
     }
 
     /// The key the webview keeps the refresh token under (`REFRESH_TOKEN_KEY`
-    /// in `native-auth-storage.ts`).
+    /// in `@reborn/platform/native`, `secure-items.ts`; the same in both apps).
     const REFRESH_TOKEN: &str = "refresh_token";
 
     /// The access class of an item in the data protection keychain (see the

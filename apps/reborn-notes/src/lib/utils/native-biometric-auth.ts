@@ -1,6 +1,6 @@
 /**
  * App Lock's biometric prompt for this build: nothing on the web, the shell's
- * own commands on desktop (Tauri, `desktop-app-lock.ts`), and the shared raw
+ * own commands on desktop (Tauri, `@reborn/platform/desktop`), and the shared raw
  * Capacitor bridge on the phones (`@reborn/platform/native`, biometric-auth.ts
  * - the same one re/task uses; why it is a raw bridge and not the plugin
  * package: see that module's header and guideline 66).
@@ -18,7 +18,7 @@ import {
   type BiometricPromptOptions,
   type BiometryStatus
 } from '@reborn/platform/native';
-import { getDesktopBiometryStatus, promptDesktopAuth } from './desktop-app-lock';
+import { getDesktopBiometryStatus, promptDesktopAuth } from '@reborn/platform/desktop';
 
 export type {
   BiometricAuthResult,

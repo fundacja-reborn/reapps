@@ -2,7 +2,7 @@
  * Typed access to the Tauri bridge of the desktop shell.
  *
  * The shell injects its JS API as `window.__TAURI__` before any page script
- * runs (`app.withGlobalTauri` in `src-tauri/tauri.conf.json`), and each plugin
+ * runs (`app.withGlobalTauri` in the app's `src-tauri/tauri.conf.json`), and each plugin
  * hangs its own API off that object (`__TAURI__.http` for the HTTP plugin). The
  * app reads the global instead of importing `@tauri-apps/api` (decision of
  * 2026-11-21, D1): no npm dependency whose version would have to follow the
@@ -11,7 +11,9 @@
  * the npm package, so moving to it later is mechanical.
  *
  * Desktop-only: every caller sits behind `__REBORN_DESKTOP__`, so this module
- * is dead-code-eliminated from the web and Capacitor bundles.
+ * is dead-code-eliminated from the web and Capacitor bundles. It holds the one
+ * dialog counter of the page, so the app must reach it only through
+ * `@reborn/platform/desktop` (one module instance).
  */
 
 /** The slice of `window.__TAURI__` the app uses. */
@@ -53,7 +55,7 @@ const dialogClosedListeners = new Set<() => void>();
  *
  * Such a dialog takes the focus from the app window, so to the page it looks
  * exactly like the user switching to another app. The desktop lifecycle
- * (`$lib/platform/desktop.ts`) reads {@link isShellDialogOpen} to tell the two
+ * (`./platform.ts`) reads {@link isShellDialogOpen} to tell the two
  * apart; otherwise every Touch ID prompt would count as "left the app" for
  * App Lock and every export would trigger a sync on return.
  */

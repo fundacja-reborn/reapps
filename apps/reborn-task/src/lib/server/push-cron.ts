@@ -104,7 +104,7 @@ function configureVapid(): boolean {
 	}
 }
 
-interface DueRow {
+export interface DueRow {
 	id: string;
 	subscription_id: string;
 	task_id: string;
@@ -157,7 +157,47 @@ async function acquireLockAndFetchDueRows(): Promise<DueRow[]> {
 	});
 }
 
-async function deliverOne(row: DueRow): Promise<void> {
+/**
+ * Apple's push service (web.push.apple.com) rejects a subscription that was
+ * created under a different VAPID public key with 400 and the body
+ * `{"reason":"VapidPkHashMismatch"}`: the key we send in the VAPID header is
+ * not the one the subscription is bound to, so no push signed with the current
+ * key will ever reach it. We treat it like 404/410 and deactivate the
+ * subscription instead of retrying it on every reminder (the fan-out in
+ * /api/notifications/schedule gives every active subscription a row).
+ *
+ * Only Apple's explicit reason counts. FCM answers a key mismatch with 403,
+ * but 403 also covers server-side faults (a JWT rejected for clock skew, a
+ * broken key pair) that would hit every subscription at once; deactivating
+ * all of them would cut push off until each user re-opens the app.
+ *
+ * The device heals itself: `subscribe()` at app start re-subscribes under the
+ * current key, and re-saving an endpoint re-activates its row.
+ */
+function isVapidKeyMismatch(status: number | undefined, error: unknown): boolean {
+	if (status !== 400 || typeof error !== 'object' || error === null || !('body' in error)) {
+		return false;
+	}
+	const { body } = error as { body: unknown };
+	return typeof body === 'string' && body.includes('VapidPkHashMismatch');
+}
+
+/** Deactivate a subscription and park its pending schedules so the cron stops retrying them. */
+async function deactivateSubscription(subscriptionId: string): Promise<void> {
+	await prisma.$transaction([
+		prisma.userWebPushSubscription.update({
+			where: { id: subscriptionId },
+			data: { is_active: false }
+		}),
+		prisma.pushSchedule.updateMany({
+			where: { subscription_id: subscriptionId, sent_at: null },
+			data: { failed_at: new Date(), failure_count: MAX_FAILURE_COUNT }
+		})
+	]);
+}
+
+/** Exported for tests. */
+export async function deliverOne(row: DueRow): Promise<void> {
 	let keys: { p256dh?: string; auth?: string };
 	try {
 		keys = JSON.parse(row.keys_encrypted) as { p256dh?: string; auth?: string };
@@ -206,16 +246,14 @@ async function deliverOne(row: DueRow): Promise<void> {
 				subscription_id: row.subscription_id,
 				status
 			});
-			await prisma.$transaction([
-				prisma.userWebPushSubscription.update({
-					where: { id: row.subscription_id },
-					data: { is_active: false }
-				}),
-				prisma.pushSchedule.updateMany({
-					where: { subscription_id: row.subscription_id, sent_at: null },
-					data: { failed_at: new Date(), failure_count: MAX_FAILURE_COUNT }
-				})
-			]);
+			await deactivateSubscription(row.subscription_id);
+		} else if (isVapidKeyMismatch(status, error)) {
+			// Still logged as `web-push send failed` on purpose: the server health
+			// check counts that line and reads a key mismatch as the signature of a
+			// VAPID key rotation. Deactivating makes it show up once per
+			// subscription instead of on every reminder of the user.
+			logger.error('web-push send failed:', { id: row.id, status, error });
+			await deactivateSubscription(row.subscription_id);
 		} else {
 			logger.error('web-push send failed:', { id: row.id, status, error });
 			await prisma.pushSchedule.update({

@@ -1,19 +1,13 @@
 /**
  * Locks the desktop reminder facade to the shell's command contract
- * (`src-tauri/src/backup_reminder.rs`): command names, argument keys and the
- * permission words are plain strings on both sides, so a rename on one side
- * only would surface as reminders that silently never come.
+ * (`src-tauri/src/backup_reminder.rs`): command names and argument keys are
+ * plain strings on both sides, so a rename on one side only would surface as
+ * reminders that silently never come. The permission is shared with re/task
+ * and tested in `@reborn/platform/desktop` (`notifications.spec.ts`).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  cancelDesktopReminders,
-  getDesktopReminderPermission,
-  openDesktopNotificationSettings,
-  requestDesktopReminderPermission,
-  scheduleDesktopReminders
-} from './desktop-backup-reminder';
-import { isShellDialogOpen } from './desktop-bridge';
+import { cancelDesktopReminders, scheduleDesktopReminders } from './desktop-backup-reminder';
 
 describe('desktop-backup-reminder', () => {
   const globals = globalThis as { __TAURI__?: unknown };
@@ -26,39 +20,6 @@ describe('desktop-backup-reminder', () => {
 
   afterEach(() => {
     delete globals.__TAURI__;
-  });
-
-  it('reads the permission words the shell sends', async () => {
-    for (const word of ['granted', 'denied', 'prompt', 'unsupported']) {
-      invoke.mockResolvedValueOnce(word);
-      await expect(getDesktopReminderPermission()).resolves.toBe(word);
-    }
-    expect(invoke).toHaveBeenCalledWith('backup_reminder_status', undefined);
-  });
-
-  it('treats an unknown answer, a failure or a missing bridge as unsupported', async () => {
-    invoke.mockResolvedValueOnce('maybe');
-    await expect(getDesktopReminderPermission()).resolves.toBe('unsupported');
-
-    invoke.mockRejectedValueOnce(new Error('ipc down'));
-    await expect(getDesktopReminderPermission()).resolves.toBe('unsupported');
-
-    delete globals.__TAURI__;
-    await expect(getDesktopReminderPermission()).resolves.toBe('unsupported');
-    await expect(requestDesktopReminderPermission()).resolves.toBe('unsupported');
-  });
-
-  it('asks for the permission as a shell dialog', async () => {
-    let openDuringCall = false;
-    invoke.mockImplementationOnce(async () => {
-      openDuringCall = isShellDialogOpen();
-      return 'granted';
-    });
-
-    await expect(requestDesktopReminderPermission()).resolves.toBe('granted');
-    expect(invoke).toHaveBeenCalledWith('backup_reminder_request_permission', undefined);
-    expect(openDuringCall).toBe(true);
-    expect(isShellDialogOpen()).toBe(false);
   });
 
   it('sends the times and the copy under the argument names the command takes', async () => {
@@ -83,16 +44,5 @@ describe('desktop-backup-reminder', () => {
 
     invoke.mockRejectedValueOnce(new Error('ipc down'));
     await expect(cancelDesktopReminders()).resolves.toBeUndefined();
-  });
-
-  it('opens the notification settings and reports whether it did', async () => {
-    invoke.mockResolvedValueOnce(true);
-    await expect(openDesktopNotificationSettings()).resolves.toBe(true);
-    expect(invoke).toHaveBeenCalledWith('backup_reminder_open_settings', undefined);
-
-    invoke.mockResolvedValueOnce(false);
-    await expect(openDesktopNotificationSettings()).resolves.toBe(false);
-    invoke.mockRejectedValueOnce(new Error('ipc down'));
-    await expect(openDesktopNotificationSettings()).resolves.toBe(false);
   });
 });

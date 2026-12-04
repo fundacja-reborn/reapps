@@ -389,9 +389,12 @@ const variant = VARIANTS[opts.variant];
 const baseConfig = JSON.parse(readFileSync(BASE_CONFIG, 'utf8'));
 const marketingVersion = baseConfig.version;
 const minimumSystem = baseConfig.bundle?.macOS?.minimumSystemVersion;
+// Cargo resolves a relative CARGO_TARGET_DIR against its working directory (the
+// shell, where cargo runs below); without one, the build goes to the Cargo
+// workspace's `target/` in the repository root (root `Cargo.toml`).
 const targetDir = process.env.CARGO_TARGET_DIR
 	? resolve(TAURI_DIR, process.env.CARGO_TARGET_DIR)
-	: join(TAURI_DIR, 'target');
+	: join(REPO_ROOT, 'target');
 const outDir = join(targetDir, ...(variant.cargoTarget ? [variant.cargoTarget] : []), variant.profileName, 'bundle');
 const appPath = join(outDir, 'macos', `${variant.productName}.app`);
 const binaryPath = join(appPath, 'Contents', 'MacOS', 'reborn-notes-desktop');

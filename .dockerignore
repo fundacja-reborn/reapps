@@ -52,6 +52,14 @@ CLAUDE.md
 apps/*/android
 apps/*/ios
 apps/*/src-tauri
+# The Cargo workspace of the desktop shells: its build output (`target/`, GBs)
+# and the shared crate's sources. The crate's `project.json` stays: nx needs
+# the project in the graph (reborn-notes lists it in `implicitDependencies`).
+target
+Cargo.toml
+Cargo.lock
+packages/desktop-shell/*
+!packages/desktop-shell/project.json
 
 # Infrastruktura buildu — kontekst nie potrzebuje siebie samego
 Dockerfile

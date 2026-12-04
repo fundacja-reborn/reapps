@@ -1,6 +1,6 @@
 /**
  * App Lock prompt for the desktop (Tauri) shell, behind the shell's
- * `app_lock_*` commands (`src-tauri/src/app_lock.rs`).
+ * `app_lock_*` commands (`packages/desktop-shell/src/app_lock.rs`).
  *
  * Same contract as the Capacitor biometric plugin that `native-biometric-auth.ts`
  * talks to on the phones, which hands out these functions on desktop builds -
@@ -13,12 +13,12 @@
  * up, the macOS account password otherwise (and always as the fallback).
  */
 
-import { invokeDesktop, invokeDesktopDialog } from './desktop-bridge';
+import { invokeDesktop, invokeDesktopDialog } from './bridge';
 import type {
   BiometricAuthResult,
   BiometricPromptOptions,
   BiometryStatus
-} from './native-biometric-auth';
+} from '../native/biometric-auth';
 
 /** Shape of `app_lock_status`. */
 interface ShellAppLockStatus {

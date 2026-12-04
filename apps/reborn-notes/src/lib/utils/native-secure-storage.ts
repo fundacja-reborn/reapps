@@ -3,7 +3,7 @@
  * raw bridge on the phones (`createCapacitorSecureStorage` in
  * `@reborn/platform/native` - Keychain access class, timeouts and the
  * boot-wedge rationale live there), the shell's own commands in the desktop
- * app (`desktop-secure-storage.ts`).
+ * app (`createDesktopSecureStorage` in `@reborn/platform/desktop`).
  *
  * Every native secret goes through here: the refresh token
  * (`native-auth-storage.ts`), the master-key vault
@@ -16,7 +16,7 @@
 
 import type { NativeSecureStorage } from '@reborn/platform';
 import { createCapacitorSecureStorage } from '@reborn/platform/native';
-import { getDesktopSecureStorage } from './desktop-secure-storage';
+import { createDesktopSecureStorage } from '@reborn/platform/desktop';
 
 /** Load the secure-storage facade of this shell. Rejects on web builds. */
 export async function getSecureStorage(): Promise<NativeSecureStorage> {
@@ -27,7 +27,7 @@ export async function getSecureStorage(): Promise<NativeSecureStorage> {
   // proxy would reject every call. The OS credential store is reached through
   // the shell's own commands instead (same contract).
   if (__REBORN_DESKTOP__) {
-    return getDesktopSecureStorage();
+    return createDesktopSecureStorage();
   }
   return createCapacitorSecureStorage();
 }

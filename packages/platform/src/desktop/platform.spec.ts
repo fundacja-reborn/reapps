@@ -9,11 +9,13 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
-// `desktop.ts` reads the API base for its network probe; SvelteKit's `$app`
-// / `$env` modules behind the real one do not exist under vitest.
-vi.mock('$lib/utils/api-base', () => ({ API_BASE: 'http://api.test/notes/api' }));
-
-import { createDesktopLifecycle, DIALOG_FOCUS_GRACE_MS, type ShellDialogs } from './desktop';
+import type { PlatformNetwork } from '../types';
+import {
+  createDesktopLifecycle,
+  createDesktopPlatform,
+  DIALOG_FOCUS_GRACE_MS,
+  type ShellDialogs
+} from './platform';
 
 function fakeView() {
   const window = new EventTarget();
@@ -161,5 +163,39 @@ describe('desktop lifecycle', () => {
 
     expect(pause).toHaveBeenCalledTimes(1);
     shell.close();
+  });
+});
+
+describe('createDesktopPlatform', () => {
+  // The lifecycle reads the real window and document by default.
+  beforeEach(() => {
+    vi.stubGlobal('window', new EventTarget());
+    vi.stubGlobal(
+      'document',
+      Object.assign(new EventTarget(), { visibilityState: 'visible', hasFocus: () => true })
+    );
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('is native and uses the network source it is given', () => {
+    const network = { getState: vi.fn() } as unknown as PlatformNetwork;
+    const platform = createDesktopPlatform({ network });
+
+    expect(platform.isNative).toBe(true);
+    expect(platform.network).toBe(network);
+  });
+
+  it('has no back button and no deep links yet', () => {
+    const platform = createDesktopPlatform({ network: {} as PlatformNetwork });
+    const handler = vi.fn();
+
+    platform.backButton.setHandler(handler);
+    const stop = platform.deepLinks.onOpen(handler);
+    stop();
+
+    expect(handler).not.toHaveBeenCalled();
   });
 });

@@ -1,13 +1,13 @@
 /**
  * Locks the desktop App Lock facade to the shell's command contract
- * (`src-tauri/src/app_lock.rs`): command names, argument keys and the error
+ * (`packages/desktop-shell/src/app_lock.rs`): command names, argument keys and the error
  * shape are plain strings on both sides, so a rename on one side only would
  * surface as an App Lock that never unlocks, not as a build error.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { getDesktopBiometryStatus, promptDesktopAuth } from './desktop-app-lock';
-import { isShellDialogOpen, onShellDialogClosed } from './desktop-bridge';
+import { getDesktopBiometryStatus, promptDesktopAuth } from './app-lock';
+import { isShellDialogOpen, onShellDialogClosed } from './bridge';
 
 describe('desktop-app-lock', () => {
   const globals = globalThis as { __TAURI__?: unknown };

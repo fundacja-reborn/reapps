@@ -1,7 +1,7 @@
 /**
  * File export for the desktop (Tauri) shell: the system "Save as..." dialog,
  * behind the shell's `file_export_save` command
- * (`src-tauri/src/file_export.rs`).
+ * (`packages/desktop-shell/src/file_export.rs`).
  *
  * WKWebView ignores `<a download>` on blob: URLs, so the web download helper
  * cannot work in the shell; on mobile the same gap is closed by the share
@@ -9,7 +9,7 @@
  * only suggests a file name and hands over the bytes, it never names a path.
  */
 
-import { invokeDesktopDialog } from './desktop-bridge';
+import { invokeDesktopDialog } from './bridge';
 
 /**
  * Offer `base64` (the file content) for saving under the suggested `filename`.
