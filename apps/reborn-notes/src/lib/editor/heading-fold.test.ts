@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { EditorView } from '@codemirror/view';
 import { EditorSelection } from '@codemirror/state';
-import { foldedRanges } from '@codemirror/language';
+import { ensureSyntaxTree, foldedRanges } from '@codemirror/language';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import {
   foldAllHeadings,
@@ -61,8 +61,16 @@ describe('headingFold', () => {
   }
 
   const lineOf = (v: EditorView, n: number) => v.state.doc.line(n + 1);
+  // The whole tree, not syntaxTree(): a new view parses only as far as a
+  // 20 ms budget allows, and on a loaded CI runner the first (cold) parse
+  // stopped before line 9, so headingFoldRange saw no heading there.
   const range = (v: EditorView, n: number) =>
-    headingFoldRange(v.state, lineOf(v, n).from, lineOf(v, n).to);
+    headingFoldRange(
+      v.state,
+      lineOf(v, n).from,
+      lineOf(v, n).to,
+      ensureSyntaxTree(v.state, v.state.doc.length, 5000)!
+    );
   const folds = (v: EditorView) => {
     const out: [number, string][] = [];
     foldedRanges(v.state).between(0, v.state.doc.length, (from, to) => {
