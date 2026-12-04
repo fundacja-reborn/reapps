@@ -1,7 +1,1 @@
-[
-  {
-    "id": "upcoming-task-apps",
-    "apps": ["task"],
-    "platforms": ["android", "ios"]
-  }
-]
+[]
