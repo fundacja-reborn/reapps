@@ -1,5 +1,62 @@
 [
   {
+    "version": "0.62.1",
+    "date": "2026-12-04",
+    "items": [
+      {
+        "id": "0.62.1-task-store-apps",
+        "category": "new",
+        "highlight": true,
+        "apps": [
+          "task"
+        ],
+        "platforms": [
+          "web"
+        ]
+      },
+      {
+        "id": "0.62.1-update-gate-store",
+        "category": "improved",
+        "apps": [
+          "notes",
+          "task"
+        ],
+        "platforms": [
+          "android",
+          "ios",
+          "macos"
+        ]
+      },
+      {
+        "id": "0.62.1-ios-reinstall-session",
+        "category": "fixed",
+        "apps": [
+          "notes",
+          "task"
+        ],
+        "platforms": [
+          "ios"
+        ]
+      },
+      {
+        "id": "0.62.1-reminder-time-field",
+        "category": "fixed",
+        "apps": [
+          "task"
+        ],
+        "platforms": "all"
+      },
+      {
+        "id": "0.62.1-subtask-checkbox",
+        "category": "fixed",
+        "apps": [
+          "task"
+        ],
+        "platforms": "all"
+      }
+    ]
+  },
+  {
     "version": "0.62.0",
     "date": "2026-12-01",
     "items": [
