@@ -10,6 +10,8 @@ export default [
 		ignores: [
 			'**/build/**',
 			'**/build-native/**',
+			'**/build-desktop/**',
+			'**/src-tauri/**',
 			'**/android/**',
 			'**/ios/**',
 			'**/.svelte-kit/**',
@@ -38,7 +40,7 @@ export default [
 			}
 		},
 		rules: {
-			// Svelte template usage is invisible to @typescript-eslint — rely on svelte-check instead
+			// Svelte template usage is invisible to @typescript-eslint - rely on svelte-check instead
 			'@typescript-eslint/no-unused-vars': 'off',
 			// Static option lists (themes, languages, etc.) don't need keys
 			'svelte/require-each-key': 'warn'

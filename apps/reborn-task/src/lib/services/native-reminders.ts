@@ -40,6 +40,14 @@ import type { TaskListItem } from '$lib/services/task-title-index.svelte';
 
 const logger = createLogger('NativeReminders');
 
+// Every entry point below starts with `if (!__REBORN_NATIVE__ ||
+// __REBORN_DESKTOP__) return ...`: the plugin exists in the phone shells only.
+// The desktop shell has no Capacitor bridge (its `@capacitor/core` is a
+// throwing stub); the Mac is to plan reminders through its own notification
+// center (re/task macOS plan, M3), and until then everything here is a no-op
+// there, as on the web. The flags are inlined in each guard, not read from a
+// module constant, so the bundler folds every one of them per build.
+
 /** iOS allows 64 pending local notifications per app; keep a margin. */
 export const MAX_PLANNED_REMINDERS = 60;
 
@@ -184,7 +192,7 @@ async function cancelAllPending(): Promise<void> {
  * planning from it would cancel every reminder (the caller skips then).
  */
 export function syncNativeReminders(input: NativeReminderInput): Promise<void> {
-	if (!__REBORN_NATIVE__) return Promise.resolve();
+	if (!__REBORN_NATIVE__ || __REBORN_DESKTOP__) return Promise.resolve();
 	return serialize(async () => {
 		if (!input.enabled) {
 			if (appliedSignature === 'off') return;
@@ -256,7 +264,7 @@ export interface ImmediateReminder {
  * shade. Queued with the planning runs. Never throws.
  */
 export function showNativeReminderNow(reminder: ImmediateReminder): Promise<void> {
-	if (!__REBORN_NATIVE__) return Promise.resolve();
+	if (!__REBORN_NATIVE__ || __REBORN_DESKTOP__) return Promise.resolve();
 	return serialize(async () => {
 		const { LocalNotifications } = await loadPlugin();
 		if ((await LocalNotifications.checkPermissions()).display !== 'granted') return;
@@ -281,7 +289,7 @@ export function showNativeReminderNow(reminder: ImmediateReminder): Promise<void
  * one's reminders (their titles are in the plan). Never throws.
  */
 export function cancelNativeReminders(): Promise<void> {
-	if (!__REBORN_NATIVE__) return Promise.resolve();
+	if (!__REBORN_NATIVE__ || __REBORN_DESKTOP__) return Promise.resolve();
 	return serialize(async () => {
 		await cancelAllPending();
 		appliedSignature = 'off';
@@ -290,7 +298,7 @@ export function cancelNativeReminders(): Promise<void> {
 
 /** The OS notification permission. Never throws. */
 export async function getNativeNotificationPermission(): Promise<NativeNotificationPermission> {
-	if (!__REBORN_NATIVE__) return 'denied';
+	if (!__REBORN_NATIVE__ || __REBORN_DESKTOP__) return 'denied';
 	try {
 		return toPermission((await (await loadPlugin()).LocalNotifications.checkPermissions()).display);
 	} catch {
@@ -300,7 +308,7 @@ export async function getNativeNotificationPermission(): Promise<NativeNotificat
 
 /** Ask for the notification permission (Android 13+, iOS). Never throws. */
 export async function requestNativeNotificationPermission(): Promise<NativeNotificationPermission> {
-	if (!__REBORN_NATIVE__) return 'denied';
+	if (!__REBORN_NATIVE__ || __REBORN_DESKTOP__) return 'denied';
 	try {
 		const { LocalNotifications } = await loadPlugin();
 		const current = toPermission((await LocalNotifications.checkPermissions()).display);
@@ -326,7 +334,7 @@ async function readExactAlarmState(): Promise<ExactAlarmState> {
 
 /** Whether Android lets the app set exact alarms. Never throws. */
 export async function getExactAlarmState(): Promise<ExactAlarmState> {
-	if (!__REBORN_NATIVE__) return 'unsupported';
+	if (!__REBORN_NATIVE__ || __REBORN_DESKTOP__) return 'unsupported';
 	try {
 		if (!(await isAndroid())) return 'unsupported';
 		return await readExactAlarmState();
@@ -341,7 +349,7 @@ export async function getExactAlarmState(): Promise<ExactAlarmState> {
  * Android 11 and older have no such page and report `granted`.
  */
 export async function openExactAlarmSettings(): Promise<ExactAlarmState> {
-	if (!__REBORN_NATIVE__) return 'unsupported';
+	if (!__REBORN_NATIVE__ || __REBORN_DESKTOP__) return 'unsupported';
 	try {
 		if (!(await isAndroid())) return 'unsupported';
 		const { exact_alarm } = await (
@@ -360,7 +368,7 @@ export async function openExactAlarmSettings(): Promise<ExactAlarmState> {
  * such link without another plugin, so Settings say where to look instead.
  */
 export async function canOpenNotificationSettings(): Promise<boolean> {
-	if (!__REBORN_NATIVE__) return false;
+	if (!__REBORN_NATIVE__ || __REBORN_DESKTOP__) return false;
 	try {
 		const { Capacitor } = await import('@capacitor/core');
 		return Capacitor.getPlatform() === 'ios';
@@ -380,7 +388,7 @@ export async function openNotificationSettings(): Promise<boolean> {
 
 /** Show a notification right away (Settings > Send test notification). */
 export async function sendNativeTestNotification(title: string, body: string): Promise<boolean> {
-	if (!__REBORN_NATIVE__) return false;
+	if (!__REBORN_NATIVE__ || __REBORN_DESKTOP__) return false;
 	try {
 		const { LocalNotifications } = await loadPlugin();
 		if ((await LocalNotifications.checkPermissions()).display !== 'granted') return false;
@@ -408,7 +416,7 @@ export async function sendNativeTestNotification(title: string, body: string): P
  * also catches the cold start. Returns the unsubscribe function.
  */
 export function onReminderTap(open: (taskId: string) => void): () => void {
-	if (!__REBORN_NATIVE__) return () => {};
+	if (!__REBORN_NATIVE__ || __REBORN_DESKTOP__) return () => {};
 	let removed = false;
 	let handle: { remove: () => Promise<void> } | null = null;
 	void loadPlugin()

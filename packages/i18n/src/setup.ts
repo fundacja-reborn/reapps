@@ -51,13 +51,16 @@ export function mergeTranslations(target: LocaleDictionary, source: LocaleDictio
   }
 }
 
-// Canonical list of modular translation files for the tasks module
-const TASKS_MODULE_FILES = [
+// Canonical list of modular translation files for the tasks module. A file
+// missing here is never loaded (its keys render as the key itself), so
+// `tasks-module-files.spec.ts` compares the list with the files on disk.
+export const TASKS_MODULE_FILES = [
   'app',
   'app_lock',
   'auth',
   'common',
   'dashboard',
+  'desktop',
   'e2e',
   'error',
   'home',

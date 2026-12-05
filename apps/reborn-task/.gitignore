@@ -15,6 +15,8 @@ tailwind.config.js.backup
 
 # Native (Capacitor) static build - Capacitor's webDir (svelte.config.js).
 /build-native
+# Desktop (Tauri) static build - frontendDist of src-tauri/tauri.conf.json.
+/build-desktop
 # Generated from app.html by the root scripts/gen-native-template.mjs on every build-native*.
 /src/app.native.html
 

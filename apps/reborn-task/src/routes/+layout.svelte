@@ -6,6 +6,7 @@
 	import { page } from '$app/stores';
 	import { t, locale } from '$lib/stores/i18n.store';
 	import { session } from '$lib/stores/auth.store';
+	import { get } from 'svelte/store';
 	import { isOnline } from '$lib/stores/network.store';
 	import { sessionExpired } from '$lib/stores/session-expired.store';
 	import { syncService } from '$lib/services/sync.service';
@@ -28,6 +29,14 @@
 	import { shareDeepLinkToRoute } from '@reborn/platform';
 	import { platform } from '$lib/platform';
 	import { goto } from '$lib/utils/navigation';
+	import {
+		canOpenSettingsFrom,
+		isTaskView,
+		localizeDesktopMenu,
+		onDesktopMenuNewTask,
+		onDesktopMenuSettings,
+		setNewTaskPending
+	} from '$lib/utils/desktop-menu';
 	import { hideNativeSplash } from '$lib/utils/native-shell';
 	import { checkNativeUpdateGate } from '$lib/utils/native-app-update';
 	import { onReminderTap } from '$lib/services/native-reminders';
@@ -68,6 +77,14 @@
 	const isPublicShareRoute = $derived(
 		($page?.url?.pathname ?? '').startsWith(`${base || ''}/s/`)
 	);
+
+	// Desktop app menu (macOS) in the app's language: sent once the translations
+	// are loaded and again on every language change ($t follows the locale).
+	$effect(() => {
+		if (!__REBORN_DESKTOP__) return;
+		if (!$locale) return;
+		void localizeDesktopMenu($t);
+	});
 
 	// Keep <html lang> and <html dir> in sync with the UI locale. The server
 	// already rendered both (%lang% / %dir% in app.html), so the first paint is
@@ -223,6 +240,8 @@
 		let offResume: (() => void) | undefined;
 		let offDeepLink: (() => void) | undefined;
 		let offReminderTap: (() => void) | undefined;
+		let offMenuSettings: (() => void) | undefined;
+		let offMenuNewTask: (() => void) | undefined;
 		let updateGateTimer: ReturnType<typeof setTimeout> | undefined;
 		if (__REBORN_NATIVE__) {
 			// App Lock: track background time so a resume past the idle timeout
@@ -240,12 +259,20 @@
 				}
 				// Min-version gate re-check (throttled internally, fail-open).
 				void checkNativeUpdateGate();
-				if ($session?.isAuthenticated && navigator.onLine) {
-					lastPeriodicSyncTimestamp = Date.now();
-					syncService.periodicSync().catch((error) => {
-						logger.error('Resume sync failed:', error);
-					});
+				if (!$session?.isAuthenticated || !navigator.onLine) return;
+				// Desktop resumes each time the window gets the focus back, which
+				// can be dozens of times an hour, so the sync takes the 30s
+				// cooldown of the tab-visibility sync instead of pulling on every
+				// app switch (as re/notes). A phone resume is a real return to
+				// the app and always syncs.
+				const now = Date.now();
+				if (__REBORN_DESKTOP__ && now - lastPeriodicSyncTimestamp < VISIBILITY_SYNC_DEBOUNCE_MS) {
+					return;
 				}
+				lastPeriodicSyncTimestamp = now;
+				syncService.periodicSync().catch((error) => {
+					logger.error('Resume sync failed:', error);
+				});
 			});
 
 			// Inbound App Links / Universal Links to a public share
@@ -266,6 +293,25 @@
 			// The first min-version check is deferred a few seconds so it never
 			// competes with the boot path (guideline 61); later checks ride resume.
 			updateGateTimer = setTimeout(() => void checkNativeUpdateGate(), 3000);
+
+			// Desktop app menu: "Settings..." (Cmd+,) opens the settings and
+			// "New Task" (Cmd+N) the quick-add, except on the sign-in, lock and
+			// share screens, where they do nothing. In the task views the
+			// (app) layout answers "New Task" itself; from another screen
+			// (Settings) open the task views and leave it a flag.
+			if (__REBORN_DESKTOP__) {
+				const menuReady = () =>
+					($session?.isInitialized ?? false) &&
+					canOpenSettingsFrom(get(page).url.pathname, base || '');
+				offMenuSettings = onDesktopMenuSettings(() => {
+					if (menuReady()) void goto('/settings');
+				});
+				offMenuNewTask = onDesktopMenuNewTask(() => {
+					if (!menuReady() || isTaskView(get(page).route.id)) return;
+					setNewTaskPending();
+					void goto('/all');
+				});
+			}
 		}
 
 		const init = async () => {
@@ -403,6 +449,8 @@
 			offResume?.();
 			offDeepLink?.();
 			offReminderTap?.();
+			offMenuSettings?.();
+			offMenuNewTask?.();
 			unsubscribe();
 		};
 	});

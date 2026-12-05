@@ -16,7 +16,8 @@ describe('GET /api/app-config (reborn-task)', () => {
 		expect(body.success).toBe(true);
 		expect(body.data.native).toEqual({
 			android: { min_build: 0, recommended_build: 0, store_url: null },
-			ios: { min_build: 0, recommended_build: 0, store_url: null }
+			ios: { min_build: 0, recommended_build: 0, store_url: null },
+			macos: { min_build: 0, recommended_build: 0, store_url: null }
 		});
 		expect(typeof body.data.version).toBe('string');
 	});
@@ -36,6 +37,18 @@ describe('GET /api/app-config (reborn-task)', () => {
 			minBuild: 0,
 			recommendedBuild: 7,
 			storeUrl: 'https://apps.apple.com/app/id1'
+		});
+	});
+
+	it('serves the Mac app its own task-prefixed thresholds', async () => {
+		env.NATIVE_MIN_BUILD_MACOS = '99';
+		env.TASK_NATIVE_MIN_BUILD_MACOS = '4';
+		env.TASK_NATIVE_STORE_URL_MACOS = 'macappstore://apps.apple.com/app/id6840377160';
+		const body = await getConfig();
+		expect(parseAppConfig(body, 'macos')).toEqual({
+			minBuild: 4,
+			recommendedBuild: 0,
+			storeUrl: 'macappstore://apps.apple.com/app/id6840377160'
 		});
 	});
 });

@@ -12,6 +12,9 @@
  *
  * All of them go through one 1 s debounce: the first sync pull fans out many
  * store updates, and an unchanged plan is skipped by the planner anyway.
+ *
+ * Phone shells only for now: the desktop shell does not plan reminders yet
+ * (`native-reminders.ts`), so nothing is wired there.
  */
 
 import { get } from 'svelte/store';
@@ -34,7 +37,7 @@ let replan: (() => Promise<void>) | null = null;
 
 /** Re-plan soon (debounced). A no-op before {@link startNativeReminderSync}. */
 export function requestNativeReminderReplan(): void {
-	if (!__REBORN_NATIVE__ || !replan) return;
+	if (!__REBORN_NATIVE__ || __REBORN_DESKTOP__ || !replan) return;
 	if (timer !== null) clearTimeout(timer);
 	const run = replan;
 	timer = setTimeout(() => {
@@ -45,7 +48,7 @@ export function requestNativeReminderReplan(): void {
 
 /** Wire the triggers once, after storage is up. Never throws. */
 export async function startNativeReminderSync(): Promise<void> {
-	if (!__REBORN_NATIVE__ || started) return;
+	if (!__REBORN_NATIVE__ || __REBORN_DESKTOP__ || started) return;
 	started = true;
 	try {
 		const [{ tasks }, { appSettings }, { getSetting }, { platform }] = await Promise.all([

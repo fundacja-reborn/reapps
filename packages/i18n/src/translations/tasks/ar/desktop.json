@@ -1,0 +1,25 @@
+{
+  "menu": {
+    "about": "حول re/task",
+    "settings": "الإعدادات…",
+    "services": "خدمات",
+    "hide": "إخفاء re/task",
+    "hide_others": "إخفاء الآخرين",
+    "show_all": "إظهار الكل",
+    "quit": "إنهاء re/task",
+    "file": "ملف",
+    "new_task": "مهمة جديدة",
+    "edit": "تعديل",
+    "undo": "تراجع",
+    "redo": "إعادة",
+    "cut": "قص",
+    "copy": "نسخ",
+    "paste": "لصق",
+    "select_all": "تحديد الكل",
+    "view": "عرض",
+    "window": "نافذة",
+    "minimize": "تصغير",
+    "zoom": "تكبير/تصغير",
+    "close_window": "إغلاق النافذة"
+  }
+}

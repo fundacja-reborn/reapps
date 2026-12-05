@@ -1,0 +1,36 @@
+[package]
+name = "reborn-task-desktop"
+version = "0.0.1"
+description = "re/task desktop shell (Tauri 2)"
+license.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+name = "reborn_task_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build.workspace = true
+
+[dev-dependencies]
+# Mock runtime for the IPC permission tests (src/capability_tests.rs). Dev
+# dependency features apply to test builds only; no new crate in the lockfile.
+tauri = { workspace = true, features = ["test"] }
+serde_json.workspace = true
+
+[dependencies]
+# The code shared with the other desktop shell (packages/desktop-shell):
+# nearly all of this shell lives there.
+reborn-desktop.workspace = true
+tauri.workspace = true
+# The plugins are started by `reborn_desktop::shell::builder`, but they stay
+# direct dependencies here: tauri-build (build.rs) reads a plugin's
+# permissions only from the app's own dependencies, and the capabilities of
+# this app name the HTTP plugin's (`http:default`). Versions and features come
+# from the workspace (Cargo.toml in the repository root).
+tauri-plugin-http.workspace = true
+# "Save as..." for exports (file_export in the shared crate).
+tauri-plugin-dialog.workspace = true
+tauri-plugin-window-state.workspace = true
