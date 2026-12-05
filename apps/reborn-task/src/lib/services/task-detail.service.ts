@@ -1,6 +1,7 @@
 import { writable, derived, get } from 'svelte/store';
 import { tick } from 'svelte';
 import { goto } from '$lib/utils/navigation';
+import { goBackFromTaskDetail } from '$lib/utils/task-detail-nav';
 import { taskStore, subtaskStore } from '@reborn/storage';
 import { cryptoManager } from '@reborn/crypto';
 import { createLogger } from '@reborn/utils';
@@ -506,8 +507,9 @@ class TaskDetailService {
 				}
 			});
 
-			// Navigate back to list
-			await goto(`/lists/${listId}`);
+			// Back to the view the task was opened from (All, Today, its list...),
+			// not to the task's own list: that one is often another view.
+			goBackFromTaskDetail(listId, { replace: true });
 		} catch (error: unknown) {
 			logger.error('Failed to delete task:', error);
 			const $t = get(t);
@@ -548,7 +550,8 @@ class TaskDetailService {
 			await recurrenceService.skipInstance(state.task.id);
 			const $t = get(t);
 			toastStore.success($t('task.recurring_instance.skip_success'));
-			await goto(`/lists/${listId}`);
+			// The skipped instance is gone: back to the view it was opened from.
+			goBackFromTaskDetail(listId, { replace: true });
 		} catch (error: unknown) {
 			logger.error('Failed to skip instance:', error);
 			const $t = get(t);
