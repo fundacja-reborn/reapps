@@ -62,7 +62,8 @@ security-framework-sys = { version = "2.17", features = ["OSX_10_15"] }
 core-foundation = "0.10"
 # Notifications the system delivers while the app is closed (notifications.rs):
 # UNUserNotificationCenter. Same objc2 family; the crate was already in the
-# lockfile (objc2-ui-kit, iOS).
+# lockfile (objc2-ui-kit, iOS). UNNotification and UNNotificationResponse: the
+# delegate that shows them while the app is in front and reports a click.
 objc2-user-notifications = { version = "0.3", default-features = false, features = [
   "std",
   "block2",
@@ -72,4 +73,6 @@ objc2-user-notifications = { version = "0.3", default-features = false, features
   "UNNotificationContent",
   "UNNotificationRequest",
   "UNNotificationTrigger",
+  "UNNotification",
+  "UNNotificationResponse",
 ] }

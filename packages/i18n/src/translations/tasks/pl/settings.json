@@ -252,6 +252,8 @@
   "notifications_native": {
     "description": "Przypomnienia o zadaniach z terminem. re/task planuje je na tym urządzeniu, więc przychodzą także przy zamkniętej aplikacji.",
     "other_devices": "Przypomnienie dodane na innym urządzeniu zaplanuje się tutaj, gdy następnym razem otworzysz re/task i dane się zsynchronizują.",
+    "private_mac": "Żeby Twoje zadania pozostały prywatne, przypomnienie na tym Macu pokazuje tylko termin zadania, bez tytułu. Kliknij przypomnienie, żeby otworzyć zadanie w re/task.",
+    "unsupported_desktop": "Ta wersja re/task nie obsługuje przypomnień.",
     "denied": "Powiadomienia re/task są wyłączone w ustawieniach systemu, więc przypomnienia nie przyjdą.",
     "denied_android": "Możesz je włączyć w ustawieniach systemu: Aplikacje → re/task → Powiadomienia.",
     "open_settings_btn": "Otwórz ustawienia powiadomień",

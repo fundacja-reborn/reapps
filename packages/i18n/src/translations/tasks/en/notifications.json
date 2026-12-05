@@ -1,6 +1,7 @@
 {
   "task_due": {
     "title": "Task deadline approaching!",
+    "title_generic": "Task reminder",
     "body_time": "You have a task scheduled for {time}.",
     "body_date": "You have a task scheduled for {date}.",
     "body_today": "You have a task scheduled for today.",
