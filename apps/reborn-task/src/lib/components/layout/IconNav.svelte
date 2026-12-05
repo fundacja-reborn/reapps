@@ -228,8 +228,7 @@
 					{#if s.id === 'overdue' && $overdueTasks.length > 0}
 						<span
 							class="absolute -top-1 -inset-e-1.5 flex h-3.5 min-w-3.5 items-center justify-center
-								rounded-full text-[8px] font-bold leading-none text-white px-0.5"
-							style="background-color: #FF8C42"
+								rounded-full text-[8px] font-bold leading-none bg-rt-due-badge text-rt-due-badge-foreground px-0.5"
 							aria-label="{$overdueTasks.length} {$t('taskList.filter.date.overdue')}"
 						>
 							{$overdueTasks.length > 99 ? '99+' : $overdueTasks.length}
@@ -237,8 +236,7 @@
 					{:else if s.id === 'today' && $todayTasks.length > 0}
 						<span
 							class="absolute -top-1 -inset-e-1.5 flex h-3.5 min-w-3.5 items-center justify-center
-								rounded-full text-[8px] font-bold leading-none text-white px-0.5"
-							style="background-color: #FF8C42"
+								rounded-full text-[8px] font-bold leading-none bg-rt-due-badge text-rt-due-badge-foreground px-0.5"
 							aria-label="{$todayTasks.length} {$t('taskList.filter.date.today')}"
 						>
 							{$todayTasks.length > 99 ? '99+' : $todayTasks.length}
@@ -364,8 +362,7 @@
 								{#if s.id === 'overdue' && $overdueTasks.length > 0}
 									<span
 										class="absolute -top-1.5 -inset-e-2 flex h-4 min-w-4 items-center justify-center
-											rounded-full text-[9px] font-bold leading-none text-white px-0.5"
-										style="background-color: #FF8C42"
+											rounded-full text-[9px] font-bold leading-none bg-rt-due-badge text-rt-due-badge-foreground px-0.5"
 										aria-label="{$overdueTasks.length} {$t('taskList.filter.date.overdue')}"
 									>
 										{$overdueTasks.length > 99 ? '99+' : $overdueTasks.length}
@@ -373,8 +370,7 @@
 								{:else if s.id === 'today' && $todayTasks.length > 0}
 									<span
 										class="absolute -top-1.5 -inset-e-2 flex h-4 min-w-4 items-center justify-center
-											rounded-full text-[9px] font-bold leading-none text-white px-0.5"
-										style="background-color: #FF8C42"
+											rounded-full text-[9px] font-bold leading-none bg-rt-due-badge text-rt-due-badge-foreground px-0.5"
 										aria-label="{$todayTasks.length} {$t('taskList.filter.date.today')}"
 									>
 										{$todayTasks.length > 99 ? '99+' : $todayTasks.length}

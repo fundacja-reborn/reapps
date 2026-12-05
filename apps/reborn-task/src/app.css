@@ -18,11 +18,21 @@
 	   passes the 3:1 asked of icons; #111111 would be about 5.7:1). */
 	--rt-fab: #43a047;
 	--rt-fab-foreground: #ffffff;
+
+	/* Due-date accent for "today" / "overdue": the nav counters and the "today"
+	   chip on a task row. Burnt orange (Tailwind orange-700) with white text:
+	   about 5.2:1, and still the darkest mark in the rail when the phone shows
+	   the screen in greyscale. The lighter #ff8c42 used before gave white text
+	   only 2.3:1. */
+	--rt-due-badge: #c2410c;
+	--rt-due-badge-foreground: #ffffff;
 }
 
 @theme inline {
 	--color-rt-fab: var(--rt-fab);
 	--color-rt-fab-foreground: var(--rt-fab-foreground);
+	--color-rt-due-badge: var(--rt-due-badge);
+	--color-rt-due-badge-foreground: var(--rt-due-badge-foreground);
 }
 
 /* Additional app-specific styles */
@@ -32,11 +42,6 @@
 
 /* Task detail page styles */
 @layer components {
-	/* Subtle hover effect for task properties */
-	.task-property-item:hover {
-		background-color: hsl(var(--muted) / 0.5);
-	}
-
 	/* Better spacing for inline editors */
 	.task-inline-editor {
 		min-height: 1.5rem;
@@ -66,26 +71,10 @@
 		--text-color: oklch(0.704 0.191 22.216);
 	}
 
-	/* Orange color for icons */
-	.text-orange-500 {
-		color: #ff8c42;
-	}
-
-	/* Amber color for icons */
-	.text-amber-500 {
-		color: #ffd166;
-	}
-
 	/* Badge for today's tasks */
 	.task-badge-today {
-		background-color: #ff8c42 !important;
-		color: #ffffff !important;
-		border: none;
-	}
-
-	.dark .task-badge-today {
-		background-color: #ff8c42 !important;
-		color: #ffffff !important;
+		background-color: var(--rt-due-badge) !important;
+		color: var(--rt-due-badge-foreground) !important;
 		border: none;
 	}
 

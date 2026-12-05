@@ -115,7 +115,7 @@
 			case 'sync_error':
 				return 'text-destructive';
 			case 'pending':
-				return 'text-amber-500';
+				return 'text-amber-600 dark:text-amber-400';
 			case 'auth-error':
 				return 'text-destructive';
 			case 'local_only':
@@ -181,23 +181,27 @@
 					<Icon
 						class="h-4 w-4 {$syncStatus.status === 'syncing' || isSyncing ? 'animate-spin' : ''}"
 					/>
+					<!-- Count badges: white digits need a deep fill (amber-700, and in dark
+					     mode the red mixed 60% into the page, as the destructive Button
+					     does but opaque - the badge overlaps the icon). amber-500 or the
+					     light dark-mode red gave white about 2-3:1. -->
 					{#if $syncStatus.status === 'pending' && $syncStatus.pendingCount > 0}
 						<span
-							class="absolute -top-0.5 -inset-e-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-amber-500 text-[9px] font-bold text-white"
+							class="absolute -top-0.5 -inset-e-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-amber-700 text-[9px] font-bold text-white"
 						>
 							{$syncStatus.pendingCount > 9 ? '9+' : $syncStatus.pendingCount}
 						</span>
 					{/if}
 					{#if $syncStatus.status === 'error' && $syncStatus.failedCount > 0}
 						<span
-							class="absolute -top-0.5 -inset-e-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-destructive text-[9px] font-bold text-white"
+							class="absolute -top-0.5 -inset-e-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-destructive text-[9px] font-bold text-white dark:bg-[color-mix(in_oklab,var(--destructive)_60%,var(--background))]"
 						>
 							{$syncStatus.failedCount > 9 ? '9+' : $syncStatus.failedCount}
 						</span>
 					{/if}
 					{#if $syncStatus.status === 'sync_error' && $syncStatus.errorCount > 0}
 						<span
-							class="absolute -top-0.5 -inset-e-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-destructive text-[9px] font-bold text-white"
+							class="absolute -top-0.5 -inset-e-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-destructive text-[9px] font-bold text-white dark:bg-[color-mix(in_oklab,var(--destructive)_60%,var(--background))]"
 						>
 							{$syncStatus.errorCount > 9 ? '9+' : $syncStatus.errorCount}
 						</span>

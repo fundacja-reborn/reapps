@@ -180,7 +180,7 @@
       {:else if showErrorEmpty}
         <Card>
           <CardContent class="flex flex-col items-center gap-3 px-4 py-8 text-center text-sm text-muted-foreground">
-            <AlertTriangle class="h-5 w-5 text-amber-500" aria-hidden="true" />
+            <AlertTriangle class="h-5 w-5 text-amber-600 dark:text-amber-400" aria-hidden="true" />
             <div class="space-y-1">
               <p>{$t('share.list.error_load')}</p>
               <p class="text-xs">{$t('share.list.error_load_offline_hint')}</p>
