@@ -103,6 +103,7 @@
   "mark_incomplete": "Als unerledigt markieren",
   "recurrence_label": "Wiederholen",
   "remove_date": "Datum entfernen",
+  "remove_time": "Uhrzeit entfernen",
   "remove_date_title": "F\u00e4lligkeitsdatum entfernen",
   "remove_date_description": "Dies entfernt auch die Uhrzeit- und Wiederholungseinstellungen.",
   "remove_date_instance_description": "Dies l\u00f6st diese Aufgabe auch vom Wiederholungszyklus.",

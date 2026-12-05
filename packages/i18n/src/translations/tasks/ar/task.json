@@ -103,6 +103,7 @@
   "mark_incomplete": "تحديد كغير مكتملة",
   "recurrence_label": "تكرار",
   "remove_date": "إزالة التاريخ",
+  "remove_time": "إزالة الوقت",
   "remove_date_title": "إزالة تاريخ الاستحقاق",
   "remove_date_description": "سيؤدي ذلك أيضًا إلى إزالة إعدادات الوقت والتكرار.",
   "remove_date_instance_description": "سيؤدي ذلك أيضًا إلى فصل هذه المهمة عن دورة التكرار.",

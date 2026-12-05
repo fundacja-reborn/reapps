@@ -103,6 +103,7 @@
   "mark_incomplete": "Mark as incomplete",
   "recurrence_label": "Repeat",
   "remove_date": "Remove date",
+  "remove_time": "Remove time",
   "remove_date_title": "Remove due date",
   "remove_date_description": "This will also remove the time and recurrence settings.",
   "remove_date_instance_description": "This will also detach this task from the recurring cycle.",

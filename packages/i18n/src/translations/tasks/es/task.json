@@ -103,6 +103,7 @@
   "mark_incomplete": "Marcar como incompleta",
   "recurrence_label": "Repetir",
   "remove_date": "Eliminar fecha",
+  "remove_time": "Eliminar hora",
   "remove_date_title": "Eliminar fecha de vencimiento",
   "remove_date_description": "Esto también eliminará la hora y los ajustes de recurrencia.",
   "remove_date_instance_description": "Esto también desvinculará esta tarea del ciclo de recurrencia.",

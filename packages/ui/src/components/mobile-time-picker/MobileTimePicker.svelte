@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { Drawer as DrawerPrimitive } from 'vaul-svelte';
+	import { X } from '@lucide/svelte';
 	import DrawerContent from '../drawer/drawer-content.svelte';
 	import DrawerHeader from '../drawer/drawer-header.svelte';
 	import DrawerTitle from '../drawer/drawer-title.svelte';
@@ -14,8 +15,10 @@
 		title = 'Set time',
 		cancelLabel = 'Cancel',
 		confirmLabel = 'Save',
+		removeLabel = 'Remove time',
 		onConfirm,
-		onCancel
+		onCancel,
+		onRemove
 	} = $props<{
 		open?: boolean;
 		hour?: number;
@@ -23,8 +26,11 @@
 		title?: string;
 		cancelLabel?: string;
 		confirmLabel?: string;
+		removeLabel?: string;
 		onConfirm?: (hour: number, minute: number) => void;
 		onCancel?: () => void;
+		/** Given when a time is set: shows a button that takes the time away. */
+		onRemove?: () => void;
 	}>();
 
 	const hours = Array.from({ length: 24 }, (_, i) => i);
@@ -32,12 +38,15 @@
 
 	let tempHour = $state(0);
 	let tempMinute = $state(0);
+	// Taken when the drawer opens, so the button does not vanish while it slides away.
+	let showRemove = $state(false);
 
 	// Sync temp values when drawer opens
 	$effect(() => {
 		if (open) {
 			tempHour = hour;
 			tempMinute = minute;
+			showRemove = !!onRemove;
 		}
 	});
 
@@ -48,6 +57,11 @@
 
 	function handleCancel() {
 		onCancel?.();
+		open = false;
+	}
+
+	function handleRemove() {
+		onRemove?.();
 		open = false;
 	}
 
@@ -82,13 +96,21 @@
 			/>
 		</div>
 
-		<DrawerFooter class="flex-row gap-3 px-6 pb-8">
-			<Root variant="outline" class="flex-1" onclick={handleCancel}>
-				{cancelLabel}
-			</Root>
-			<Root class="flex-1" onclick={handleConfirm}>
-				{confirmLabel}
-			</Root>
+		<DrawerFooter class="gap-3 px-6 pb-8">
+			{#if showRemove}
+				<Root variant="ghost" class="w-full" onclick={handleRemove}>
+					<X />
+					{removeLabel}
+				</Root>
+			{/if}
+			<div class="flex gap-3">
+				<Root variant="outline" class="flex-1" onclick={handleCancel}>
+					{cancelLabel}
+				</Root>
+				<Root class="flex-1" onclick={handleConfirm}>
+					{confirmLabel}
+				</Root>
+			</div>
 		</DrawerFooter>
 	</DrawerContent>
 </DrawerPrimitive.Root>

@@ -103,6 +103,7 @@
   "mark_incomplete": "Marquer comme non termin\u00e9e",
   "recurrence_label": "R\u00e9p\u00e9ter",
   "remove_date": "Supprimer la date",
+  "remove_time": "Supprimer l'heure",
   "remove_date_title": "Supprimer la date d'\u00e9ch\u00e9ance",
   "remove_date_description": "Cela supprimera \u00e9galement l'heure et les param\u00e8tres de r\u00e9currence.",
   "remove_date_instance_description": "Cela d\u00e9tachera \u00e9galement cette t\u00e2che du cycle r\u00e9current.",
