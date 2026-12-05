@@ -1,3 +1,6 @@
+// First on purpose: the desktop shell's HTTP transport must be in place before
+// any other module loads (see the module).
+import '$lib/platform/desktop-transport';
 import type { HandleClientError } from '@sveltejs/kit';
 import { LoggerGlobal, LOG_LEVELS } from '@reborn/utils';
 import { initializeStorage } from '@reborn/storage';
@@ -12,16 +15,6 @@ import { startSwUpdateWatcher } from '$lib/services/sw-update.service';
 import { startPwaInstallPrompt } from '$lib/services/pwa-install.service';
 import { createNativeMasterKeyVault } from '$lib/utils/native-master-key-vault';
 import { applyNativeStatusBarStyle } from '$lib/utils/native-system-bars';
-import { installDesktopFetch } from '@reborn/platform/desktop';
-
-// Desktop (Tauri) shell: route API requests through the shell's HTTP layer.
-// Kept above every other side effect of the client entry on purpose - nothing
-// below (storage init, master-key restore, the layout) may issue a request
-// before the transport is in place. CapacitorHttp does the same job on mobile,
-// patched in by the native bridge.
-if (__REBORN_DESKTOP__) {
-  installDesktopFetch();
-}
 
 // Public read-only share view (/s/<slug>) runs before the layout's onMount
 // bypass, so we have to short-circuit storage init here too. Without this
