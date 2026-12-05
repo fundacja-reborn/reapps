@@ -77,13 +77,17 @@
   // SettingsLayout uses the same scrollMemory.
   let scroller = $state<HTMLDivElement>();
 
+  // `from?.url?.`: the first load of a client-rendered app has a `from` whose
+  // `url` is null. Reading through it threw in afterNavigate, and SvelteKit
+  // then never started its router (every later link a full page load).
   beforeNavigate(({ from, to }) => {
-    if (from) scrollMemory.leave(from.url.pathname, to?.url.pathname, scroller?.scrollTop);
+    const fromPath = from?.url?.pathname;
+    if (fromPath) scrollMemory.leave(fromPath, to?.url?.pathname, scroller?.scrollTop);
   });
 
   afterNavigate(({ from, to }) => {
-    if (!to) return;
-    const top = scrollMemory.arrive(to.url.pathname, from?.url.pathname);
+    if (!to?.url) return;
+    const top = scrollMemory.arrive(to.url.pathname, from?.url?.pathname);
     if (top !== undefined && scroller) scroller.scrollTop = top;
   });
 

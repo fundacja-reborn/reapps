@@ -296,11 +296,12 @@
   // peer device's edits only after the 5-min interval - the user navigates
   // around (opens a folder, switches notes) but never tab-switches. Opening a
   // new view is a strong "I'm looking now" signal. Cooldown-gated by activitySync
-  // (shared with tab-return). Skip the initial load (`from === null`): the boot
+  // (shared with tab-return). Skip the initial load (`type === 'enter'`; in this
+  // client-rendered app its `from` is not null, only `from.url` is): the boot
   // sync in onMount already covers it. Guard-gated inside activitySync, so a nav
   // on an auth/lock screen is a no-op. See guideline 36.
   afterNavigate((nav) => {
-    if (nav.from === null) return;
+    if (nav.type === 'enter') return;
     activitySync();
   });
 

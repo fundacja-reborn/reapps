@@ -194,4 +194,25 @@ describe('UI source guards (apps/reborn-task/src)', () => {
       });
     expect(hits).toEqual([]);
   });
+
+  it("reads the navigation's `from` as `from?.url?.` (first load of a client-rendered app)", () => {
+    // With ssr = false SvelteKit gives the first navigation (type 'enter') a
+    // `from` whose `url` is null - not `from === null`. `from?.url.pathname`
+    // threw in afterNavigate: public share links stayed on "Loading..." and a
+    // direct load of a settings page left the router unstarted, so every later
+    // link was a full page load (2026-12-05). First load: `type === 'enter'`.
+    const UNSAFE_FROM = /\bfrom\??\.url\.|\bfrom\s*[!=]==?\s*null\b/;
+    const hits = listSourceFiles([ROOT])
+      .filter((file) => /\.(svelte|ts)$/.test(file))
+      .flatMap((file) =>
+        readFileSync(file, 'utf-8')
+          .split('\n')
+          .flatMap((line, i) =>
+            UNSAFE_FROM.test(line) && !/^\s*(\/\/|\*|\/\*)/.test(line)
+              ? [`${repoRelative(file)}:${i + 1}`]
+              : []
+          )
+      );
+    expect(hits).toEqual([]);
+  });
 });
