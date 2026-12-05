@@ -1,3 +1,9 @@
+## 0.62.2 (2026-12-05)
+
+### 🩹 Fixes
+
+- **notes,task:** open shared links loaded directly in the browser ([#704](https://github.com/fundacja-reborn/reapps/pull/704), [#663](https://github.com/fundacja-reborn/reapps/issues/663), [#665](https://github.com/fundacja-reborn/reapps/issues/665))
+
 ## 0.62.1 (2026-12-04)
 
 ### 🩹 Fixes

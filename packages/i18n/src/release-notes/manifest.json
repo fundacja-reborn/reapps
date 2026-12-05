@@ -1,5 +1,31 @@
 [
   {
+    "version": "0.62.2",
+    "date": "2026-12-05",
+    "items": [
+      {
+        "id": "0.62.2-share-link-browser",
+        "category": "fixed",
+        "apps": [
+          "notes",
+          "task"
+        ],
+        "platforms": "all"
+      },
+      {
+        "id": "0.62.2-settings-direct-load",
+        "category": "fixed",
+        "apps": [
+          "notes",
+          "task"
+        ],
+        "platforms": [
+          "web"
+        ]
+      }
+    ]
+  },
+  {
     "version": "0.62.1",
     "date": "2026-12-04",
     "items": [
