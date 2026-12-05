@@ -103,6 +103,7 @@
   "mark_incomplete": "Oznacz jako nieukończone",
   "recurrence_label": "Powtarzanie",
   "remove_date": "Usuń datę",
+  "remove_time": "Usuń godzinę",
   "remove_date_title": "Usuń termin wykonania",
   "remove_date_description": "Spowoduje to również usunięcie ustawień czasu i powtarzania.",
   "remove_date_instance_description": "Spowoduje to również odłączenie tego zadania od cyklu powtarzania.",

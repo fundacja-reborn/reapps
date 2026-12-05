@@ -322,6 +322,14 @@
 		showTimeCheckbox = true;
 		updateValue();
 	}
+
+	// Mobile: drop the time and keep the date (desktop: unticking "Set time")
+	function handleMobileTimeRemove() {
+		timeValue = new Time(0, 0);
+		hasTime = false;
+		showTimeCheckbox = false;
+		updateValue();
+	}
 </script>
 
 <div 
@@ -421,7 +429,9 @@
 			title={$t('task.fields.set_time') || 'Set time'}
 			cancelLabel={$t('common.cancel') || 'Cancel'}
 			confirmLabel={$t('common.save') || 'Save'}
+			removeLabel={$t('task.remove_time')}
 			onConfirm={handleMobileTimeConfirm}
+			onRemove={hasTime ? handleMobileTimeRemove : undefined}
 		/>
 	
 	<!-- Desktop: Popover with deferred save -->
