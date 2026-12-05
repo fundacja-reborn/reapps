@@ -19,20 +19,45 @@
 	--rt-fab: #43a047;
 	--rt-fab-foreground: #ffffff;
 
-	/* Due-date accent for "today" / "overdue": the nav counters and the "today"
-	   chip on a task row. Burnt orange (Tailwind orange-700) with white text:
-	   about 5.2:1, and still the darkest mark in the rail when the phone shows
-	   the screen in greyscale. The lighter #ff8c42 used before gave white text
-	   only 2.3:1. */
-	--rt-due-badge: #c2410c;
-	--rt-due-badge-foreground: #ffffff;
+	/* Due-date marks on task rows and the rail counters. Red is kept for
+	   overdue only, so "today" never looks more alarming than a missed date.
+	   - overdue: text + icon on the row, fill of the rail counter. Tailwind
+	     red-700 in light mode: the theme's --destructive (red-600) was 4.26:1 on
+	     the task card (#f2f2f2), this is 5.7:1 (5.2:1 on the hovered card).
+	   - today: filled chip and the "Today" rail counter, blue accent.
+	   - tomorrow: chip tinted with the same blue.
+	   Every pair is at least 4.5:1, also through the phone's greyscale filter.
+	   Not the FAB green: green next to a task reads as "done". */
+	--rt-due-overdue: oklch(0.505 0.213 27.518);
+	--rt-due-overdue-foreground: #ffffff;
+	--rt-due-today: #2563eb;
+	--rt-due-today-foreground: #ffffff;
+	--rt-due-tomorrow: #dbeafe;
+	--rt-due-tomorrow-foreground: #1e40af;
+}
+
+/* Dark mode: "today" and the overdue counter turn into light fills with dark
+   text (white on them would be under 3:1), "tomorrow" into a deep blue tint
+   with light text. Declared after :root, so it wins on <html class="dark">. */
+.dark {
+	/* The theme's dark --destructive: 5.2:1 on the dark task card. */
+	--rt-due-overdue: oklch(0.704 0.191 22.216);
+	--rt-due-overdue-foreground: #0f172a;
+	--rt-due-today: #60a5fa;
+	--rt-due-today-foreground: #0f172a;
+	--rt-due-tomorrow: #1e3a8a;
+	--rt-due-tomorrow-foreground: #bfdbfe;
 }
 
 @theme inline {
 	--color-rt-fab: var(--rt-fab);
 	--color-rt-fab-foreground: var(--rt-fab-foreground);
-	--color-rt-due-badge: var(--rt-due-badge);
-	--color-rt-due-badge-foreground: var(--rt-due-badge-foreground);
+	--color-rt-due-overdue: var(--rt-due-overdue);
+	--color-rt-due-overdue-foreground: var(--rt-due-overdue-foreground);
+	--color-rt-due-today: var(--rt-due-today);
+	--color-rt-due-today-foreground: var(--rt-due-today-foreground);
+	--color-rt-due-tomorrow: var(--rt-due-tomorrow);
+	--color-rt-due-tomorrow-foreground: var(--rt-due-tomorrow-foreground);
 }
 
 /* Additional app-specific styles */
@@ -61,33 +86,22 @@
 		background-clip: padding-box;
 	}
 
-	/* Task item date colors */
+	/* Task item date colors (tokens in :root / .dark above) */
 	.task-date-overdue {
-		--text-color: oklch(0.577 0.245 27.325);
-		color: var(--text-color);
-	}
-
-	.dark .task-date-overdue {
-		--text-color: oklch(0.704 0.191 22.216);
+		color: var(--rt-due-overdue);
 	}
 
 	/* Badge for today's tasks */
 	.task-badge-today {
-		background-color: var(--rt-due-badge) !important;
-		color: var(--rt-due-badge-foreground) !important;
+		background-color: var(--rt-due-today) !important;
+		color: var(--rt-due-today-foreground) !important;
 		border: none;
 	}
 
 	/* Badge for tomorrow's tasks */
 	.task-badge-tomorrow {
-		background-color: #ffd166 !important;
-		color: #333333 !important;
-		border: none;
-	}
-
-	.dark .task-badge-tomorrow {
-		background-color: #ffd166 !important;
-		color: #333333 !important;
+		background-color: var(--rt-due-tomorrow) !important;
+		color: var(--rt-due-tomorrow-foreground) !important;
 		border: none;
 	}
 
