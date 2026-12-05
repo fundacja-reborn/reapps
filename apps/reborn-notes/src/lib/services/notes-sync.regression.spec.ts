@@ -69,9 +69,10 @@ describe('notes-sync - regression (offline data loss)', () => {
 
   it('layout pulls on in-app navigation and tab-return via a shared-cooldown activitySync (freshness)', () => {
     const src = readSource('../../routes/+layout.svelte');
-    // In-app navigation triggers a pull, skipping the initial load (from===null).
+    // In-app navigation triggers a pull, skipping the initial load (type 'enter';
+    // `from` is not null there in a client-rendered app).
     expect(src).toMatch(/afterNavigate\s*\(/);
-    expect(src).toMatch(/nav\.from === null/);
+    expect(src).toMatch(/nav\.type === 'enter'/);
     // The pull runs through activitySync, which is cooldown-gated and push-first.
     const activity = src.slice(
       src.indexOf('function activitySync'),

@@ -144,9 +144,13 @@
   let saveAvailable = $state(false);
   let saving = $state(false);
 
-  afterNavigate(({ from }) => {
-    bootedOnShareView ??= from === null;
-    exitTarget = shareViewExit(from?.url.pathname, bootedOnShareView);
+  // The first load is `type: 'enter'`. Not `from === null`: in a client-rendered
+  // app (ssr = false) SvelteKit gives the first navigation a `from` whose `url`
+  // is null, and reading its pathname threw before the share was fetched - a
+  // link opened in a browser stayed on "Loading..." (2026-12-05).
+  afterNavigate(({ from, type }) => {
+    bootedOnShareView ??= type === 'enter';
+    exitTarget = shareViewExit(from?.url?.pathname, bootedOnShareView);
     saveAvailable = __REBORN_NATIVE__ && !bootedOnShareView;
     loadShare();
   });
