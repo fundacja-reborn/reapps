@@ -22,6 +22,34 @@ describe('UI source guards (apps/reborn-task/src)', () => {
     expect(formatViolations(scanPaths([ROOT]))).toBe('');
   });
 
+  it('reaches the API through API_BASE, never the app path (native shells)', () => {
+    // `base` is this app's path on the web origin. The native shells (phones,
+    // Mac) serve the app from their own origin, so `${base}/api/...` reaches
+    // the app's local files instead of the server: settings never synced in
+    // the native apps (found 2026-12-05). Build API URLs from API_BASE
+    // ($lib/utils/api-base). Allowed: api-base.ts itself, the web branch of
+    // $lib/platform and the service worker (web only).
+    const allowed = new Set([
+      `${ROOT}/lib/utils/api-base.ts`,
+      `${ROOT}/lib/platform/index.ts`,
+      `${ROOT}/service-worker.ts`
+    ]);
+    const APP_PATH_API = /\$\{base\}\/api\b|basePath:\s*base\b/;
+    const hits = listSourceFiles([ROOT])
+      .filter((file) => /\.(svelte|ts)$/.test(file) && !/\.(spec|test)\.ts$/.test(file))
+      .filter((file) => !allowed.has(repoRelative(file)))
+      .flatMap((file) =>
+        readFileSync(file, 'utf-8')
+          .split('\n')
+          .flatMap((line, i) =>
+            APP_PATH_API.test(line) && !/^\s*(\/\/|\*)/.test(line)
+              ? [`${repoRelative(file)}:${i + 1}`]
+              : []
+          )
+      );
+    expect(hits).toEqual([]);
+  });
+
   it('never renders a translation as raw HTML ({@html $t(...)})', () => {
     // Translations are escaped by Svelte. Rendering one through {@html} would
     // turn every locale file (soon including community translations) into an
