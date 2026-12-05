@@ -27,9 +27,17 @@ export class TaskOperationsService {
 	private deletedTasksCache = new Map<string, TaskEncryptedBooleans>();
 
 	/**
-	 * Creates a new task with full business logic validation
+	 * Creates a new task with full business logic validation.
+	 *
+	 * `options.id` lets the caller choose the new task's id (a fresh UUID), so it
+	 * can recognise the task the moment it shows up in the index: the index and
+	 * the views update before this method resolves (QuickAddTask, guideline 51).
 	 */
-	async createTask(data: Partial<TaskDecrypted>, listId: string): Promise<string> {
+	async createTask(
+		data: Partial<TaskDecrypted>,
+		listId: string,
+		options: { id?: string } = {}
+	): Promise<string> {
 		try {
 			// Business validation
 			if (!data.title?.trim()) {
@@ -97,7 +105,7 @@ export class TaskOperationsService {
 			// Prepare encrypted task with local shadow indexes
 			const now = new Date().toISOString();
 			const encryptedTask: TaskEncryptedBooleans = {
-				id: crypto.randomUUID(),
+				id: options.id ?? crypto.randomUUID(),
 				user_id: currentUser.id,
 				task_list_id: listId,
 				title_encrypted: titleEncrypted,

@@ -47,6 +47,7 @@
 					showListSelect
 					section={filterSection}
 					onCreated={(taskId) => void goto(`/tasks/${taskId}`)}
+					createdToast={false}
 				/>
 			</div>
 		{/if}

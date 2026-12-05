@@ -22,10 +22,20 @@
 	import { listById } from '$lib/stores/decrypted-lists.store';
 	import { taskOperationsService } from '$lib/services/task-operations.service';
 	import { matchesFilters, type TaskFilters } from '$lib/services/task-filtering.service';
-	import { tick } from 'svelte';
 	import { DeleteTaskDialog } from '../tasks/dialogs';
 	import { ConfirmDialog } from '$lib/components/shared/dialogs';
 	import QuickAddTask from './QuickAddTask.svelte';
+	import { taskSortStore } from '$lib/stores/task-sort.store';
+	import {
+		arrangeQuickAddRows,
+		NO_QUICK_ADD_PINS,
+		pinQuickAddTask,
+		pinsInScope,
+		quickAddPinScope,
+		type QuickAddPins
+	} from '$lib/utils/quick-add-pins';
+	import { QUICK_ADD_ROW_IN_MS, taskRowIn } from '$lib/utils/task-row-transition';
+	import { prefersReducedMotion } from 'svelte/motion';
 
 	const logger = createLogger('TaskList');
 
@@ -100,6 +110,7 @@
 	onDestroy(() => {
 		unsubscribe();
 		unsubscribeList();
+		clearTimeout(revealTimer);
 	});
 
 	// Podział zadań na aktywne i wykonane (z uwzględnieniem filtrów)
@@ -110,8 +121,49 @@
 		tasks.filter((task) => task.is_completed && matchesFilters(task, filters))
 	);
 
-	let visibleActiveTasks = $derived(activeTasks.slice(0, visibleCount));
-	let hasMoreTasks = $derived(visibleCount < activeTasks.length);
+	// ── Tasks added from the field stay right above it ──────────────
+	// In the order they were added, until the list's sort changes or the list is
+	// left (guideline 51, "Nowe zadanie przy polu"). Another list remounts this
+	// component ({#key} in both parents), and so does opening a task on desktop.
+	let quickAddPins = $state<QuickAddPins>(NO_QUICK_ADD_PINS);
+	const pinScope = $derived.by(() => {
+		void $taskSortStore; // a new sort ends the pins
+		return quickAddPinScope({ view: listId, sort: taskSortStore.getListSort(listId) });
+	});
+	// Commit the end of the pins, so going back to the old sort does not bring
+	// them back.
+	$effect.pre(() => {
+		const scope = pinScope;
+		untrack(() => {
+			quickAddPins = pinsInScope(quickAddPins, scope);
+		});
+	});
+
+	const arrangedActive = $derived(
+		arrangeQuickAddRows(activeTasks, pinsInScope(quickAddPins, pinScope).ids, 'below', visibleCount)
+	);
+	let visibleActiveTasks = $derived(arrangedActive.rows);
+	let hasMoreTasks = $derived(arrangedActive.hasMore);
+
+	function handleQuickAddCreating(taskId: string) {
+		quickAddPins = pinQuickAddTask(quickAddPins, pinScope, taskId);
+	}
+
+	// The new row pushes the field down; once it has grown in, bring the field
+	// back into view (on a phone it can slip under the keyboard). Timed from the
+	// row's first render, which comes before createTask() resolves.
+	let lastRevealedPin: string | undefined;
+	let revealTimer: ReturnType<typeof setTimeout> | undefined;
+	$effect(() => {
+		const newest = pinsInScope(quickAddPins, pinScope).ids.at(-1);
+		if (!newest || newest === lastRevealedPin || !arrangedActive.pinned.has(newest)) return;
+		lastRevealedPin = newest;
+		clearTimeout(revealTimer);
+		revealTimer = setTimeout(
+			() => quickAddRef?.reveal(),
+			prefersReducedMotion.current ? 0 : QUICK_ADD_ROW_IN_MS
+		);
+	});
 
 	// Load tasks when component mounts or listId changes
 	$effect(() => {
@@ -271,7 +323,11 @@
 				onkeydown={handleListKeyDown}
 			>
 				{#each visibleActiveTasks as task (task.id)}
-					<div role="listitem" transition:fade={{ duration: 250 }}>
+					<div
+						role="listitem"
+						in:taskRowIn={{ pinned: arrangedActive.pinned.has(task.id), fadeMs: 250 }}
+						out:fade={{ duration: prefersReducedMotion.current ? 0 : 250 }}
+					>
 						<SwipeableItem onDelete={() => handleTaskDelete(task.id)}>
 							<TaskItem
 								{task}
@@ -294,7 +350,7 @@
 		     więc zapis idzie do IndexedDB i synchronizuje się po re-auth (offline-first,
 		     patrz 31-session-expiry-handling.md - nie blokujemy pracy lokalnej). -->
 		<div class="mt-3">
-			<QuickAddTask bind:this={quickAddRef} {listId} />
+			<QuickAddTask bind:this={quickAddRef} {listId} onCreating={handleQuickAddCreating} />
 		</div>
 
 		<!-- Sekcja zadań wykonanych (jeśli istnieją) -->
