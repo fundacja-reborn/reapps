@@ -12,6 +12,13 @@
     "allow-app-lock-authenticate",
     "allow-app-info",
     "allow-desktop-menu-localize",
+    "allow-notifications-status",
+    "allow-notifications-request-permission",
+    "allow-notifications-open-settings",
+    "allow-task-reminders-schedule",
+    "allow-task-reminders-show-now",
+    "allow-task-reminders-cancel",
+    "allow-task-reminders-take-tap",
     "core:event:allow-listen",
     "core:event:allow-unlisten"
   ]

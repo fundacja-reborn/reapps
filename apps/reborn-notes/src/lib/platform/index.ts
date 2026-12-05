@@ -12,6 +12,9 @@
  * `@reborn/platform/native` (Capacitor impls) and `@reborn/platform/desktop`
  * (desktop impls). See guideline 61.
  */
+// First on purpose: the desktop shell's HTTP transport must be in place
+// before the connectivity probe below sends its first request.
+import './desktop-transport';
 import { base } from '$app/paths';
 import { getConnectivity } from '@reborn/api-client';
 import { createWebPlatform, type Platform } from '@reborn/platform';

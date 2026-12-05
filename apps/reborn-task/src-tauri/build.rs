@@ -1,9 +1,9 @@
 //! Build script of the re/task desktop shell.
 //!
 //! Besides the usual Tauri codegen it declares the app's commands to the ACL
-//! (`AppManifest`). re/task has no commands of its own yet: all of them come
-//! from the shared crate (`reborn_desktop`, packages/desktop-shell), and to
-//! Tauri those are app commands like any other. With that manifest in place
+//! (`AppManifest`): re/task's own (`task_reminders_*`) and those of the shared
+//! crate (`reborn_desktop`, packages/desktop-shell), which to Tauri are app
+//! commands like any other. With that manifest in place
 //! Tauri checks app commands like plugin commands: a command registered in
 //! `generate_handler!` (lib.rs) is callable from the page only when a
 //! capability grants its `allow-<command>` permission
@@ -24,6 +24,13 @@ const APP_COMMANDS: &[&str] = &[
     "app_lock_authenticate",
     "app_info",
     "desktop_menu_localize",
+    "notifications_status",
+    "notifications_request_permission",
+    "notifications_open_settings",
+    "task_reminders_schedule",
+    "task_reminders_show_now",
+    "task_reminders_cancel",
+    "task_reminders_take_tap",
 ];
 
 fn main() {

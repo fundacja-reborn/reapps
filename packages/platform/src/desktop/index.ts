@@ -18,6 +18,7 @@ export {
   invokeDesktop,
   invokeDesktopDialog,
   isShellDialogOpen,
+  onDesktopEvent,
   onShellDialogClosed,
   type DesktopBridge
 } from './bridge';

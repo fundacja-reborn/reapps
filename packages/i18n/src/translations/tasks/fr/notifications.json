@@ -1,6 +1,7 @@
 {
   "task_due": {
     "title": "\u00c9ch\u00e9ance de t\u00e2che approchante !",
+    "title_generic": "Rappel de tâche",
     "body_time": "Vous avez une t\u00e2che pr\u00e9vue pour {time}.",
     "body_date": "Vous avez une t\u00e2che pr\u00e9vue pour le {date}.",
     "body_today": "Vous avez une t\u00e2che pr\u00e9vue pour aujourd'hui.",
