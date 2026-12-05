@@ -79,7 +79,9 @@ export const POST: RequestHandler = async ({ request }) => {
 
 /**
  * DELETE /api/notifications/subscribe
- * Remove a Web Push subscription.
+ * Deactivate a Web Push subscription (notifications turned off, logout) and
+ * drop its pending schedule: an inactive subscription is never woken, so the
+ * rows would only keep reminder times on the server.
  */
 export const DELETE: RequestHandler = async ({ request }) => {
 	try {
@@ -99,10 +101,15 @@ export const DELETE: RequestHandler = async ({ request }) => {
 			return json({ success: false, error: 'Missing endpoint' }, { status: 400 });
 		}
 
-		await prisma.userWebPushSubscription.updateMany({
-			where: { user_id: userId, endpoint: body.endpoint },
-			data: { is_active: false }
-		});
+		await prisma.$transaction([
+			prisma.userWebPushSubscription.updateMany({
+				where: { user_id: userId, endpoint: body.endpoint },
+				data: { is_active: false }
+			}),
+			prisma.pushSchedule.deleteMany({
+				where: { user_id: userId, sent_at: null, subscription: { is: { endpoint: body.endpoint } } }
+			})
+		]);
 
 		return json({ success: true });
 	} catch (error: unknown) {

@@ -102,7 +102,23 @@ class PushNotificationService {
 	 *   push service: re-saving via this code path re-activates it.
 	 */
 	async subscribe(): Promise<PushSubscription | null> {
+		// One at a time. App start, the settings toggle and the schedule sync can
+		// ask together; two `pushManager.subscribe` calls racing each other leave
+		// the browser with one subscription and the server with both active.
+		this.subscribing ??= this.subscribeOnce().finally(() => {
+			this.subscribing = null;
+		});
+		return this.subscribing;
+	}
+
+	private subscribing: Promise<PushSubscription | null> | null = null;
+
+	private async subscribeOnce(): Promise<PushSubscription | null> {
 		if (!this.isSupported() || Notification.permission !== 'granted') return null;
+		// Signed out (the login page after a logout, local-only mode): there is
+		// no account to save a subscription for. The first schedule sync after
+		// login subscribes (`syncServerSchedule`).
+		if (!localStorage.getItem('access_token')) return null;
 
 		try {
 			const registration = await navigator.serviceWorker.ready;
@@ -130,14 +146,26 @@ class PushNotificationService {
 				subscription = null;
 			}
 
-			if (!subscription) {
-				subscription = await registration.pushManager.subscribe({
+			const subscribeNew = () =>
+				registration.pushManager.subscribe({
 					userVisibleOnly: true,
 					applicationServerKey: urlBase64ToUint8Array(vapidKey)
 				});
-			}
 
-			await this.saveSubscriptionToServer(subscription);
+			if (!subscription) subscription = await subscribeNew();
+
+			try {
+				await this.saveSubscriptionToServer(subscription);
+			} catch (error: unknown) {
+				// 403: the server has this endpoint for another account, which used
+				// this browser before logouts ended its subscription. Start over
+				// with a new subscription for the account signed in now.
+				if (!(error instanceof SubscriptionRequestError) || error.status !== 403) throw error;
+				logger.info('Push subscription belongs to another account - resubscribing');
+				await subscription.unsubscribe();
+				subscription = await subscribeNew();
+				await this.saveSubscriptionToServer(subscription);
+			}
 			logger.info('Push subscription registered');
 			return subscription;
 		} catch (error: unknown) {
@@ -163,6 +191,50 @@ class PushNotificationService {
 			logger.error('Failed to unsubscribe from push', error);
 			return false;
 		}
+	}
+
+	/**
+	 * The account leaves this browser (logout, logout everywhere, account
+	 * deletion, local data wipe): its reminders stop here, like the native
+	 * apps' `cancelNativeReminders`.
+	 *
+	 * - The service worker's planned reminders carry task titles: cleared.
+	 * - The server stops waking this browser: its subscription is marked
+	 *   inactive and its pending schedule dropped. Needs the access token, so
+	 *   call this before it is cleared.
+	 * - The browser subscription ends, so the push service refuses any wake-up
+	 *   still on its way (the server then deactivates the endpoint itself), and
+	 *   the next account on this browser gets a subscription of its own.
+	 *
+	 * The next login subscribes again on its first schedule sync. Best effort,
+	 * bounded by `timeoutMs` so a logout never waits on the network. Never throws.
+	 */
+	async cancelAllAndUnsubscribe(timeoutMs = 2000): Promise<void> {
+		if (__REBORN_NATIVE__ || !this.isSupported()) return;
+
+		const work = (async () => {
+			// Not `serviceWorker.ready`: it never settles without a registration.
+			const registration = await navigator.serviceWorker.getRegistration();
+			if (!registration) return;
+			registration.active?.postMessage({ type: 'CANCEL_ALL_NOTIFICATIONS' });
+
+			const subscription = await registration.pushManager.getSubscription();
+			if (!subscription) return;
+			const [server, browserSide] = await Promise.allSettled([
+				this.removeSubscriptionFromServer(subscription.endpoint),
+				subscription.unsubscribe()
+			]);
+			if (server.status === 'rejected') {
+				logger.warn('Could not deactivate the push subscription on the server:', server.reason);
+			}
+			if (browserSide.status === 'rejected') {
+				logger.warn('Could not end the browser push subscription:', browserSide.reason);
+			}
+		})().catch((error: unknown) => {
+			logger.warn('Push cleanup on sign-out failed:', error);
+		});
+
+		await Promise.race([work, new Promise<void>((resolve) => setTimeout(resolve, timeoutMs))]);
 	}
 
 	/** Get current push subscription (null if not subscribed). */
@@ -412,7 +484,7 @@ class PushNotificationService {
 
 		if (!res.ok) {
 			logger.error('Failed to save push subscription to server', { status: res.status });
-			throw new Error(`Subscribe request failed: ${res.status}`);
+			throw new SubscriptionRequestError(res.status);
 		}
 	}
 
@@ -421,8 +493,13 @@ class PushNotificationService {
 	 * Idempotent - safe to call as often as you like; server discards the
 	 * previous unsent rows and inserts the current list.
 	 *
-	 * Skipped silently when the user has no active subscription (subscribe
-	 * has not been called yet) or no access token (logged out).
+	 * Subscribes first when this browser has no subscription, and once more on
+	 * a 404 (the server has no active subscription of this account for the
+	 * endpoint): after a logout or "log out everywhere" ended it. A login is a
+	 * client-side navigation, so the subscribe at app start does not run for it
+	 * and this is where the next session gets its subscription back.
+	 *
+	 * Skipped silently without an access token (logged out).
 	 */
 	private async syncServerSchedule(
 		items: { task_id: string; fire_at: string }[]
@@ -430,20 +507,24 @@ class PushNotificationService {
 		const accessToken = localStorage.getItem('access_token');
 		if (!accessToken) return;
 
-		const subscription = await this.getSubscription();
+		let subscription = (await this.getSubscription()) ?? (await this.subscribe());
 		if (!subscription) return;
 
-		const res = await fetch(`${PUBLIC_BASE_PATH}/api/notifications/schedule`, {
-			method: 'POST',
-			headers: {
-				'Content-Type': 'application/json',
-				Authorization: `Bearer ${accessToken}`
-			},
-			body: JSON.stringify({
-				endpoint: subscription.endpoint,
-				items
-			})
-		});
+		const post = (endpoint: string) =>
+			fetch(`${PUBLIC_BASE_PATH}/api/notifications/schedule`, {
+				method: 'POST',
+				headers: {
+					'Content-Type': 'application/json',
+					Authorization: `Bearer ${accessToken}`
+				},
+				body: JSON.stringify({ endpoint, items })
+			});
+
+		let res = await post(subscription.endpoint);
+		if (res.status === 404) {
+			subscription = await this.subscribe();
+			if (subscription) res = await post(subscription.endpoint);
+		}
 
 		if (!res.ok) {
 			throw new Error(`Schedule sync failed: ${res.status}`);
@@ -469,6 +550,17 @@ class PushNotificationService {
 		if (!res.ok) {
 			logger.error('Failed to remove push subscription from server', { status: res.status });
 		}
+	}
+}
+
+/** A refused `POST /api/notifications/subscribe`, with the HTTP status. */
+class SubscriptionRequestError extends Error {
+	readonly status: number;
+
+	constructor(status: number) {
+		super(`Subscribe request failed: ${status}`);
+		this.name = 'SubscriptionRequestError';
+		this.status = status;
 	}
 }
 
