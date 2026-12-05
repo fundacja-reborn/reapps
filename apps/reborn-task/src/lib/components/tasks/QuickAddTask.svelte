@@ -15,6 +15,7 @@
 	import { activeLists, decryptedDefaultList } from '$lib/stores/decrypted-lists.store';
 	import { Select, SelectTrigger, SelectContent, SelectItem } from '@reborn/ui';
 	import type { Section } from '$lib/components/layout/IconNav.svelte';
+	import { gentleScroll } from '$lib/utils/task-row-transition';
 
 	const logger = createLogger('QuickAddTask');
 
@@ -22,17 +23,24 @@
 		listId = undefined,
 		showListSelect = false,
 		section = undefined,
+		onCreating = undefined,
 		onCreated = undefined,
+		createdToast = true,
 		class: className = ''
 	}: {
 		listId?: string;
 		showListSelect?: boolean;
 		section?: Exclude<Section, 'lists'>;
 		/**
-		 * Called with the new task's id instead of the "created" toast: the caller
-		 * shows the task itself (the desktop main panel opens it).
+		 * Called with the new task's id just before it is saved. The views show
+		 * the task as soon as it is saved, before `onCreated`, so a view that
+		 * places the new row next to the field learns its id here.
 		 */
+		onCreating?: (taskId: string) => void;
+		/** Called with the new task's id once it is saved. */
 		onCreated?: (taskId: string) => void;
+		/** "Task created" toast; off where the caller shows the task itself. */
+		createdToast?: boolean;
 		class?: string;
 	} = $props();
 
@@ -84,6 +92,11 @@
 		inputEl?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 	}
 
+	/** Scrolls the field back into view if a row added above it pushed it out. */
+	export function reveal() {
+		inputEl?.scrollIntoView({ behavior: gentleScroll(), block: 'nearest' });
+	}
+
 	function getTodayISO(): string {
 		const now = Date.now();
 		const d = new Date(now - (now % 86400000)); // midnight UTC
@@ -128,13 +141,15 @@
 		isCreating = true;
 		try {
 			const data = buildTaskData(trimmed);
-			const taskId = await taskOperationsService.createTask(data, effectiveListId);
+			const newId = crypto.randomUUID();
+			onCreating?.(newId);
+			const taskId = await taskOperationsService.createTask(data, effectiveListId, { id: newId });
 			title = '';
 			if (inputEl) {
 				inputEl.style.height = 'auto';
 			}
-			if (onCreated) onCreated(taskId);
-			else toastStore.success($t('task.success.created'));
+			onCreated?.(taskId);
+			if (createdToast) toastStore.success($t('task.success.created'));
 		} catch (error: unknown) {
 			logger.error('Failed to create task:', error);
 			toastStore.error($t('task.errors.create_failed'));
@@ -192,6 +207,9 @@
 		<Plus
 			class="absolute inset-s-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground pointer-events-none"
 		/>
+		<!-- Read-only, not disabled, while the task saves: Chromium (Android
+		     WebView too) takes focus away from a field that becomes disabled, so
+		     the next task could not be typed straight after Enter. -->
 		<textarea
 			bind:this={inputEl}
 			bind:value={title}
@@ -200,7 +218,8 @@
 			oninput={autoResize}
 			onfocus={handleFocus}
 			onblur={handleBlur}
-			disabled={isCreating}
+			readonly={isCreating}
+			aria-busy={isCreating}
 			rows={1}
 			class="block w-full resize-none overflow-hidden rounded-md border bg-background py-2 ps-9 text-sm placeholder:text-muted-foreground
 				focus:outline-none focus:ring-1 focus:ring-primary disabled:opacity-50 {hasContent

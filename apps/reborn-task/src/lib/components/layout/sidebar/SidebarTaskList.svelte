@@ -33,6 +33,16 @@
 	import QuickAddTask from '$lib/components/tasks/QuickAddTask.svelte';
 	import type { Section } from '../IconNav.svelte';
 	import { taskListView, type ListViewSection } from '$lib/stores/task-list-view.store';
+	import { taskSortStore } from '$lib/stores/task-sort.store';
+	import {
+		arrangeQuickAddRows,
+		NO_QUICK_ADD_PINS,
+		pinQuickAddTask,
+		pinsInScope,
+		quickAddPinScope,
+		type QuickAddPins
+	} from '$lib/utils/quick-add-pins';
+	import { gentleScroll, taskRowIn } from '$lib/utils/task-row-transition';
 	import SidebarSearchBar from './SidebarSearchBar.svelte';
 
 	const logger = createLogger('SidebarTaskList');
@@ -130,8 +140,40 @@
 
 	const activeTasks = $derived(visibleTasks.filter((t) => !t.is_completed));
 	const completedTasks = $derived(visibleTasks.filter((t) => t.is_completed));
-	const visibleActiveTasks = $derived(activeTasks.slice(0, visibleCount));
-	const hasMore = $derived(visibleCount < activeTasks.length);
+
+	// ── Tasks added from the field stay right under it ──────────────
+	// Newest on top, until the section, its sort or the search changes
+	// (guideline 51, "Nowe zadanie przy polu"). Only the phone layout has the
+	// field here; the desktop sidebar hides it (hideQuickAdd).
+	let quickAddPins = $state<QuickAddPins>(NO_QUICK_ADD_PINS);
+	const pinScope = $derived.by(() => {
+		void $taskSortStore; // a new sort ends the pins
+		return quickAddPinScope({
+			view: section,
+			sort: taskSortStore.getListSort(section),
+			searching: !!searchInput
+		});
+	});
+	// Commit the end of the pins, so going back to the old sort or clearing the
+	// search does not bring them back.
+	$effect.pre(() => {
+		const scope = pinScope;
+		untrack(() => {
+			quickAddPins = pinsInScope(quickAddPins, scope);
+		});
+	});
+
+	const arrangedActive = $derived(
+		arrangeQuickAddRows(activeTasks, pinsInScope(quickAddPins, pinScope).ids, 'above', visibleCount)
+	);
+	const visibleActiveTasks = $derived(arrangedActive.rows);
+	const hasMore = $derived(arrangedActive.hasMore);
+
+	function handleQuickAddCreating(taskId: string) {
+		quickAddPins = pinQuickAddTask(quickAddPins, pinScope, taskId);
+		// The row lands at the top of the list, right under the field.
+		listContainer?.scrollTo({ top: 0, behavior: gentleScroll() });
+	}
 	const showListName = $derived(MULTI_LIST_SECTIONS.includes(section));
 
 	// Auto-expand the "Completed" accordion when the search yields matches only
@@ -366,7 +408,13 @@
 	<!-- Quick add task (hidden in trash, overdue, when hideQuickAdd is set, or when actively searching) -->
 	{#if !isTrash && section !== 'overdue' && !hideQuickAdd && !searchInput}
 		<div class="shrink-0 px-3 pb-2">
-			<QuickAddTask bind:this={quickAddRef} showListSelect {section} class="text-xs" />
+			<QuickAddTask
+				bind:this={quickAddRef}
+				showListSelect
+				{section}
+				onCreating={handleQuickAddCreating}
+				class="text-xs"
+			/>
 		</div>
 	{/if}
 
@@ -428,16 +476,18 @@
 			<!-- Active tasks -->
 			<div class="flex flex-col gap-2 py-1" role="listitem">
 				{#each visibleActiveTasks as task (task.id)}
-					<SwipeableItem onDelete={() => handleSwipeDelete(task)} deleteButtonWidth={64}>
-						<TaskItem
-							{task}
-							listName={showListName ? getListName(task.task_list_id) : null}
-							{showListName}
-							onClick={() => onTaskSelect(task.id)}
-							onComplete={(completed) => handleTaskComplete(task, completed)}
-							onToggleStar={() => handleToggleStar(task)}
-						/>
-					</SwipeableItem>
+					<div in:taskRowIn={{ pinned: arrangedActive.pinned.has(task.id) }}>
+						<SwipeableItem onDelete={() => handleSwipeDelete(task)} deleteButtonWidth={64}>
+							<TaskItem
+								{task}
+								listName={showListName ? getListName(task.task_list_id) : null}
+								{showListName}
+								onClick={() => onTaskSelect(task.id)}
+								onComplete={(completed) => handleTaskComplete(task, completed)}
+								onToggleStar={() => handleToggleStar(task)}
+							/>
+						</SwipeableItem>
+					</div>
 				{/each}
 			</div>
 
