@@ -159,6 +159,8 @@
   "notifications_native": {
     "description": "Recordatorios de las tareas con fecha límite. re/task los programa en este dispositivo, así que llegan aunque la aplicación esté cerrada.",
     "other_devices": "Un recordatorio añadido en otro dispositivo se programará aquí la próxima vez que abra re/task y se sincronice.",
+    "private_mac": "Para que sus tareas sigan siendo privadas, un recordatorio en este Mac muestra solo cuándo vence la tarea, no su título. Haga clic en el recordatorio para abrir la tarea en re/task.",
+    "unsupported_desktop": "Esta versión de re/task no admite recordatorios.",
     "denied": "Las notificaciones de re/task están desactivadas en los ajustes del sistema, así que no recibirá recordatorios.",
     "denied_android": "Puede activarlas en los ajustes del sistema: Aplicaciones → re/task → Notificaciones.",
     "open_settings_btn": "Abrir ajustes de notificaciones",

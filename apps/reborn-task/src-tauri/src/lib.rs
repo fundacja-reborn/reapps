@@ -3,10 +3,15 @@
 //! A thin shell over the code both desktop apps share
 //! (`packages/desktop-shell`, crate `reborn_desktop`): the builder with the
 //! plugins and the menu, the main window, the Time Machine exclusion of the
-//! webview's data and every command come from there. What is re/task's own
-//! lives here: its brand colour and its menu item "New Task" (`app_menu`).
+//! webview's data and most commands come from there. What is re/task's own
+//! lives here: its brand colour, its menu item "New Task" (`app_menu`) and
+//! its task reminders (`task_reminders`).
 //!
-//! The native surface is deliberately small. Commands from the shared crate:
+//! The native surface is deliberately small. re/task's own commands:
+//! - `task_reminders_*`: task reminders the system delivers while the app is
+//!   closed (macOS notification center), with a generic text only.
+//!
+//! Commands from the shared crate:
 //! - `secure_storage_*`: refresh token and master key in the OS credential
 //!   store;
 //! - `file_export_save`: "Save as..." for the data export and the recovery
@@ -15,7 +20,9 @@
 //!   account password on macOS);
 //! - `app_info`: version and build of the app for Settings and the update
 //!   gate;
-//! - `desktop_menu_localize`: the app menu in the app's language (macOS).
+//! - `desktop_menu_localize`: the app menu in the app's language (macOS);
+//! - `notifications_*`: the notification permission and the way to System
+//!   Settings when it is off.
 //!
 //! What the page may call is listed in `capabilities/default.json`: each of
 //! the commands registered below by its own `allow-*` permission (`build.rs`
@@ -34,6 +41,7 @@
 mod app_menu;
 #[cfg(test)]
 mod capability_tests;
+mod task_reminders;
 
 use reborn_desktop::shell::{self, ShellSpec};
 use tauri::window::Color;
@@ -50,6 +58,9 @@ pub fn run() {
     let context = tauri::generate_context!();
     shell::builder(&context, &SHELL)
         .setup(|app| {
+            // Before the window: a click on a reminder that started the app is
+            // reported while launching finishes.
+            task_reminders::observe(app.handle());
             shell::open_main_window(app.handle(), &SHELL)?;
             Ok(())
         })
@@ -63,7 +74,14 @@ pub fn run() {
             reborn_desktop::app_lock::app_lock_status,
             reborn_desktop::app_lock::app_lock_authenticate,
             reborn_desktop::app_info::app_info,
-            reborn_desktop::menu::desktop_menu_localize
+            reborn_desktop::menu::desktop_menu_localize,
+            reborn_desktop::notifications::notifications_status,
+            reborn_desktop::notifications::notifications_request_permission,
+            reborn_desktop::notifications::notifications_open_settings,
+            task_reminders::task_reminders_schedule,
+            task_reminders::task_reminders_show_now,
+            task_reminders::task_reminders_cancel,
+            task_reminders::task_reminders_take_tap
         ])
         .run(context)
         .expect("error while running the re/task desktop shell");

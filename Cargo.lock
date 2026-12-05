@@ -2838,6 +2838,7 @@ name = "reborn-task-desktop"
 version = "0.0.1"
 dependencies = [
  "reborn-desktop",
+ "serde",
  "serde_json",
  "tauri",
  "tauri-build",

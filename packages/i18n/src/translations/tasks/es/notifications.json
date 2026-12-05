@@ -1,6 +1,7 @@
 {
   "task_due": {
     "title": "¡Se acerca la fecha límite de la tarea!",
+    "title_generic": "Recordatorio de tarea",
     "body_time": "Tiene una tarea programada para las {time}.",
     "body_date": "Tiene una tarea programada para el {date}.",
     "body_today": "Tiene una tarea programada para hoy.",

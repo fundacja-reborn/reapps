@@ -25,7 +25,7 @@ export interface DesktopBridge {
   http?: {
     fetch: typeof fetch;
   };
-  /** Events from the Rust side (the app menu). */
+  /** Events from the Rust side (the app menu, a click on a reminder). */
   event?: {
     /** Resolves to the function that stops listening. */
     listen<T>(event: string, handler: (event: { payload: T }) => void): Promise<() => void>;
@@ -82,5 +82,38 @@ export function onShellDialogClosed(listener: () => void): () => void {
   dialogClosedListeners.add(listener);
   return () => {
     dialogClosedListeners.delete(listener);
+  };
+}
+
+/**
+ * Call `handler` each time the shell emits `event` (the app menu, a click on
+ * a notification). Returns an unsubscribe. Outside the shell, or when the
+ * shell refuses the listener, nothing happens: such events are conveniences
+ * and the app works on without them.
+ */
+export function onDesktopEvent(event: string, handler: () => void): () => void {
+  const events = getDesktopBridge()?.event;
+  if (!events) {
+    return () => {
+      /* outside the shell: nothing to stop */
+    };
+  }
+  let stop: (() => void) | null = null;
+  let stopped = false;
+  events
+    .listen(event, () => handler())
+    .then(
+      (unlisten) => {
+        // Unsubscribed before the listener was in place: drop it right away.
+        if (stopped) unlisten();
+        else stop = unlisten;
+      },
+      () => {
+        // No listener: the event simply does nothing.
+      }
+    );
+  return () => {
+    stopped = true;
+    stop?.();
   };
 }

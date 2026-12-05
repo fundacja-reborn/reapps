@@ -15,7 +15,7 @@
  * the shell has no menu and ignores the texts.
  */
 
-import { getDesktopBridge, invokeDesktop } from './bridge';
+import { invokeDesktop, onDesktopEvent } from './bridge';
 
 /**
  * The translated texts of the items every app has, the keys of
@@ -79,32 +79,12 @@ export async function localizeDesktopMenu(
   }
 }
 
-/** Call `handler` each time the shell emits `event`. Returns an unsubscribe. */
+/**
+ * Call `handler` each time the shell emits the menu event `event`. Returns an
+ * unsubscribe. Without a listener the menu item does nothing; the app works on.
+ */
 export function onDesktopMenuEvent(event: string, handler: () => void): () => void {
-  const events = getDesktopBridge()?.event;
-  if (!events) {
-    return () => {
-      /* outside the shell: nothing to stop */
-    };
-  }
-  let stop: (() => void) | null = null;
-  let stopped = false;
-  events
-    .listen(event, () => handler())
-    .then(
-      (unlisten) => {
-        // Unsubscribed before the listener was in place: drop it right away.
-        if (stopped) unlisten();
-        else stop = unlisten;
-      },
-      () => {
-        // No listener means the menu item does nothing; the app works on.
-      }
-    );
-  return () => {
-    stopped = true;
-    stop?.();
-  };
+  return onDesktopEvent(event, handler);
 }
 
 /** Call `handler` when the user picks "Settings...". Returns an unsubscribe. */

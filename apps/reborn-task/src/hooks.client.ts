@@ -372,11 +372,10 @@ if (!isPublicShareRoute) {
 				}
 			}
 
-			// Phone shells: reminders are device-local notifications planned from
-			// the decrypted tasks (guideline 61, "Przypomnienia lokalne"). Not yet
-			// in the desktop shell: the Mac plans its reminders through its own
-			// notification center (re/task macOS plan, M3).
-			if (__REBORN_NATIVE__ && !__REBORN_DESKTOP__) {
+			// Native shells: reminders are device-local notifications planned from
+			// the decrypted tasks (guideline 61, "Przypomnienia lokalne"); the Mac
+			// through its own notification center, with a generic text.
+			if (__REBORN_NATIVE__) {
 				const { startNativeReminderSync } = await import('$lib/services/native-reminder-sync');
 				await startNativeReminderSync();
 			}

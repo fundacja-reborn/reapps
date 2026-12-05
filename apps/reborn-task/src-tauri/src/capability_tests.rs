@@ -28,6 +28,13 @@ const PAGE_COMMANDS: &[&str] = &[
     "app_lock_authenticate",
     "app_info",
     "desktop_menu_localize",
+    "notifications_status",
+    "notifications_request_permission",
+    "notifications_open_settings",
+    "task_reminders_schedule",
+    "task_reminders_show_now",
+    "task_reminders_cancel",
+    "task_reminders_take_tap",
 ];
 
 fn mock_app() -> App<MockRuntime> {
@@ -93,15 +100,12 @@ fn page_is_refused_an_undeclared_command() {
 fn page_is_refused_commands_this_app_does_not_register() {
     let app = mock_app();
     let window = main_window(&app);
-    // Folder access and the overdue-backup reminder are re/notes' own, and
-    // the notification commands of the shared crate are not registered here
-    // until re/task plans its reminders on the Mac.
+    // Folder access and the overdue-backup reminder are re/notes' own.
     for command in [
         "folder_fs_pick_directory",
         "folder_fs_read_file",
         "backup_reminder_schedule",
-        "notifications_status",
-        "notifications_request_permission",
+        "backup_reminder_cancel",
     ] {
         assert!(refused(&window, command), "{command} allowed");
     }
@@ -157,7 +161,12 @@ fn page_is_refused_the_rest_of_core() {
 fn remote_content_reaches_nothing() {
     let app = mock_app();
     let window = main_window(&app);
-    for command in ["app_info", "secure_storage_get", "plugin:http|fetch"] {
+    for command in [
+        "app_info",
+        "secure_storage_get",
+        "task_reminders_schedule",
+        "plugin:http|fetch",
+    ] {
         assert!(
             refused_from(&window, command, "https://example.com"),
             "{command} allowed from a remote origin"

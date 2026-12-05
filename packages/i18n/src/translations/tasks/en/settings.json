@@ -159,6 +159,8 @@
   "notifications_native": {
     "description": "Reminders for tasks with a due date. re/task plans them on this device, so they come even when the app is closed.",
     "other_devices": "A reminder added on another device is planned here the next time re/task opens and syncs.",
+    "private_mac": "To keep your tasks private, a reminder on this Mac shows only when the task is due, not its title. Click the reminder to open the task in re/task.",
+    "unsupported_desktop": "This version of re/task does not support reminders.",
     "denied": "Notifications for re/task are turned off in the system settings, so no reminders will come.",
     "denied_android": "You can turn them on in the system settings: Apps → re/task → Notifications.",
     "open_settings_btn": "Open notification settings",

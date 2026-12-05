@@ -3,7 +3,8 @@
 //! in one place for both apps.
 //!
 //! Each app keeps a thin shell in `apps/<app>/src-tauri`: its own commands
-//! (re/notes: linked folders, the overdue-backup reminder), its menu items,
+//! (re/notes: linked folders, the overdue-backup reminder; re/task: task
+//! reminders), its menu items,
 //! its capabilities and config. The shell registers the commands it uses from
 //! here in its own `generate_handler!` and grants each one in its own
 //! capability, as with its own commands: nothing in this crate is callable by
@@ -24,8 +25,8 @@
 //! - [`menu`]: the app menu from an app's [`menu::MenuSpec`], in the app's
 //!   language (`desktop_menu_localize`);
 //! - [`notifications`]: the system notification center for reminders the
-//!   system delivers while the app is closed, and its permission
-//!   (`notifications_*`).
+//!   system delivers while the app is closed, its permission
+//!   (`notifications_*`) and clicks on a notification.
 //!
 //! Zero Knowledge rules hold for every module: no user data in logs or error
 //! messages, nothing here talks to the network except the HTTP plugin the page

@@ -2,10 +2,17 @@
 //! counterpart of `@capacitor/local-notifications` on the phones.
 //!
 //! The core both apps build their reminders on (re/notes: the overdue-backup
-//! reminder, `backup_reminder.rs` of its shell). An app plans its own
-//! notifications under identifiers of its own ([`replace_pending`]); the page
-//! never names an identifier, so it can only replace or cancel the app's own
-//! reminders, never post or remove any other notification.
+//! reminder, `backup_reminder.rs` of its shell; re/task: task reminders,
+//! `task_reminders.rs`). An app plans its own notifications under identifiers
+//! of its own ([`replace_pending`], [`show_now`]); the page never names a whole
+//! identifier, so it can only replace or cancel the app's own reminders, never
+//! post or remove any other notification.
+//!
+//! An app that wants its notifications also while it is in front, and to
+//! learn which one the user clicked, installs the delegate with [`observe`]
+//! (re/task). Without it macOS silences a notification that arrives while the
+//! app is the active one, and a click only brings the app forward (re/notes:
+//! the backup reminder asks to open the app, so neither matters there).
 //!
 //! Shared commands, for the permission only:
 //! - `notifications_status`: the current permission;
@@ -77,6 +84,55 @@ pub fn remove_pending(owned: &[&str]) {
     platform::remove_pending(owned)
 }
 
+/// The identifiers of the pending notifications that start with `prefix` (an
+/// app's own namespace, e.g. `eu.reapps.task.reminder.`). Empty without a
+/// notification center. Blocks: call from a blocking thread.
+pub fn pending_identifiers(prefix: &str) -> Vec<String> {
+    with_prefix(platform::pending_identifiers(), prefix)
+}
+
+/// Shows a notification right away, under the app's own `identifier` (it
+/// replaces a delivered or pending one with the same identifier). Without the
+/// permission nothing is shown and no error is raised. Blocks: call from a
+/// blocking thread.
+pub fn show_now(identifier: &str, title: &str, body: &str) -> Result<(), ScheduleFailed> {
+    platform::show_now(identifier, title, body)
+}
+
+/// Shows the app's notifications also while it is the active app, and calls
+/// `on_click` with the identifier of a notification the user clicks (only
+/// the click on the notification itself, not on a button of it). Call once,
+/// from the app's `setup`: that runs while the app finishes launching, so a
+/// click that started the app is reported too. Later calls do nothing.
+///
+/// `on_click` may run on any thread. Without a notification center nothing
+/// is installed.
+pub fn observe(on_click: impl Fn(&str) + Send + Sync + 'static) {
+    platform::observe(Box::new(on_click))
+}
+
+/// How a notification is shown while the app is active: the same as in the
+/// background (a banner with its sound, kept in Notification Center).
+#[cfg(target_os = "macos")]
+const FOREGROUND_PRESENTATION: objc2_user_notifications::UNNotificationPresentationOptions =
+    objc2_user_notifications::UNNotificationPresentationOptions::Banner
+        .union(objc2_user_notifications::UNNotificationPresentationOptions::List)
+        .union(objc2_user_notifications::UNNotificationPresentationOptions::Sound);
+
+/// The identifiers of `all` that start with `prefix`. An empty prefix matches
+/// nothing: an app never owns every notification.
+fn with_prefix(all: Vec<String>, prefix: &str) -> Vec<String> {
+    if prefix.is_empty() {
+        return Vec::new();
+    }
+    all.into_iter()
+        .filter(|id| id.starts_with(prefix))
+        .collect()
+}
+
+/// What [`observe`] calls on a click.
+type OnClick = Box<dyn Fn(&str) + Send + Sync>;
+
 /// The current permission. Never fails.
 #[tauri::command]
 pub async fn notifications_status() -> Permission {
@@ -122,18 +178,26 @@ mod platform {
     use std::ptr::NonNull;
     use std::sync::mpsc;
 
-    use block2::RcBlock;
+    use std::sync::OnceLock;
+
+    use block2::{DynBlock, RcBlock};
     use objc2::rc::Retained;
-    use objc2::runtime::Bool;
+    use objc2::runtime::{Bool, NSObject, NSObjectProtocol, ProtocolObject};
+    use objc2::{define_class, msg_send, AnyThread};
     use objc2_app_kit::NSWorkspace;
     use objc2_foundation::{NSArray, NSBundle, NSError, NSString, NSURL};
     use objc2_user_notifications::{
         UNAuthorizationOptions, UNAuthorizationStatus, UNMutableNotificationContent,
-        UNNotificationContent, UNNotificationRequest, UNNotificationSettings,
-        UNNotificationTrigger, UNTimeIntervalNotificationTrigger, UNUserNotificationCenter,
+        UNNotification, UNNotificationContent, UNNotificationDefaultActionIdentifier,
+        UNNotificationPresentationOptions, UNNotificationRequest, UNNotificationResponse,
+        UNNotificationSettings, UNNotificationTrigger, UNTimeIntervalNotificationTrigger,
+        UNUserNotificationCenter, UNUserNotificationCenterDelegate,
     };
 
-    use super::{notification_settings_url, Permission, Planned, ScheduleFailed};
+    use super::{
+        notification_settings_url, OnClick, Permission, Planned, ScheduleFailed,
+        FOREGROUND_PRESENTATION,
+    };
 
     /// The notification center, or `None` outside an app bundle.
     ///
@@ -243,33 +307,161 @@ mod platform {
                 remove_from(&center, owned);
                 return Err(ScheduleFailed);
             }
-            let content = UNMutableNotificationContent::new();
-            content.setTitle(&NSString::from_str(notification.title));
-            content.setBody(&NSString::from_str(notification.body));
-            let content: &UNNotificationContent = &content;
             let trigger = UNTimeIntervalNotificationTrigger::triggerWithTimeInterval_repeats(
                 notification.delay_secs,
                 false,
             );
             let trigger: &UNNotificationTrigger = &trigger;
-            let request = UNNotificationRequest::requestWithIdentifier_content_trigger(
-                &NSString::from_str(notification.identifier),
-                content,
+            let added = add(
+                &center,
+                notification.identifier,
+                notification.title,
+                notification.body,
                 Some(trigger),
             );
-            let (sender, receiver) = mpsc::channel::<bool>();
-            let handler = RcBlock::new(move |error: *mut NSError| {
-                let _ = sender.send(error.is_null());
-            });
-            center.addNotificationRequest_withCompletionHandler(&request, Some(&handler));
-            drop(handler);
-            if receiver.recv() != Ok(true) {
+            if !added {
                 // Leave no half-planned set behind.
                 remove_from(&center, owned);
                 return Err(ScheduleFailed);
             }
         }
         Ok(())
+    }
+
+    /// Hands one request to the center and waits for its answer: whether it
+    /// was taken. Without a trigger the system shows it right away.
+    fn add(
+        center: &UNUserNotificationCenter,
+        identifier: &str,
+        title: &str,
+        body: &str,
+        trigger: Option<&UNNotificationTrigger>,
+    ) -> bool {
+        let content = UNMutableNotificationContent::new();
+        content.setTitle(&NSString::from_str(title));
+        content.setBody(&NSString::from_str(body));
+        let content: &UNNotificationContent = &content;
+        let request = UNNotificationRequest::requestWithIdentifier_content_trigger(
+            &NSString::from_str(identifier),
+            content,
+            trigger,
+        );
+        let (sender, receiver) = mpsc::channel::<bool>();
+        let handler = RcBlock::new(move |error: *mut NSError| {
+            let _ = sender.send(error.is_null());
+        });
+        center.addNotificationRequest_withCompletionHandler(&request, Some(&handler));
+        drop(handler);
+        receiver.recv() == Ok(true)
+    }
+
+    pub(super) fn show_now(
+        identifier: &str,
+        title: &str,
+        body: &str,
+    ) -> Result<(), ScheduleFailed> {
+        let Some(center) = center() else {
+            return Ok(());
+        };
+        if status_of(&center) != Permission::Granted {
+            return Ok(());
+        }
+        if add(&center, identifier, title, body, None) {
+            Ok(())
+        } else {
+            Err(ScheduleFailed)
+        }
+    }
+
+    pub(super) fn pending_identifiers() -> Vec<String> {
+        let Some(center) = center() else {
+            return Vec::new();
+        };
+        let (sender, receiver) = mpsc::channel::<Vec<String>>();
+        // Called once, on a private queue.
+        let handler = RcBlock::new(move |requests: NonNull<NSArray<UNNotificationRequest>>| {
+            // SAFETY: the framework passes a valid array for the duration of
+            // the call.
+            let requests = unsafe { requests.as_ref() };
+            let identifiers = requests
+                .to_vec()
+                .iter()
+                .map(|request| request.identifier().to_string())
+                .collect();
+            let _ = sender.send(identifiers);
+        });
+        center.getPendingNotificationRequestsWithCompletionHandler(&handler);
+        drop(handler);
+        receiver.recv().unwrap_or_default()
+    }
+
+    /// What the delegate calls on a click; set once by [`observe`].
+    static ON_CLICK: OnceLock<OnClick> = OnceLock::new();
+
+    define_class!(
+        // SAFETY:
+        // - The superclass NSObject has no subclassing requirements.
+        // - `Delegate` does not implement `Drop`.
+        // Not main-thread-only: the center may call its delegate on a queue
+        // of its own, and nothing here touches AppKit.
+        #[unsafe(super(NSObject))]
+        #[name = "RebornDesktopNotificationDelegate"]
+        struct Delegate;
+
+        unsafe impl NSObjectProtocol for Delegate {}
+
+        unsafe impl UNUserNotificationCenterDelegate for Delegate {
+            #[unsafe(method(userNotificationCenter:willPresentNotification:withCompletionHandler:))]
+            fn will_present(
+                &self,
+                _center: &UNUserNotificationCenter,
+                _notification: &UNNotification,
+                completion_handler: &DynBlock<dyn Fn(UNNotificationPresentationOptions)>,
+            ) {
+                completion_handler.call((FOREGROUND_PRESENTATION,));
+            }
+
+            #[unsafe(method(userNotificationCenter:didReceiveNotificationResponse:withCompletionHandler:))]
+            fn did_receive(
+                &self,
+                _center: &UNUserNotificationCenter,
+                response: &UNNotificationResponse,
+                completion_handler: &DynBlock<dyn Fn()>,
+            ) {
+                // SAFETY: a constant string the framework exports.
+                let default_action = unsafe { UNNotificationDefaultActionIdentifier };
+                if response.actionIdentifier().isEqualToString(default_action) {
+                    if let Some(on_click) = ON_CLICK.get() {
+                        let identifier = response.notification().request().identifier();
+                        on_click(&identifier.to_string());
+                    }
+                }
+                completion_handler.call(());
+            }
+        }
+    );
+
+    impl Delegate {
+        fn new() -> Retained<Self> {
+            let this = Self::alloc().set_ivars(());
+            // SAFETY: NSObject's designated initializer.
+            unsafe { msg_send![super(this), init] }
+        }
+    }
+
+    pub(super) fn observe(on_click: OnClick) {
+        let Some(center) = center() else {
+            return;
+        };
+        if ON_CLICK.set(on_click).is_err() {
+            // Installed already.
+            return;
+        }
+        let delegate = Delegate::new();
+        center.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+        // The center holds its delegate weakly: this one lives as long as the
+        // process.
+        std::mem::forget(delegate);
     }
 
     pub(super) fn open_settings() -> bool {
@@ -292,7 +484,7 @@ mod platform {
 
 #[cfg(not(target_os = "macos"))]
 mod platform {
-    use super::{Permission, Planned, ScheduleFailed};
+    use super::{OnClick, Permission, Planned, ScheduleFailed};
 
     pub(super) fn status() -> Permission {
         Permission::Unsupported
@@ -311,6 +503,20 @@ mod platform {
     }
 
     pub(super) fn remove_pending(_owned: &[&str]) {}
+
+    pub(super) fn pending_identifiers() -> Vec<String> {
+        Vec::new()
+    }
+
+    pub(super) fn show_now(
+        _identifier: &str,
+        _title: &str,
+        _body: &str,
+    ) -> Result<(), ScheduleFailed> {
+        Ok(())
+    }
+
+    pub(super) fn observe(_on_click: OnClick) {}
 
     pub(super) fn open_settings() -> bool {
         false
@@ -346,7 +552,36 @@ mod tests {
         assert_eq!(replace_pending(&["eu.reapps.test.1"], &planned), Ok(()));
         assert_eq!(replace_pending(&[], &[]), Ok(()));
         remove_pending(&["eu.reapps.test.1"]);
+        assert_eq!(pending_identifiers("eu.reapps.test."), Vec::<String>::new());
+        assert_eq!(show_now("eu.reapps.test.now", "t", "b"), Ok(()));
+        observe(|_| panic!("no click without a notification center"));
         assert!(!notifications_open_settings());
+    }
+
+    #[test]
+    fn only_identifiers_of_the_app_namespace_are_its_own() {
+        let all = vec![
+            "eu.reapps.task.reminder.a1".to_owned(),
+            "eu.reapps.notes.backup-reminder.1".to_owned(),
+            "eu.reapps.task.reminder.b2".to_owned(),
+            "eu.reapps.task.reminders".to_owned(),
+        ];
+        assert_eq!(
+            with_prefix(all.clone(), "eu.reapps.task.reminder."),
+            vec!["eu.reapps.task.reminder.a1", "eu.reapps.task.reminder.b2"]
+        );
+        assert_eq!(with_prefix(all, ""), Vec::<String>::new());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_notification_in_front_shows_as_in_the_background() {
+        use objc2_user_notifications::UNNotificationPresentationOptions as Options;
+        assert!(FOREGROUND_PRESENTATION.contains(Options::Banner));
+        assert!(FOREGROUND_PRESENTATION.contains(Options::List));
+        assert!(FOREGROUND_PRESENTATION.contains(Options::Sound));
+        // No badge: the apps keep no count on the Dock icon.
+        assert!(!FOREGROUND_PRESENTATION.contains(Options::Badge));
     }
 
     #[test]
