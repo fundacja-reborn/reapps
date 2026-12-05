@@ -342,6 +342,21 @@ const signedEntitlements = (executable) => {
 	return plistToJson(Buffer.from(blobs[0], 'utf8'));
 };
 
+/**
+ * The IDs of this Mac: the Provisioning UDID (what a development profile lists
+ * and the developer portal asks for) and the Hardware UUID (often mistaken for
+ * it). Nulls when system_profiler gives nothing.
+ */
+const thisMac = () => {
+	const result = capture('system_profiler', ['-json', 'SPHardwareDataType']);
+	try {
+		const hardware = JSON.parse(result.stdout.toString('utf8')).SPHardwareDataType?.[0] ?? {};
+		return { udid: hardware.provisioning_UDID ?? null, hardwareUuid: hardware.platform_UUID ?? null };
+	} catch {
+		return { udid: null, hardwareUuid: null };
+	}
+};
+
 /** Valid identities whose name matches, from `security find-identity`. */
 const findIdentities = (policyArgs, pattern) => {
 	const out = capture('security', ['find-identity', '-v', ...policyArgs]).stdout.toString('utf8');
@@ -485,6 +500,28 @@ check(
 	variant.distribution ? 'profile is a Mac App Store profile (no device list)' : 'profile is a development profile',
 	variant.distribution ? 'it lists devices: a development profile' : 'no device list: a distribution profile'
 );
+if (!variant.distribution && Array.isArray(profile.ProvisionedDevices)) {
+	// A development build starts only on a Mac the profile lists; anywhere else
+	// launchd refuses it ("Launchd job spawn failed", launchctl error 163,
+	// "Security policy issue") after a full build. The portal wants the
+	// Provisioning UDID, which on Apple silicon differs from the Hardware UUID:
+	// a device registered with the latter fits no Mac (re/task dev, 2026-12-05).
+	const mac = thisMac();
+	if (mac.udid) {
+		const listsHardwareUuid = mac.hardwareUuid && profile.ProvisionedDevices.includes(mac.hardwareUuid);
+		check(
+			profile.ProvisionedDevices.includes(mac.udid),
+			`profile lists this Mac (Provisioning UDID ${mac.udid})`,
+			`it lists ${JSON.stringify(profile.ProvisionedDevices)}` +
+				(listsHardwareUuid
+					? ' - that is the Hardware UUID of this Mac, not its Provisioning UDID.\n' +
+						'          Edit the profile, pick the device whose ID is the Provisioning UDID, download it again'
+					: '.\n          Edit the profile and add this Mac (guideline 86, step 3), then download it again')
+		);
+	} else {
+		warn('could not read the Provisioning UDID of this Mac (system_profiler) - the device list is unchecked');
+	}
+}
 check(daysLeft > 0, 'profile has not expired', `expired ${expires.toISOString()}`);
 if (daysLeft > 0 && daysLeft < 30) warn(`profile expires in ${daysLeft} days - renew it before the next release`);
 
