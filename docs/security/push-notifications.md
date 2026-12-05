@@ -56,6 +56,10 @@ Turning it off:
 
 The setting is part of your synced account settings, so toggling it on one device flips it on every signed-in device automatically. When you turn it off, all pending server-side schedules across every device are dropped in the same transaction.
 
+### When you log out
+
+Logging out of a browser ends your reminders there. The app clears the reminders it had planned in the browser, tells the server to stop waking it (the server marks its push subscription inactive and deletes the browser's pending schedule) and ends the browser's push subscription, so a wake-up already on its way is refused by the push service. The same happens when you delete your account or wipe the local data. **Log out from all devices** stops the server waking any device of the account and deletes every pending schedule. After you log in again, the app subscribes the browser anew on its first schedule update, if notifications are on.
+
 ### In the native apps (Android, iOS, macOS)
 
 The native Reborn Task apps do not use this pipeline at all. The device plans each reminder itself as a local notification of the operating system, from the tasks it has already decrypted, and the system shows it at the right time even when the app is closed. The server receives no `fire_at`, no push subscription and no request of any kind for reminders, so the native apps share nothing in this dimension and have no "Background notifications" switch. (Reminders a web browser on the same account registers with the server, if that switch is on, are unaffected.)
@@ -83,6 +87,7 @@ When the user has the background-delivery toggle on, the client maintains a serv
 
 - `POST /api/notifications/schedule` - replace the pending schedule for the account. Body: `{ endpoint, items: [{ task_id, fire_at }, ...] }`. The `endpoint` identifies the caller's push subscription and must belong to the authenticated user (rejected otherwise). The server then fans the items out across **every** active subscription registered for that user so the dispatcher can wake every signed-in device, not only the one that authored the change. Idempotent: in one transaction the server drops every row where `user_id = caller AND sent_at IS NULL` and re-inserts `items × subscriptions`.
 - `DELETE /api/notifications/schedule` - cancel the schedule for a specific task across every subscription the user has. Body: `{ task_id }`. Used when a task is completed, deleted, or has its reminder removed.
+- `DELETE /api/notifications/subscribe` - mark the caller's subscription inactive and delete its pending schedule. Body: `{ endpoint }`. Used when the browser turns notifications off and on logout. `POST /api/auth/logout-all` does the same for every subscription of the account.
 
 Why fan-out per user instead of per subscription: the local task store is synced across devices, so every device computes the same `(task_id, fire_at)` set. If only the device that authored a change wrote schedule rows, a phone left in your pocket would never be woken. With per-user fan-out, any device that opens the application and runs a re-sync writes schedules covering every device.
 
@@ -108,7 +113,7 @@ PushSchedule {
 
 Note the absence of any encrypted-content column. There is no `payload_encrypted`, no title hash, no lead-time field. The server has the minimum information needed to wake the device at the right moment and nothing else.
 
-Pending rows (`sent_at IS NULL`) are hard-deleted when the toggle is turned off. Sent rows are retained for 7 days for delivery diagnostics and then hard-deleted by a lazy sweep inside the dispatcher (~hourly on the 5-minute schedule); rows older than the retention window never survive a full day past the cut-off.
+Pending rows (`sent_at IS NULL`) are hard-deleted when the toggle is turned off, when a browser turns notifications off or logs out (its own rows) and on "log out from all devices" (all rows of the account). Sent rows are retained for 7 days for delivery diagnostics and then hard-deleted by a lazy sweep inside the dispatcher (~hourly on the 5-minute schedule); rows older than the retention window never survive a full day past the cut-off.
 
 For users with multiple signed-in devices, each scheduled reminder is materialised once per active push subscription (so a user with three devices, two pending reminders, will have six rows). The total leakage is unchanged - the server already knows how many active subscriptions you have from the `UserWebPushSubscription` table - but the row count in `PushSchedule` scales with `devices × pending_reminders`.
 

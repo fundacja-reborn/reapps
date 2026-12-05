@@ -3,6 +3,7 @@
 	import { clearNativeRefreshToken } from '$lib/utils/native-auth-storage';
 	import { clearNativeSessionId } from '$lib/utils/native-session';
 	import { cancelNativeReminders } from '$lib/services/native-reminders';
+	import { pushNotificationService } from '$lib/services/push-notification.service';
 	import { tick } from 'svelte';
 	import {
 		SettingsLayout,
@@ -79,7 +80,10 @@
 				}
 			} else {
 				// Clear local data: auth state + IndexedDB + hard redirect. Native: the
-				// account's refresh token, session id and planned reminders go too.
+				// account's refresh token, session id and planned reminders go too;
+				// web: the reminders planned in this browser and its push subscription
+				// (the server rows went with the account).
+				await pushNotificationService.cancelAllAndUnsubscribe();
 				await authLogout(true);
 				await clearNativeRefreshToken();
 				clearNativeSessionId();

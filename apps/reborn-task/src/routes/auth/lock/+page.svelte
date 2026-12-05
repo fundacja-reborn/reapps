@@ -22,6 +22,7 @@
 	import { cryptoManager, LocalPasscodeThrottledError } from '@reborn/crypto';
 	import { authOperationsService } from '$lib/services/auth-operations.service';
 	import { cancelNativeReminders } from '$lib/services/native-reminders';
+	import { pushNotificationService } from '$lib/services/push-notification.service';
 	import { createLogger } from '@reborn/utils';
 
 	const logger = createLogger('LockRoute');
@@ -108,8 +109,10 @@
 		// The wrapped data is unrecoverable without the passcode - wiping is the
 		// only way out. forget → clear data → clear markers → hard redirect.
 		cryptoManager.forgetLocalPasscode();
-		// Native: reminders planned from the wiped tasks would still fire.
+		// Reminders planned from the wiped tasks would still fire (native: the
+		// device's plan; web: the service worker's).
 		await cancelNativeReminders();
+		await pushNotificationService.cancelAllAndUnsubscribe();
 		try {
 			const { clearAllUserData } = await import('@reborn/storage');
 			await clearAllUserData();

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterEach, vi } from 'vitest';
 import {
 	computeReminderFireAt,
 	DEFAULT_NOTIFICATION_LEAD_MINUTES,
@@ -213,5 +213,216 @@ describe('syncScheduledNotifications without the master key', () => {
 		expect(postMessage).toHaveBeenCalledWith({ type: 'CANCEL_ALL_NOTIFICATIONS' });
 		vi.unstubAllGlobals();
 		vi.restoreAllMocks();
+	});
+});
+
+/**
+ * Logout ends this browser's reminders of the account, and the next login gets
+ * them back without a page load (a login is a client-side navigation, so the
+ * subscribe at app start does not run for it).
+ */
+describe('push subscription across logout and login', () => {
+	// base64url of the bytes [1, 2, 3]: the VAPID key the server hands out.
+	const VAPID_KEY = 'AQID';
+
+	beforeAll(async () => {
+		await Promise.all([
+			import('svelte/store'),
+			import('$lib/stores/i18n.store'),
+			import('$lib/stores/app-settings.store'),
+			import('$lib/stores/push-sync-error.store'),
+			import('@reborn/crypto'),
+			import('./push-notification.service')
+		]);
+	}, 60_000);
+
+	afterEach(() => {
+		localStorage.clear();
+		vi.unstubAllGlobals();
+		vi.restoreAllMocks();
+	});
+
+	function fakeSubscription(endpoint: string) {
+		return {
+			endpoint,
+			options: { applicationServerKey: new Uint8Array([1, 2, 3]).buffer },
+			toJSON: () => ({ endpoint, keys: { p256dh: 'p256dh', auth: 'auth' } }),
+			unsubscribe: vi.fn(async () => true)
+		};
+	}
+
+	/**
+	 * A browser with `current` as its push subscription (or none) and a server
+	 * that knows the endpoints in `activeOnServer` for the signed-in account
+	 * and refuses the ones in `otherAccount` (403).
+	 */
+	async function setup(options: {
+		current: ReturnType<typeof fakeSubscription> | null;
+		activeOnServer?: string[];
+		otherAccount?: string[];
+		newEndpoint?: string;
+	}) {
+		const { pushNotificationService } = await import('./push-notification.service');
+		const { cryptoManager } = await import('@reborn/crypto');
+
+		const active = new Set(options.activeOnServer ?? []);
+		const otherAccount = new Set(options.otherAccount ?? []);
+		let current = options.current;
+		const created = fakeSubscription(options.newEndpoint ?? 'https://push.example/new');
+
+		const postMessage = vi.fn();
+		const pushManager = {
+			getSubscription: vi.fn(async () => current),
+			subscribe: vi.fn(async () => {
+				current = created;
+				return created;
+			})
+		};
+		const registration = { active: { postMessage }, pushManager };
+
+		const fetchSpy = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+			const url = String(input);
+			const method = init?.method ?? 'GET';
+			const body = init?.body ? (JSON.parse(String(init.body)) as { endpoint?: string }) : {};
+			if (url.endsWith('/vapid-public-key')) {
+				return new Response(JSON.stringify({ publicKey: VAPID_KEY }), { status: 200 });
+			}
+			if (url.endsWith('/notifications/subscribe') && method === 'POST') {
+				if (otherAccount.has(body.endpoint!)) return new Response('{}', { status: 403 });
+				active.add(body.endpoint!);
+				return new Response('{}', { status: 200 });
+			}
+			if (url.endsWith('/notifications/subscribe') && method === 'DELETE') {
+				active.delete(body.endpoint!);
+				return new Response('{}', { status: 200 });
+			}
+			if (url.endsWith('/notifications/schedule')) {
+				return new Response('{}', { status: active.has(body.endpoint!) ? 200 : 404 });
+			}
+			return new Response('{}', { status: 500 });
+		});
+
+		vi.stubGlobal('fetch', fetchSpy);
+		vi.stubGlobal('Notification', { permission: 'granted' });
+		Object.defineProperty(navigator, 'serviceWorker', {
+			configurable: true,
+			value: {
+				ready: Promise.resolve(registration),
+				getRegistration: async () => registration
+			}
+		});
+		vi.spyOn(pushNotificationService, 'isSupported').mockReturnValue(true);
+		vi.spyOn(cryptoManager, 'isInitialized').mockReturnValue(true);
+		vi.spyOn(cryptoManager, 'encryptText').mockResolvedValue('iv:device');
+		localStorage.setItem('access_token', 'access');
+
+		const scheduleCalls = () =>
+			fetchSpy.mock.calls
+				.filter(([url]) => String(url).endsWith('/notifications/schedule'))
+				.map(([, init]) => (JSON.parse(String(init?.body)) as { endpoint: string }).endpoint);
+
+		return { pushNotificationService, postMessage, pushManager, fetchSpy, active, scheduleCalls };
+	}
+
+	it('logout clears the planned reminders, deactivates the endpoint and ends the subscription', async () => {
+		const subscription = fakeSubscription('https://push.example/old');
+		const { pushNotificationService, postMessage, fetchSpy, active } = await setup({
+			current: subscription,
+			activeOnServer: ['https://push.example/old']
+		});
+
+		await pushNotificationService.cancelAllAndUnsubscribe();
+
+		expect(postMessage).toHaveBeenCalledWith({ type: 'CANCEL_ALL_NOTIFICATIONS' });
+		expect(fetchSpy).toHaveBeenCalledWith(
+			expect.stringContaining('/api/notifications/subscribe'),
+			expect.objectContaining({ method: 'DELETE' })
+		);
+		expect(active.has('https://push.example/old')).toBe(false);
+		expect(subscription.unsubscribe).toHaveBeenCalled();
+	});
+
+	it('logout does not wait on a server that does not answer', async () => {
+		const subscription = fakeSubscription('https://push.example/old');
+		const { pushNotificationService } = await setup({ current: subscription });
+		vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => {})));
+
+		await pushNotificationService.cancelAllAndUnsubscribe(50);
+
+		// The browser side does not depend on the server answering.
+		expect(subscription.unsubscribe).toHaveBeenCalled();
+	});
+
+	it('logout without a service worker registration settles', async () => {
+		const { pushNotificationService } = await setup({ current: null });
+		Object.defineProperty(navigator, 'serviceWorker', {
+			configurable: true,
+			value: { ready: new Promise(() => {}), getRegistration: async () => undefined }
+		});
+
+		await expect(pushNotificationService.cancelAllAndUnsubscribe(50)).resolves.toBeUndefined();
+	});
+
+	it('the first schedule sync after login saves the subscription again and retries on 404', async () => {
+		// The browser still holds a subscription the server has as inactive.
+		const { pushNotificationService, scheduleCalls, active } = await setup({
+			current: fakeSubscription('https://push.example/kept')
+		});
+		const { pushSyncError } = await import('$lib/stores/push-sync-error.store');
+		const { get } = await import('svelte/store');
+
+		await pushNotificationService.syncScheduledNotifications([]);
+
+		expect(scheduleCalls()).toEqual(['https://push.example/kept', 'https://push.example/kept']);
+		expect(active.has('https://push.example/kept')).toBe(true);
+		expect(get(pushSyncError)).toBeNull();
+	});
+
+	it('the first schedule sync after login subscribes when the browser has no subscription', async () => {
+		const { pushNotificationService, pushManager, scheduleCalls } = await setup({ current: null });
+
+		await pushNotificationService.syncScheduledNotifications([]);
+
+		expect(pushManager.subscribe).toHaveBeenCalledTimes(1);
+		expect(scheduleCalls()).toEqual(['https://push.example/new']);
+	});
+
+	it("replaces a subscription the server has for another account (403)", async () => {
+		const leftover = fakeSubscription('https://push.example/previous-account');
+		const { pushNotificationService, pushManager } = await setup({
+			current: leftover,
+			otherAccount: ['https://push.example/previous-account']
+		});
+
+		const subscription = await pushNotificationService.subscribe();
+
+		expect(leftover.unsubscribe).toHaveBeenCalled();
+		expect(pushManager.subscribe).toHaveBeenCalledTimes(1);
+		expect(subscription?.endpoint).toBe('https://push.example/new');
+	});
+
+	it('creates one subscription when app start, the toggle and a sync ask at once', async () => {
+		const { pushNotificationService, pushManager, active } = await setup({ current: null });
+
+		const results = await Promise.all([
+			pushNotificationService.subscribe(),
+			pushNotificationService.subscribe(),
+			pushNotificationService.subscribe()
+		]);
+
+		expect(pushManager.subscribe).toHaveBeenCalledTimes(1);
+		expect(new Set(results.map((subscription) => subscription?.endpoint))).toEqual(
+			new Set(['https://push.example/new'])
+		);
+		expect([...active]).toEqual(['https://push.example/new']);
+	});
+
+	it('does not subscribe while signed out', async () => {
+		const { pushNotificationService, pushManager, fetchSpy } = await setup({ current: null });
+		localStorage.removeItem('access_token');
+
+		expect(await pushNotificationService.subscribe()).toBeNull();
+		expect(pushManager.subscribe).not.toHaveBeenCalled();
+		expect(fetchSpy).not.toHaveBeenCalled();
 	});
 });

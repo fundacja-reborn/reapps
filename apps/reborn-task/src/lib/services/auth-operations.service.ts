@@ -617,6 +617,10 @@ export class AuthOperationsService {
 			}
 		}
 
+		// Web: this browser stops getting the account's reminders. Before the
+		// access token goes - the server half of it needs the token.
+		await this.cancelWebReminders();
+
 		try {
 			await authLogout();
 		} finally {
@@ -675,6 +679,10 @@ export class AuthOperationsService {
 		if (!browser) return;
 
 		this.ensureAuthServiceInitialized();
+
+		// Web: this browser's reminders, while the access token still works
+		// (logout-all revokes it). The server ends the other devices' own.
+		await this.cancelWebReminders();
 
 		// Call server to invalidate all sessions
 		try {
@@ -841,6 +849,20 @@ export class AuthOperationsService {
 
 		const retryAfterMs = cryptoManager.recordAccountUnlockFailure();
 		return { kind: 'invalid_password', retryAfterMs, offline };
+	}
+
+	/**
+	 * Web: end this browser's reminders of the account (logout paths), like
+	 * `cancelNativeReminders` in the native apps. No-op there. Never throws.
+	 */
+	private async cancelWebReminders(): Promise<void> {
+		if (__REBORN_NATIVE__) return;
+		try {
+			const { pushNotificationService } = await import('$lib/services/push-notification.service');
+			await pushNotificationService.cancelAllAndUnsubscribe();
+		} catch (error: unknown) {
+			logger.warn('Could not cancel web reminders:', error);
+		}
 	}
 
 	/** Drop the Web App Lock settings (logout paths). Never throws. */

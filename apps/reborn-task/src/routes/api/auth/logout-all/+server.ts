@@ -35,6 +35,16 @@ export const POST: RequestHandler = async ({ request, cookies }) => {
 				data: { is_active: false }
 			});
 
+			// Reminders: no device of the account is signed in any more, so none of
+			// them is woken for it. A browser subscribes again after its next login.
+			await prisma.$transaction([
+				prisma.userWebPushSubscription.updateMany({
+					where: { user_id: userId },
+					data: { is_active: false }
+				}),
+				prisma.pushSchedule.deleteMany({ where: { user_id: userId, sent_at: null } })
+			]);
+
 			logger.info(`Logged out all sessions for user ${userId}`);
 		}
 
