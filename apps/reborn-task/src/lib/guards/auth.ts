@@ -33,19 +33,6 @@ export async function authGuard(options: AuthGuardOptions = {}): Promise<boolean
 		return true;
 	}
 
-	// Prevent redirect loops
-	if (isRedirecting) {
-		logger.debug('Already redirecting, skipping auth guard');
-		return false;
-	}
-
-	// Check if we've hit the redirect limit
-	if (redirectCount >= MAX_REDIRECTS) {
-		logger.error('Maximum redirects reached, stopping to prevent loop');
-		redirectCount = 0; // Reset for next attempt
-		return false;
-	}
-
 	const currentSession = get(session) as AuthSession;
 
 	// Only log once per second to avoid spam
@@ -68,6 +55,30 @@ export async function authGuard(options: AuthGuardOptions = {}): Promise<boolean
 	if (currentSession.isLocalOnly) {
 		redirectCount = 0;
 		return true;
+	}
+
+	// A session that passes always passes, also right after a redirect. The
+	// loop guards below only stop a second redirect: when they came first, a
+	// page opened within 500 ms of any redirect was refused with no redirect
+	// of its own, and the task page stayed on "Task not found" with nothing
+	// in the console (the re/task Mac app opening a clicked reminder right at
+	// start, where the start-up may still redirect).
+	if (currentSession.isAuthenticated && (!requireE2E || currentSession.hasE2E)) {
+		redirectCount = 0;
+		return true;
+	}
+
+	// Prevent redirect loops
+	if (isRedirecting) {
+		logger.debug('Already redirecting, skipping auth guard');
+		return false;
+	}
+
+	// Check if we've hit the redirect limit
+	if (redirectCount >= MAX_REDIRECTS) {
+		logger.error('Maximum redirects reached, stopping to prevent loop');
+		redirectCount = 0; // Reset for next attempt
+		return false;
 	}
 
 	// Check if user is authenticated
