@@ -1,3 +1,14 @@
+## 0.62.1 (2026-12-04)
+
+### 🩹 Fixes
+
+- **deps:** ws override 8.23.1 for GHSA-37g9-w4hg-h9qr ([#692](https://github.com/fundacja-reborn/reapps/pull/692))
+- **deps:** tar override 8.0.4 for the 2026-12 node-tar advisories ([#694](https://github.com/fundacja-reborn/reapps/pull/694))
+- **deps:** bump dompurify to 3.5.1 for GHSA-hrxw-jjj6-2g2j ([#701](https://github.com/fundacja-reborn/reapps/pull/701))
+- **native:** iOS Keychain on reinstall, time field and subtask boxes ([#693](https://github.com/fundacja-reborn/reapps/pull/693))
+- **native:** accept only store links in the update gate ([#695](https://github.com/fundacja-reborn/reapps/pull/695))
+- **task:** deactivate push subscriptions bound to another VAPID key ([#700](https://github.com/fundacja-reborn/reapps/pull/700))
+
 ## 0.62.0 (2026-12-01)
 
 ### 🚀 Features
