@@ -14,6 +14,7 @@
   import { noteSearchExtension } from '$lib/editor/note-search';
   import { bidiLines } from '$lib/editor/bidi';
   import { ownSelection } from '$lib/editor/own-selection';
+  import { stillClick } from '$lib/editor/still-click';
   import { desktopRepaintLayer } from '$lib/editor/desktop-repaint';
   import { focusKeepScroll } from '$lib/editor/focus-keep-scroll';
   import { directionMarkAtomicRanges, toggleLineDirection } from '$lib/editor/direction-mark';
@@ -590,6 +591,9 @@
         // so the cursor shows on the right side of a number or Latin word in
         // an Arabic line (#539). Touch screens keep the native ones.
         ownSelection(),
+        // A click whose caret reflows Live Preview stays a click when the
+        // pointer wobbles while the button is down (no accidental selection).
+        stillClick(),
         // Desktop shell: own layer for the content, or WKWebView leaves stale
         // paint behind after Live Preview reveals markers.
         __REBORN_DESKTOP__ ? desktopRepaintLayer : [],

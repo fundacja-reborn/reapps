@@ -24,9 +24,14 @@
  * Needs `bidiLines()` in the same editor: with line wrapping on, CodeMirror
  * does not paint a selected Latin word (or number) at the edge of a row of
  * Arabic text unless `bidi-line-edge.ts` corrects where that row ends (#539).
+ *
+ * The selection is painted by our own layer (`selection-edges.ts`), with the
+ * rectangles CodeMirror computes, so that it reaches the text column on lines
+ * with their own padding (lists, quotes, code, headings).
  */
 import { EditorView, drawSelection } from '@codemirror/view';
 import { Prec, type Extension } from '@codemirror/state';
+import { SELECTION_LAYER_CLASS, selectionToTextEdges } from './selection-edges';
 
 /** CodeMirror's default blink period (ms). */
 const BLINK_MS = 1200;
@@ -57,15 +62,16 @@ const cursorColor = EditorView.baseTheme({
   '&light .cm-cursor': { borderLeftColor: 'var(--foreground)' }
 });
 
-// Above oneDark (`Prec.high`), which sets its own selection color with the
-// same selectors. The values live in app.css, per app theme; the fallbacks
-// are CodeMirror's light defaults.
+// Above oneDark (`Prec.high`), which sets its own selection color for
+// `.cm-selectionBackground`. The values live in app.css, per app theme; the
+// fallbacks are CodeMirror's light defaults. The focused color names our
+// selection layer, which draws instead of CodeMirror's (`selection-edges.ts`).
 const selectionColor = Prec.high(
   EditorView.theme({
     '.cm-selectionBackground': {
       background: 'var(--rn-editor-selection-blur, #d9d9d9)'
     },
-    '&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground': {
+    [`&.cm-focused > .cm-scroller > .${SELECTION_LAYER_CLASS} .cm-selectionBackground`]: {
       background: 'var(--rn-editor-selection, #d7d4f0)'
     }
   })
@@ -80,6 +86,7 @@ export function ownSelection(env: SelectionEnvironment = readSelectionEnvironmen
   if (!env.finePointer) return [];
   return [
     drawSelection({ cursorBlinkRate: env.reducedMotion ? 0 : BLINK_MS }),
+    selectionToTextEdges(),
     cursorColor,
     selectionColor
   ];

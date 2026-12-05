@@ -44,14 +44,12 @@ import {
 } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { readScrollStack, restoreScrollStack, type ScrollPosition } from '../focus-keep-scroll';
-
-/**
- * A pointer that moved less than this (px) since mousedown is still a click.
- * The block grows by its fence lines as soon as the caret enters it, so the
- * text under a resting pointer changes; a trackpad's tiny move after the press
- * would otherwise select from the caret to that other text.
- */
-const CLICK_SLOP_PX = 4;
+// A pointer that moved less than this (px) since mousedown is still a click.
+// The block grows by its fence lines as soon as the caret enters it, so the
+// text under a resting pointer changes; a trackpad's tiny move after the press
+// would otherwise select from the caret to that other text. The same holds for
+// every click in Live Preview (`still-click.ts`), hence one value for both.
+import { CLICK_SLOP_PX } from '../still-click';
 
 /**
  * The element that scrolls the note when it is not CodeMirror's own scroller:
