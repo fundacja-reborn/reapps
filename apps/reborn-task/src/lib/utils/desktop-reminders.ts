@@ -36,6 +36,9 @@ import {
 	requestDesktopNotificationPermission,
 	type DesktopNotificationPermission
 } from '@reborn/platform/desktop';
+import { createLogger } from '@reborn/utils';
+
+const logger = createLogger('DesktopReminders');
 
 export {
 	getDesktopNotificationPermission,
@@ -255,8 +258,14 @@ export async function cancelDesktopReminders(): Promise<void> {
 async function takeTappedTask(): Promise<string | null> {
 	try {
 		const key = await invokeDesktop<string | null>('task_reminders_take_tap');
-		return typeof key === 'string' ? taskForReminderKey(loadReminderKeys(), key) : null;
-	} catch {
+		if (typeof key !== 'string' || key === TEST_REMINDER_KEY) return null;
+		const taskId = taskForReminderKey(loadReminderKeys(), key);
+		// Neither the key nor the task: a click that opens nothing should say why.
+		if (!taskId)
+			logger.warn('Clicked reminder has no task on this Mac (keys forgotten or expired)');
+		return taskId;
+	} catch (err: unknown) {
+		logger.warn('Could not take the clicked reminder:', err);
 		return null;
 	}
 }
