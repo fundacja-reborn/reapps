@@ -1,5 +1,100 @@
 [
   {
+    "version": "0.63.0",
+    "date": "2026-12-05",
+    "items": [
+      {
+        "id": "0.63.0-quick-add-stays",
+        "category": "improved",
+        "apps": [
+          "task"
+        ],
+        "platforms": "all"
+      },
+      {
+        "id": "0.63.0-quick-add-opens",
+        "category": "improved",
+        "apps": [
+          "task"
+        ],
+        "platforms": "all"
+      },
+      {
+        "id": "0.63.0-due-colours",
+        "category": "improved",
+        "apps": [
+          "task"
+        ],
+        "platforms": "all"
+      },
+      {
+        "id": "0.63.0-remove-time",
+        "category": "fixed",
+        "apps": [
+          "task"
+        ],
+        "platforms": "all"
+      },
+      {
+        "id": "0.63.0-web-reminders-logout",
+        "category": "fixed",
+        "apps": [
+          "task"
+        ],
+        "platforms": [
+          "web"
+        ]
+      },
+      {
+        "id": "0.63.0-open-task-reload",
+        "category": "fixed",
+        "apps": [
+          "task"
+        ],
+        "platforms": "all"
+      },
+      {
+        "id": "0.63.0-delete-back-to-view",
+        "category": "fixed",
+        "apps": [
+          "task"
+        ],
+        "platforms": "all"
+      },
+      {
+        "id": "0.63.0-contrast",
+        "category": "fixed",
+        "apps": [
+          "notes",
+          "task"
+        ],
+        "platforms": "all"
+      },
+      {
+        "id": "0.63.0-notes-selection",
+        "category": "fixed",
+        "apps": [
+          "notes"
+        ],
+        "platforms": [
+          "web",
+          "macos"
+        ]
+      },
+      {
+        "id": "0.63.0-native-settings-sync",
+        "category": "fixed",
+        "apps": [
+          "task"
+        ],
+        "platforms": [
+          "android",
+          "ios"
+        ]
+      }
+    ]
+  },
+  {
     "version": "0.62.2",
     "date": "2026-12-05",
     "items": [

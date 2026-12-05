@@ -1,3 +1,22 @@
+## 0.63.0 (2026-12-05)
+
+### 🚀 Features
+
+- **task:** plan task reminders on the Mac ([#706](https://github.com/fundacja-reborn/reapps/pull/706))
+- **task:** open a task added from the main panel ([#708](https://github.com/fundacja-reborn/reapps/pull/708))
+- **task:** keep a task added from the field next to the field ([#713](https://github.com/fundacja-reborn/reapps/pull/713))
+
+### 🩹 Fixes
+
+- **deps:** update dependency minimatch to v11.0.10 [security] ([#711](https://github.com/fundacja-reborn/reapps/pull/711))
+- **notes:** selection edges and stray selections on click ([#714](https://github.com/fundacja-reborn/reapps/pull/714), [#539](https://github.com/fundacja-reborn/reapps/issues/539))
+- **task:** sync settings in the native apps ([#707](https://github.com/fundacja-reborn/reapps/pull/707), [#253](https://github.com/fundacja-reborn/reapps/issues/253))
+- **task:** open a task from a reminder when the app starts ([#709](https://github.com/fundacja-reborn/reapps/pull/709))
+- **task:** return to the open view after deleting a task ([#710](https://github.com/fundacja-reborn/reapps/pull/710))
+- **task:** stop web reminders after logout ([#712](https://github.com/fundacja-reborn/reapps/pull/712))
+- **task:** let a task's time be removed on mobile ([#716](https://github.com/fundacja-reborn/reapps/pull/716))
+- **ui:** readable colours on red and orange fills, guard theme tokens ([#715](https://github.com/fundacja-reborn/reapps/pull/715))
+
 ## 0.62.2 (2026-12-05)
 
 ### 🩹 Fixes
