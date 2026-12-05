@@ -2,7 +2,7 @@
 
 ### 🚀 Features
 
-- **task:** plan task reminders on the Mac ([#706](https://github.com/fundacja-reborn/reapps/pull/706), [#22](https://github.com/fundacja-reborn/reapps/issues/22), [#40](https://github.com/fundacja-reborn/reapps/issues/40))
+- **task:** plan task reminders on the Mac ([#706](https://github.com/fundacja-reborn/reapps/pull/706))
 - **task:** open a task added from the main panel ([#708](https://github.com/fundacja-reborn/reapps/pull/708))
 - **task:** keep a task added from the field next to the field ([#713](https://github.com/fundacja-reborn/reapps/pull/713))
 
@@ -15,7 +15,7 @@
 - **task:** return to the open view after deleting a task ([#710](https://github.com/fundacja-reborn/reapps/pull/710))
 - **task:** stop web reminders after logout ([#712](https://github.com/fundacja-reborn/reapps/pull/712))
 - **task:** let a task's time be removed on mobile ([#716](https://github.com/fundacja-reborn/reapps/pull/716))
-- **ui:** readable colours on red and orange fills, guard theme tokens ([#715](https://github.com/fundacja-reborn/reapps/pull/715), [#2563](https://github.com/fundacja-reborn/reapps/issues/2563), [#60](https://github.com/fundacja-reborn/reapps/issues/60), [#0](https://github.com/fundacja-reborn/reapps/issues/0), [#1](https://github.com/fundacja-reborn/reapps/issues/1))
+- **ui:** readable colours on red and orange fills, guard theme tokens ([#715](https://github.com/fundacja-reborn/reapps/pull/715))
 
 ## 0.62.2 (2026-12-05)
 
