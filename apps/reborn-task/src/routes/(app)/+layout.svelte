@@ -952,6 +952,7 @@
 
 	async function handleTaskDelete(option?: 'this_only' | 'future') {
 		if (!currentTask || !currentTaskId) return;
+		const listId = currentTask.task_list_id;
 
 		layoutStore.closeTaskDeleteDialog();
 		try {
@@ -976,11 +977,9 @@
 				}
 			});
 
-			if (currentList) {
-				await goto(`/lists/${currentList.id}`);
-			} else {
-				await goto('/');
-			}
+			// Back to the view the task was opened from (All, Today, its list...),
+			// not to the task's own list: from "All" that jumped to another view.
+			goBackFromTaskDetail(listId, { replace: true });
 		} catch (error: unknown) {
 			logger.error('Failed to delete task:', error);
 			toastStore.error($t('task.errors.delete_failed'));
