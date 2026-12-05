@@ -7,6 +7,11 @@ import {
   scanPaths
 } from '../../../../scripts/check-rtl-direction.mjs';
 import { appRuntimeKeys, missingKeyRefs } from '../../../../scripts/i18n-messages.mjs';
+import {
+  formatThemeColorViolations,
+  scanThemeColors,
+  THEME_ROOTS
+} from '../../../../scripts/check-theme-colors.mjs';
 
 /**
  * Source guards for RTL readiness (reapps-docs planning/arabic-rtl-plan.md,
@@ -20,6 +25,15 @@ describe('UI source guards (apps/reborn-task/src)', () => {
     // Fix: `node scripts/check-rtl-direction.mjs --fix apps/reborn-task/src`, or mark a
     // deliberately physical value with `rtl-ignore-next-line: <reason>`.
     expect(formatViolations(scanPaths([ROOT]))).toBe('');
+  });
+
+  it('names only colours the theme defines (no silent no-op colour classes)', () => {
+    // A colour utility or var(--...) naming a theme colour nobody defines
+    // compiles to nothing and the element inherits its colour: the swipe-delete
+    // trash icon stayed dark on red (text-destructive-foreground, 2026-12-05).
+    // Use a defined token: `text-white` on a solid destructive fill, the amber
+    // palette for a warning. Report: `node scripts/check-theme-colors.mjs`.
+    expect(formatThemeColorViolations(scanThemeColors({ [ROOT]: THEME_ROOTS[ROOT] }))).toBe('');
   });
 
   it('reaches the API through API_BASE, never the app path (native shells)', () => {

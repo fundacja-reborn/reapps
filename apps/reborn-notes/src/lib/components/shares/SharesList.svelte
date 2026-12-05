@@ -228,7 +228,7 @@
       </div>
     {:else if loadError && !everLoaded}
       <div class="flex flex-col items-center gap-2 px-4 py-8 text-center text-xs text-muted-foreground">
-        <AlertTriangle class="h-5 w-5 text-amber-500" aria-hidden="true" />
+        <AlertTriangle class="h-5 w-5 text-amber-600 dark:text-amber-400" aria-hidden="true" />
         <p>{$t('share.list.error_load')}</p>
         <Button variant="outline" size="sm" disabled={isLoading} onclick={() => sharesStore.refresh()}>
           <RefreshCw class="me-1.5 h-3.5 w-3.5 {isLoading ? 'animate-spin' : ''}" />

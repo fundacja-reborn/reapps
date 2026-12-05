@@ -685,9 +685,13 @@ export const livePreviewTheme = EditorView.theme({
     background: 'var(--primary)',
     color: 'var(--primary-foreground)'
   },
+  // Red icon on a red tint, like the delete buttons in the note list toolbar.
+  // (The theme defines no --destructive-foreground; a solid red fill left the
+  // icon in the inherited text colour - dark on red, light grey on the lighter
+  // dark-mode red.)
   '.cm-lp-table-btn.is-danger:hover': {
-    background: 'var(--destructive)',
-    color: 'var(--destructive-foreground)'
+    background: 'color-mix(in srgb, var(--destructive) 12%, transparent)',
+    color: 'var(--destructive)'
   },
   '.cm-lp-table-btn[disabled]': {
     opacity: '0.35',

@@ -358,9 +358,9 @@
 	{:else if task && decryptedTask}
 		<!-- Trash banner -->
 		{#if isTrashed}
-			<div class="mb-6 rounded-lg border border-warning bg-warning/10 p-4">
+			<div class="mb-6 rounded-lg border border-amber-500/40 bg-amber-500/10 p-4">
 				<div class="flex items-start gap-3">
-					<AlertTriangle class="h-5 w-5 text-warning mt-0.5 shrink-0" />
+					<AlertTriangle class="h-5 w-5 text-amber-600 dark:text-amber-400 mt-0.5 shrink-0" />
 					<div class="flex-1 min-w-0">
 						<p class="font-medium text-sm">{$t('task.trash.banner_message')}</p>
 						<p class="text-xs text-muted-foreground mt-0.5">

@@ -93,9 +93,9 @@
       case 'sync_error':
         return 'text-destructive';
       case 'pending':
-        return 'text-amber-500 dark:text-amber-400';
+        return 'text-amber-700 dark:text-amber-400';
       case 'needs_sync':
-        return 'text-amber-500 dark:text-amber-400';
+        return 'text-amber-700 dark:text-amber-400';
       case 'session_expired':
         return 'text-destructive';
       case 'local_only':

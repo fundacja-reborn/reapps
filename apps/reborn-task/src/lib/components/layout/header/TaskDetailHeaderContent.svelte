@@ -95,7 +95,7 @@
 
 				<!-- Save status indicator -->
 				{#if saveStatus === 'dirty'}
-					<PenLine class="h-4 w-4 text-amber-500" />
+					<PenLine class="h-4 w-4 text-amber-600 dark:text-amber-400" />
 				{:else if saveStatus === 'saving'}
 					<Loader2 class="h-4 w-4 text-muted-foreground animate-spin" />
 				{:else if saveStatus === 'saved'}

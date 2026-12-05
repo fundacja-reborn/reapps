@@ -170,17 +170,23 @@
 </script>
 
 <div class="swipeable-item-container relative overflow-hidden rounded-lg outline-none">
-	<!-- Delete button (revealed on swipe) -->
+	<!-- Delete button (revealed on swipe).
+	     Colours: white icon on the destructive red, deepened in dark mode -
+	     the same pair as the destructive Button. The panel is only as wide as
+	     the swipe plus the row's corner radius, so no red shows through the
+	     anti-aliased rounded corners on the row's other side.
+	     rtl-ignore-start: the row moves with a physical translateX (always to
+	     the left), so the action it uncovers sits on the physical right in
+	     both reading directions. -->
 	<div
-		class="absolute inset-0 flex items-center justify-end bg-destructive text-destructive-foreground rounded-lg transition-opacity"
-		style="opacity: {swipeOffset === 0 && !isDragging ? '0' : '1'}; pointer-events: {swipeOffset ===
-			0 && !isDragging
-			? 'none'
-			: 'auto'};"
+		class="absolute inset-y-0 right-0 bg-destructive text-white transition-opacity dark:bg-destructive/60"
+		style="width: {deleteButtonWidth + 16}px; opacity: {swipeOffset === 0 && !isDragging
+			? '0'
+			: '1'}; pointer-events: {swipeOffset === 0 && !isDragging ? 'none' : 'auto'};"
 	>
 		<button
 			onclick={handleDelete}
-			class="flex h-full items-center justify-center focus:outline-none hover:bg-destructive/90 transition-colors rounded-e-lg"
+			class="absolute inset-y-0 right-0 flex items-center justify-center transition-colors hover:bg-black/10 focus:outline-none"
 			style="width: {deleteButtonWidth}px;"
 			aria-label="Delete item"
 			type="button"
@@ -188,6 +194,7 @@
 			<Trash2 class="h-5 w-5" />
 		</button>
 	</div>
+	<!-- rtl-ignore-end -->
 
 	<!-- Main content (swipeable) -->
 	<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->

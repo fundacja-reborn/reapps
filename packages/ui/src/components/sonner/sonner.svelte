@@ -26,7 +26,7 @@
       actionButton: 'group-[.toast]:bg-primary group-[.toast]:text-primary-foreground',
       cancelButton: 'group-[.toast]:bg-muted group-[.toast]:text-muted-foreground',
       error:
-        'group toast group-[.toaster]:bg-destructive group-[.toaster]:text-destructive-foreground group-[.toaster]:border-destructive',
+        'group toast group-[.toaster]:bg-destructive group-[.toaster]:text-white group-[.toaster]:border-destructive',
       success:
         'group toast group-[.toaster]:bg-green-50 group-[.toaster]:text-green-900 group-[.toaster]:border-green-200 dark:group-[.toaster]:bg-green-900 dark:group-[.toaster]:text-green-50 dark:group-[.toaster]:border-green-800',
       warning:

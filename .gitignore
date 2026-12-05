@@ -82,6 +82,8 @@ scripts/*
 !scripts/build-desktop-mas.mjs
 !scripts/check-rtl-direction.mjs
 !scripts/check-rtl-direction.d.mts
+!scripts/check-theme-colors.mjs
+!scripts/check-theme-colors.d.mts
 !scripts/supported-locales.mjs
 !scripts/supported-locales.d.mts
 !scripts/i18n-messages.mjs

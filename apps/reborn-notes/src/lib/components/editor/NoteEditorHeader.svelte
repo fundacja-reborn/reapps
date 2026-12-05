@@ -245,7 +245,7 @@
       </span>
     {:else if noteDetailService.saveStatus === 'dirty'}
       <span
-        class="flex h-7 w-7 shrink-0 items-center justify-center text-amber-500 dark:text-amber-400"
+        class="flex h-7 w-7 shrink-0 items-center justify-center text-amber-600 dark:text-amber-400"
         title={$t('save_status.unsaved')}
       >
         <PenLine class="h-4 w-4" />

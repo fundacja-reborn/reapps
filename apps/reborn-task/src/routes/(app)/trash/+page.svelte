@@ -185,7 +185,7 @@
 
 				<div
 					class="group flex items-center gap-3 p-3 rounded-lg task-item-bg {willAutoDelete
-						? 'ring-1 ring-warning'
+						? 'ring-1 ring-amber-500'
 						: ''}"
 				>
 					<!-- Clickable content area - navigates to task detail -->
