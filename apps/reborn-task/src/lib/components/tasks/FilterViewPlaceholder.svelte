@@ -2,10 +2,16 @@
   @component
   Desktop main panel placeholder for filter views (all, today, starred, upcoming, no_date, overdue, trash).
   Shows quick-add input (with contextual metadata) for sections that support it.
-  For overdue/trash — shows only "select a task" message without quick-add.
+  For overdue/trash - shows only "select a task" message without quick-add.
+
+  A task added here opens in this panel right away. The sidebar list sorts it
+  by the view's order, often far below or out of sight, so the panel where the
+  user typed shows the result, ready for a date and the rest (guideline 51).
+  Cmd+N / "+" brings the user back to this field.
 -->
 <script lang="ts">
 	import { Lock } from '@lucide/svelte';
+	import { goto } from '$lib/utils/navigation';
 	import { t } from '$lib/stores/i18n.store';
 	import { tasks as allDecryptedTasks } from '$lib/stores/decrypted-tasks.store';
 	import { isInitialSync } from '$lib/stores/sync-status.store';
@@ -40,6 +46,7 @@
 					bind:this={quickAddRef}
 					showListSelect
 					section={filterSection}
+					onCreated={(taskId) => void goto(`/tasks/${taskId}`)}
 				/>
 			</div>
 		{/if}
