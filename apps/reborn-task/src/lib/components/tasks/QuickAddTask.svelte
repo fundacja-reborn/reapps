@@ -22,11 +22,17 @@
 		listId = undefined,
 		showListSelect = false,
 		section = undefined,
+		onCreated = undefined,
 		class: className = ''
 	}: {
 		listId?: string;
 		showListSelect?: boolean;
 		section?: Exclude<Section, 'lists'>;
+		/**
+		 * Called with the new task's id instead of the "created" toast: the caller
+		 * shows the task itself (the desktop main panel opens it).
+		 */
+		onCreated?: (taskId: string) => void;
 		class?: string;
 	} = $props();
 
@@ -122,12 +128,13 @@
 		isCreating = true;
 		try {
 			const data = buildTaskData(trimmed);
-			await taskOperationsService.createTask(data, effectiveListId);
+			const taskId = await taskOperationsService.createTask(data, effectiveListId);
 			title = '';
 			if (inputEl) {
 				inputEl.style.height = 'auto';
 			}
-			toastStore.success($t('task.success.created'));
+			if (onCreated) onCreated(taskId);
+			else toastStore.success($t('task.success.created'));
 		} catch (error: unknown) {
 			logger.error('Failed to create task:', error);
 			toastStore.error($t('task.errors.create_failed'));
