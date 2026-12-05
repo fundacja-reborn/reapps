@@ -98,9 +98,19 @@
 	let searchFocusRequested = $state(false);
 
 	// Sync activeSection to layoutStore + reset mobileView + navigate
+	// A task opened by its address (a reminder, a link, a reload) stays open:
+	// the effect's first run (mount) and its re-runs on a layout switch
+	// (`isMobile`) used to send it to the section's route, so a web reminder
+	// click or a reload of /tasks/<id> landed on "All". Only a change of
+	// section leaves the task.
+	let previousSection: Section | null = null;
 	$effect(() => {
 		const section = activeSection;
 		layoutStore.setSection(section);
+		const sectionChanged = previousSection !== null && previousSection !== section;
+		previousSection = section;
+		const keepOpenTask =
+			!sectionChanged && untrack(() => $page.route.id) === '/(app)/tasks/[taskId]';
 
 		const sectionRouteMap: Partial<Record<Section, string>> = {
 			all: '/all',
@@ -117,7 +127,7 @@
 			mobileView = 'sidebar';
 			mobileTaskFilters = { option: 'all' };
 			// Mobile: also update the URL so refresh stays on the correct page
-			if (browser) {
+			if (browser && !keepOpenTask) {
 				const targetRoute = sectionRouteMap[section];
 				if (targetRoute) {
 					const currentPath = untrack(() => $page.url.pathname);
@@ -126,7 +136,7 @@
 					}
 				}
 			}
-		} else if (browser) {
+		} else if (browser && !keepOpenTask) {
 			// Desktop: navigate to the corresponding route for filter sections
 			const targetRoute = sectionRouteMap[section];
 			if (targetRoute) {
