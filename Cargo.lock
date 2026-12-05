@@ -2834,6 +2834,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "reborn-task-desktop"
+version = "0.0.1"
+dependencies = [
+ "reborn-desktop",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+ "tauri-plugin-http",
+ "tauri-plugin-window-state",
+]
+
+[[package]]
 name = "redox_syscall"
 version = "0.5.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"

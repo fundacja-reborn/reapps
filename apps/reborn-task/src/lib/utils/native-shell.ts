@@ -1,8 +1,10 @@
 /**
- * Boot-time cosmetics of the re/task native shell: dropping the held splash
- * and the status-bar icon style. Both are inert on web: `__REBORN_NATIVE__` is
- * a build-time `false`, so the calls (and the plugins behind them in
- * `@reborn/platform/native`) are dead-code-eliminated.
+ * Boot-time cosmetics of the re/task phone shells: dropping the held splash
+ * and the status-bar icon style. Both are inert on web (`__REBORN_NATIVE__` is
+ * a build-time `false`) and in the desktop shell, which has neither a splash
+ * plugin nor a system status bar (`__REBORN_DESKTOP__`), so the calls (and the
+ * plugins behind them in `@reborn/platform/native`) are dead-code-eliminated
+ * there.
  */
 import { applyCapacitorStatusBarStyle, hideCapacitorSplash } from '@reborn/platform/native';
 
@@ -14,7 +16,7 @@ import { applyCapacitorStatusBarStyle, hideCapacitorSplash } from '@reborn/platf
  * leaves the config's `launchShowDuration` auto-hide in charge.
  */
 export async function hideNativeSplash(): Promise<void> {
-	if (__REBORN_NATIVE__) await hideCapacitorSplash();
+	if (__REBORN_NATIVE__ && !__REBORN_DESKTOP__) await hideCapacitorSplash();
 }
 
 /**
@@ -26,5 +28,5 @@ export async function hideNativeSplash(): Promise<void> {
  * opposite. Cosmetic fire-and-forget at boot.
  */
 export async function applyNativeStatusBarStyle(): Promise<void> {
-	if (__REBORN_NATIVE__) await applyCapacitorStatusBarStyle('DARK');
+	if (__REBORN_NATIVE__ && !__REBORN_DESKTOP__) await applyCapacitorStatusBarStyle('DARK');
 }

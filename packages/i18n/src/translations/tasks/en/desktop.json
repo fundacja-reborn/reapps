@@ -1,0 +1,25 @@
+{
+  "menu": {
+    "about": "About re/task",
+    "settings": "Settings…",
+    "services": "Services",
+    "hide": "Hide re/task",
+    "hide_others": "Hide Others",
+    "show_all": "Show All",
+    "quit": "Quit re/task",
+    "file": "File",
+    "new_task": "New Task",
+    "edit": "Edit",
+    "undo": "Undo",
+    "redo": "Redo",
+    "cut": "Cut",
+    "copy": "Copy",
+    "paste": "Paste",
+    "select_all": "Select All",
+    "view": "View",
+    "window": "Window",
+    "minimize": "Minimize",
+    "zoom": "Zoom",
+    "close_window": "Close Window"
+  }
+}

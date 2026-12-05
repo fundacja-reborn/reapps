@@ -6,13 +6,23 @@ import tailwindcss from '@tailwindcss/vite';
 
 const rootPkg = JSON.parse(readFileSync(resolve(__dirname, '../../package.json'), 'utf-8'));
 
+/** The desktop (Tauri) build: a native build whose shell is not Capacitor. */
+const desktopBuild = process.env.BUILD_TARGET === 'native' && process.env.NATIVE_SHELL === 'tauri';
+
 export default defineConfig({
 	define: {
 		__APP_VERSION__: JSON.stringify(rootPkg.version),
 		// Build-time native (Capacitor) flag. Statically `false` on the web build,
 		// so every `if (__REBORN_NATIVE__)` branch (and the Capacitor plugins
 		// behind it) is dead-code-eliminated - keeping the web bundle unchanged.
-		__REBORN_NATIVE__: JSON.stringify(process.env.BUILD_TARGET === 'native')
+		__REBORN_NATIVE__: JSON.stringify(process.env.BUILD_TARGET === 'native'),
+		// Build-time desktop (Tauri) flag: a native build whose shell is Tauri
+		// instead of Capacitor (`build-desktop*` targets set NATIVE_SHELL=tauri).
+		// `__REBORN_NATIVE__` stays true there - the desktop shell is a native
+		// shell (static SPA, token auth, no Service Worker); this flag only picks
+		// the desktop implementations where Capacitor plugins do not exist. Same
+		// setup as re/notes.
+		__REBORN_DESKTOP__: JSON.stringify(desktopBuild)
 	},
 	plugins: [
 		tailwindcss(),
@@ -34,6 +44,14 @@ export default defineConfig({
 	envDir: '../../',
 	resolve: {
 		alias: {
+			// Desktop build: Capacitor's core swapped for a stub that only throws.
+			// The Capacitor bridges import it statically (iOS boot-wedge rule), so
+			// without this the desktop bundle kept the whole package as a
+			// side-effect import; the stub also fails the build if desktop code
+			// starts using Capacitor (see the stub's header).
+			...(desktopBuild && {
+				'@capacitor/core': resolve('./src/lib/platform/desktop-capacitor-stub.ts')
+			}),
 			$lib: resolve('./src/lib'),
 			'@reborn/auth/server': resolve('../../packages/auth/src/server.ts'),
 			'@reborn/auth/native-client': resolve('../../packages/auth/src/utils/native-client.ts'),
@@ -43,8 +61,10 @@ export default defineConfig({
 			'@reborn/utils': resolve('../../packages/utils/src/index.ts'),
 			'@reborn/storage': resolve('../../packages/storage/src/index.ts'),
 			'@reborn/api-client': resolve('../../packages/api-client/src/index.ts'),
-			// Subpath first, or the alias below would capture it as `index.ts/native`.
+			// Subpaths first, or the alias below would capture them as
+			// `index.ts/native` / `index.ts/desktop`.
 			'@reborn/platform/native': resolve('../../packages/platform/src/native/index.ts'),
+			'@reborn/platform/desktop': resolve('../../packages/platform/src/desktop/index.ts'),
 			'@reborn/platform': resolve('../../packages/platform/src/index.ts'),
 			// Removed @reborn/ui alias to let Vite use package.json exports
 			// Subpaths first: the alias below would otherwise also capture

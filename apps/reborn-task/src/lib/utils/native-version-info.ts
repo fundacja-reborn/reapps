@@ -10,9 +10,12 @@ import { API_BASE } from '$lib/utils/api-base';
 // from the web build.
 
 export interface NativeVersionInfo {
-	/** Native shell marketing version, e.g. "1.0.0" (App.getInfo().version). */
+	/**
+	 * Native shell marketing version, e.g. "1.0.0" (App.getInfo().version; on
+	 * desktop the shell's `app_info`).
+	 */
 	appVersion: string;
-	/** Native build number, e.g. "2" (App.getInfo().build). */
+	/** Native build number, e.g. "2" (App.getInfo().build; desktop: `app_info`). */
 	appBuild: string;
 	/**
 	 * Live backend monorepo version from /api/app-config, or null when the
@@ -48,6 +51,13 @@ async function fetchBackendVersion(): Promise<string | null> {
  */
 export async function getNativeVersionInfo(): Promise<NativeVersionInfo | null> {
 	if (!__REBORN_NATIVE__) return null;
+	// One branch per build: a constant ternary is what the bundler folds, so
+	// the desktop bundle drops @capacitor/app and the Capacitor one the shell.
+	return __REBORN_DESKTOP__ ? getDesktopVersionInfo() : getCapacitorVersionInfo();
+}
+
+/** Capacitor shells: the App plugin's version and build. */
+async function getCapacitorVersionInfo(): Promise<NativeVersionInfo | null> {
 	try {
 		const info = await getCapacitorAppInfo();
 		return {
@@ -59,4 +69,19 @@ export async function getNativeVersionInfo(): Promise<NativeVersionInfo | null> 
 		createLogger('task:version-info').debug('native version info failed (fail-soft)', err);
 		return null;
 	}
+}
+
+/**
+ * Desktop shell: no Capacitor App plugin there; its own `app_info` command
+ * reports the same pair (tauri.conf.json version + build).
+ */
+async function getDesktopVersionInfo(): Promise<NativeVersionInfo | null> {
+	const { getDesktopAppInfo } = await import('@reborn/platform/desktop');
+	const info = await getDesktopAppInfo();
+	if (!info) return null;
+	return {
+		appVersion: info.version,
+		appBuild: info.build,
+		backendVersion: await fetchBackendVersion()
+	};
 }

@@ -46,6 +46,7 @@
 	import { goBackFromTaskDetail } from '$lib/utils/task-detail-nav';
 	import { platform } from '$lib/platform';
 	import { IS_NATIVE } from '$lib/utils/native-client';
+	import { onDesktopMenuNewTask, takeNewTaskPending } from '$lib/utils/desktop-menu';
 	import type { BackButtonOutcome } from '@reborn/platform';
 	import { requireActiveSession } from '$lib/utils/require-active-session';
 	import { session } from '$lib/stores/auth.store';
@@ -251,6 +252,19 @@
 			}
 		}
 	}
+
+	// Desktop "New Task" (File menu, Cmd+N): the same as the "+" button. A
+	// request made from Settings arrives as the flag the root layout left
+	// before opening the task views; it is taken after a tick, once the route
+	// has set the section and the quick-add is on the page.
+	$effect(() => {
+		if (!__REBORN_DESKTOP__) return;
+		return onDesktopMenuNewTask(() => void handleNewTask());
+	});
+	onMount(() => {
+		if (!__REBORN_DESKTOP__ || !takeNewTaskPending()) return;
+		void tick().then(() => handleNewTask());
+	});
 
 	// ── Mobile: determine if detail panel (Panel 2) should show ───
 	// Only task detail and non-list routes show Panel 2.
