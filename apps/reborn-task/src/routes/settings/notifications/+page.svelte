@@ -16,7 +16,16 @@
 		SelectTrigger,
 		toast
 	} from '@reborn/ui';
-	import { Bell, BellOff, AlertTriangle, Info, Send, Clock, AlarmClock } from '@lucide/svelte';
+	import {
+		Bell,
+		BellOff,
+		AlertTriangle,
+		Info,
+		Send,
+		Clock,
+		AlarmClock,
+		Lock
+	} from '@lucide/svelte';
 	import { appSettings } from '$lib/stores/app-settings.store';
 	import { pushSyncError } from '$lib/stores/push-sync-error.store';
 	import {
@@ -64,20 +73,25 @@
 	);
 
 	// Native shells: reminders are device-local notifications planned on the
-	// phone (native-reminders.ts) - no Service Worker, no server schedule, so
+	// device (native-reminders.ts) - no Service Worker, no server schedule, so
 	// no "background delivery" switch. Android 12+ adds the exact-alarm
-	// permission; iOS can open the app's page in Settings.
+	// permission; iOS and macOS can open the app's page in the system settings.
+	// On the Mac a reminder shows when the task is due but not its title (the
+	// notification database is in Time Machine backups), which the page says.
 	let exactAlarms = $state<ExactAlarmState>('unsupported');
 	let canOpenSystemSettings = $state(false);
-	// The desktop shell plans no reminders yet (native-reminders.ts; the Mac's
-	// own notification center comes with re/task macOS M3), and its webview has
-	// no Web Push either.
-	const supported = __REBORN_DESKTOP__
-		? false
-		: __REBORN_NATIVE__ || pushNotificationService.isSupported();
+	// A desktop build without a notification center (the bare binary of
+	// `cargo tauri dev`, Windows until its phase) has no reminders; its webview
+	// has no Web Push either.
+	let nativeUnsupported = $state(false);
+	const supported = $derived(
+		__REBORN_NATIVE__ ? !nativeUnsupported : pushNotificationService.isSupported()
+	);
 
-	function fromNative(permission: NativeNotificationPermission): PermissionState {
-		return permission === 'prompt' ? 'default' : permission;
+	function applyNative(permission: NativeNotificationPermission): void {
+		nativeUnsupported = permission === 'unsupported';
+		permissionState =
+			permission === 'prompt' || permission === 'unsupported' ? 'default' : permission;
 	}
 
 	const leadOptions = $derived([
@@ -158,7 +172,7 @@
 
 	async function refreshState() {
 		if (__REBORN_NATIVE__) {
-			permissionState = fromNative(await getNativeNotificationPermission());
+			applyNative(await getNativeNotificationPermission());
 			exactAlarms = await getExactAlarmState();
 			canOpenSystemSettings = await canOpenNotificationSettings();
 			return;
@@ -175,7 +189,7 @@
 	/** Ask for the system permission; true when granted. */
 	async function requestPermission(): Promise<boolean> {
 		if (__REBORN_NATIVE__) {
-			permissionState = fromNative(await requestNativeNotificationPermission());
+			applyNative(await requestNativeNotificationPermission());
 			if (permissionState === 'granted') {
 				exactAlarms = await getExactAlarmState();
 				requestNativeReminderReplan();
@@ -200,7 +214,7 @@
 		}
 	}
 
-	// iOS only (the button shows where `canOpenSystemSettings`).
+	// iOS and macOS (the button shows where `canOpenSystemSettings`).
 	async function handleOpenSystemSettings() {
 		await openNotificationSettings();
 	}
@@ -291,7 +305,9 @@
 					<div class="flex items-start gap-3">
 						<AlertTriangle class="h-5 w-5 text-muted-foreground mt-0.5 shrink-0" />
 						<p class="text-sm text-muted-foreground">
-							{$t('settings.notifications_not_supported_browser')}
+							{__REBORN_DESKTOP__
+								? $t('settings.notifications_native.unsupported_desktop')
+								: $t('settings.notifications_not_supported_browser')}
 						</p>
 					</div>
 				</CardContent>
@@ -471,6 +487,16 @@
 									{$t('settings.notifications_native.other_devices')}
 								</p>
 							</div>
+
+							{#if __REBORN_DESKTOP__}
+								<!-- The Mac: no task title in reminders (re/task macOS plan, decision B) -->
+								<div class="flex items-start gap-2 rounded-md bg-muted/50 p-3">
+									<Lock class="h-4 w-4 text-muted-foreground mt-0.5 shrink-0" />
+									<p class="text-xs text-muted-foreground">
+										{$t('settings.notifications_native.private_mac')}
+									</p>
+								</div>
+							{/if}
 						{:else}
 							<!-- Background delivery (server-assisted) opt-in/out -->
 							<div class="space-y-2 rounded-md border border-border p-3">

@@ -45,7 +45,8 @@ describe('re/task root layout - initial sync trigger (regression)', () => {
 
 	it('onMount init() does not claim the initial sync', () => {
 		const start = layout.indexOf('const init = async () =>');
-		const end = layout.indexOf('init().catch');
+		// The call that starts init(), however it is formatted.
+		const end = layout.search(/\binit\(\)\s*\.catch\(/);
 		expect(start).toBeGreaterThan(-1);
 		expect(end).toBeGreaterThan(start);
 

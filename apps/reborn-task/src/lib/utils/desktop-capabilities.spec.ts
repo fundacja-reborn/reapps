@@ -6,8 +6,8 @@
  * `src-tauri/build.rs`, the permissions granted in
  * `src-tauri/capabilities/default.json`, and the calls in this app's code and
  * in the parts of the shared desktop module it uses
- * (`@reborn/platform/desktop`; re/task does not use the notification
- * commands yet, so their file does not count). A
+ * (`@reborn/platform/desktop`: a file whose exports the app does not import
+ * adds no command). A
  * command missing from one of them is refused at runtime (a broken feature
  * that only a smoke test would show), and a permission nothing uses is surface
  * for nothing. The Rust tests that check the ACL itself
@@ -119,8 +119,7 @@ function exportedNames(source: string): string[] {
 /**
  * Every command name the page passes to the shell: in this app's code and in
  * the files of the shared desktop module whose exports the app imports. The
- * shared files depend on nothing but the bridge, so an unused one (the
- * notification permission until re/task plans reminders on the Mac) adds no
+ * shared files depend on nothing but the bridge, so an unused one adds no
  * command.
  */
 function invokedCommands(): string[] {
@@ -172,13 +171,16 @@ describe('desktop shell commands', () => {
 	});
 
 	it('counts the shared module only where the app uses it', () => {
-		// A sanity check of the import scan: the platform and storage entry
-		// points are in use, the notification permission is not (yet).
+		// A sanity check of the import scan: the platform, storage and
+		// notification entry points are in use (task reminders on the Mac), the
+		// dialog counter is used only inside the shared module.
 		const imported = importedFromSharedDesktop();
 		expect(imported.has('createDesktopPlatform')).toBe(true);
 		expect(imported.has('createDesktopSecureStorage')).toBe(true);
 		expect(imported.has('getDesktopAppInfo')).toBe(true);
-		expect(imported.has('getDesktopNotificationPermission')).toBe(false);
+		expect(imported.has('getDesktopNotificationPermission')).toBe(true);
+		expect(imported.has('onDesktopEvent')).toBe(true);
+		expect(imported.has('isShellDialogOpen')).toBe(false);
 	});
 
 	it('tests the ACL with the same command list', () => {

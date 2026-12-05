@@ -159,6 +159,8 @@
   "notifications_native": {
     "description": "Erinnerungen an Aufgaben mit Fälligkeitsdatum. re/task plant sie auf diesem Gerät, daher kommen sie auch bei geschlossener App.",
     "other_devices": "Eine auf einem anderen Gerät hinzugefügte Erinnerung wird hier geplant, sobald re/task das nächste Mal geöffnet und synchronisiert wird.",
+    "private_mac": "Damit Ihre Aufgaben privat bleiben, zeigt eine Erinnerung auf diesem Mac nur, wann die Aufgabe fällig ist, nicht ihren Titel. Klicken Sie auf die Erinnerung, um die Aufgabe in re/task zu öffnen.",
+    "unsupported_desktop": "Diese Version von re/task unterstützt keine Erinnerungen.",
     "denied": "Benachrichtigungen für re/task sind in den Systemeinstellungen ausgeschaltet, daher kommen keine Erinnerungen.",
     "denied_android": "Sie können sie in den Systemeinstellungen einschalten: Apps → re/task → Benachrichtigungen.",
     "open_settings_btn": "Benachrichtigungseinstellungen öffnen",

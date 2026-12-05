@@ -1,9 +1,10 @@
 /**
- * Task reminders in the native shells (Android / iOS): device-local
- * notifications planned by the phone itself from the decrypted tasks, through
- * `@capacitor/local-notifications`. The system delivers them while the app is
- * closed, after a reboot too (the plugin restores its alarms on Android, iOS
- * keeps the requests).
+ * Task reminders in the native shells: device-local notifications planned by
+ * the device itself from the decrypted tasks - on the phones (Android / iOS)
+ * through `@capacitor/local-notifications`, on the Mac through the desktop
+ * shell's notification center (`$lib/utils/desktop-reminders.ts`). The system
+ * delivers them while the app is closed, after a reboot too (the plugin
+ * restores its alarms on Android; iOS and macOS keep the requests).
  *
  * Zero-Knowledge: the server learns nothing - no `fire_at`, no subscription,
  * no request at all (less than Web Push on the web, where the server-assisted
@@ -14,15 +15,21 @@
  * system's pending-request store) until it fires or is cancelled; every logout
  * and data wipe cancels it.
  *
+ * The Mac is the exception (decision B of the re/task macOS plan, 2026-12-05):
+ * its notification database is in Time Machine backups, so a reminder there
+ * says only "Task reminder" and the time; the task title shows in the app
+ * after a click. The desktop path below never hands the title to the shell.
+ *
  * Same timing and text as the web (`reminder-schedule.ts`): `leadMinutes`
  * before a task with a time, `allDayTime` on the day of a date-only task.
  *
  * Limits:
  * - A reminder added on another device is planned once the app opens here and
  *   syncs (there is no server push to wake it).
- * - iOS keeps at most 64 pending local notifications per app, so the nearest
- *   {@link MAX_PLANNED_REMINDERS} are planned (the same cap on Android, for one
- *   behaviour); every open, resume and change re-plans the window.
+ * - iOS and macOS keep at most 64 pending local notifications per app, so the
+ *   nearest {@link MAX_PLANNED_REMINDERS} are planned (the same cap on
+ *   Android, for one behaviour); every open, resume and change re-plans the
+ *   window.
  * - Android 12+ may deliver up to an hour late unless the user allows exact
  *   alarms (`SCHEDULE_EXACT_ALARM`, off by default from Android 14); the
  *   plugin uses an exact alarm when allowed and falls back to an inexact one.
@@ -40,15 +47,15 @@ import type { TaskListItem } from '$lib/services/task-title-index.svelte';
 
 const logger = createLogger('NativeReminders');
 
-// Every entry point below starts with `if (!__REBORN_NATIVE__ ||
-// __REBORN_DESKTOP__) return ...`: the plugin exists in the phone shells only.
-// The desktop shell has no Capacitor bridge (its `@capacitor/core` is a
-// throwing stub); the Mac is to plan reminders through its own notification
-// center (re/task macOS plan, M3), and until then everything here is a no-op
-// there, as on the web. The flags are inlined in each guard, not read from a
-// module constant, so the bundler folds every one of them per build.
+// Every entry point below starts with `if (!__REBORN_NATIVE__) return ...` (a
+// no-op on the web) and then picks the shell in a constant ternary,
+// `__REBORN_DESKTOP__ ? <Mac> : <phones>`: the plugin exists in the phone
+// shells only, and the desktop shell has no Capacitor bridge (its
+// `@capacitor/core` is a throwing stub). The flags are inlined in each guard,
+// not read from a module constant, so the bundler folds every one of them per
+// build (a block `if (FLAG) { ...; return }` would keep the code after it).
 
-/** iOS allows 64 pending local notifications per app; keep a margin. */
+/** iOS and macOS allow 64 pending local notifications per app; keep a margin. */
 export const MAX_PLANNED_REMINDERS = 60;
 
 /** Android channel of task reminders (name localized at plan time). */
@@ -56,6 +63,9 @@ export const REMINDER_CHANNEL_ID = 'task-reminders';
 
 /** Id of the one-off test notification from Settings, outside the reminder range. */
 const TEST_NOTIFICATION_ID = 1;
+
+/** The generic title of every reminder on the Mac (no task title there). */
+export const DESKTOP_REMINDER_TITLE_KEY = 'notifications.task_due.title_generic';
 
 /** Fields of a task the planner reads. */
 export type PlannableTask = Pick<
@@ -127,13 +137,17 @@ export interface NativeReminderInput {
 	options: ReminderTimingOptions;
 }
 
-/** OS notification permission, as Settings describe it. */
-export type NativeNotificationPermission = 'granted' | 'denied' | 'prompt';
+/**
+ * OS notification permission, as Settings describe it. `unsupported`: a
+ * desktop build without a notification center (the bare binary of
+ * `cargo tauri dev`; Windows until its phase).
+ */
+export type NativeNotificationPermission = 'granted' | 'denied' | 'prompt' | 'unsupported';
 
-/** Android exact-alarm state; `unsupported` = iOS (always on time there). */
+/** Android exact-alarm state; `unsupported` = iOS and macOS (always on time there). */
 export type ExactAlarmState = 'granted' | 'denied' | 'unsupported';
 
-// What the plugin holds now, so an unchanged plan (the 15-minute tick, a
+// What the system holds now, so an unchanged plan (the 15-minute tick, a
 // resume without changes) costs nothing. In memory only: a restart re-plans
 // once. 'off' = everything cancelled because reminders are turned off.
 let appliedSignature: string | null = null;
@@ -161,9 +175,37 @@ function loadPlugin() {
 	return import('@capacitor/local-notifications');
 }
 
+/** The desktop shell's side (Mac). Reached only from `__REBORN_DESKTOP__` branches. */
+function loadDesktopShell() {
+	return import('$lib/utils/desktop-reminders');
+}
+
+/** Translations and the clock setting for the reminder texts. */
+async function loadReminderTexts() {
+	const [{ get }, { t }, { currentLanguage, timeFormat }] = await Promise.all([
+		import('svelte/store'),
+		import('$lib/stores/i18n.store'),
+		import('$lib/stores/app-settings.store')
+	]);
+	return {
+		translate: get(t) as TranslateFn,
+		locale: get(currentLanguage),
+		clock: get(timeFormat)
+	};
+}
+
 async function isAndroid(): Promise<boolean> {
 	const { Capacitor } = await import('@capacitor/core');
 	return Capacitor.getPlatform() === 'android';
+}
+
+async function isIos(): Promise<boolean> {
+	try {
+		const { Capacitor } = await import('@capacitor/core');
+		return Capacitor.getPlatform() === 'ios';
+	} catch {
+		return false;
+	}
 }
 
 /**
@@ -192,64 +234,92 @@ async function cancelAllPending(): Promise<void> {
  * planning from it would cancel every reminder (the caller skips then).
  */
 export function syncNativeReminders(input: NativeReminderInput): Promise<void> {
-	if (!__REBORN_NATIVE__ || __REBORN_DESKTOP__) return Promise.resolve();
-	return serialize(async () => {
-		if (!input.enabled) {
-			if (appliedSignature === 'off') return;
-			await cancelAllPending();
-			appliedSignature = 'off';
-			return;
-		}
+	if (!__REBORN_NATIVE__) return Promise.resolve();
+	return serialize(() => (__REBORN_DESKTOP__ ? planOnDesktop(input) : planOnPhone(input)));
+}
 
-		const { LocalNotifications } = await loadPlugin();
-		if ((await LocalNotifications.checkPermissions()).display !== 'granted') {
-			// Nothing would show. Leave what is there (granting the permission
-			// later re-plans through the resume / settings triggers).
-			appliedSignature = null;
-			return;
-		}
-		const android = await isAndroid();
-		const exact = android ? await readExactAlarmState() : 'unsupported';
-
-		const [{ get }, { t }, { currentLanguage, timeFormat }] = await Promise.all([
-			import('svelte/store'),
-			import('$lib/stores/i18n.store'),
-			import('$lib/stores/app-settings.store')
-		]);
-		const translate = get(t) as TranslateFn;
-		const locale = get(currentLanguage);
-		const clock = get(timeFormat);
-
-		const plan = planTaskReminders(input.tasks, input.options, Date.now(), (task, fireAt) =>
-			formatReminderBody(task, translate, locale, clock, new Date(fireAt))
-		);
-		const channelName = translate('notifications.channel_reminders');
-		// The exact-alarm state is part of it: an alarm keeps the mode it was set
-		// with, so allowing exact alarms must re-plan the same reminders.
-		const signature = JSON.stringify([exact, channelName, plan]);
-		if (signature === appliedSignature) return;
-
-		if (android) await ensureReminderChannel(channelName);
+async function planOnPhone(input: NativeReminderInput): Promise<void> {
+	if (!input.enabled) {
+		if (appliedSignature === 'off') return;
 		await cancelAllPending();
-		if (plan.length > 0) {
-			await LocalNotifications.schedule({
-				notifications: plan.map((r) => ({
-					id: r.id,
-					title: r.title,
-					body: r.body,
-					channelId: REMINDER_CHANNEL_ID,
-					extra: { taskId: r.taskId },
-					schedule: { at: new Date(r.at), allowWhileIdle: true }
-				}))
-			});
-		}
-		appliedSignature = signature;
-	});
+		appliedSignature = 'off';
+		return;
+	}
+
+	const { LocalNotifications } = await loadPlugin();
+	if ((await LocalNotifications.checkPermissions()).display !== 'granted') {
+		// Nothing would show. Leave what is there (granting the permission
+		// later re-plans through the resume / settings triggers).
+		appliedSignature = null;
+		return;
+	}
+	const android = await isAndroid();
+	const exact = android ? await readExactAlarmState() : 'unsupported';
+
+	const { translate, locale, clock } = await loadReminderTexts();
+
+	const plan = planTaskReminders(input.tasks, input.options, Date.now(), (task, fireAt) =>
+		formatReminderBody(task, translate, locale, clock, new Date(fireAt))
+	);
+	const channelName = translate('notifications.channel_reminders');
+	// The exact-alarm state is part of it: an alarm keeps the mode it was set
+	// with, so allowing exact alarms must re-plan the same reminders.
+	const signature = JSON.stringify([exact, channelName, plan]);
+	if (signature === appliedSignature) return;
+
+	if (android) await ensureReminderChannel(channelName);
+	await cancelAllPending();
+	if (plan.length > 0) {
+		await LocalNotifications.schedule({
+			notifications: plan.map((r) => ({
+				id: r.id,
+				title: r.title,
+				body: r.body,
+				channelId: REMINDER_CHANNEL_ID,
+				extra: { taskId: r.taskId },
+				schedule: { at: new Date(r.at), allowWhileIdle: true }
+			}))
+		});
+	}
+	appliedSignature = signature;
+}
+
+/**
+ * The Mac: the same plan, handed to the shell under the generic title with
+ * the time text only (`prepareDesktopReminders` drops the task title and
+ * gives each task its key).
+ */
+async function planOnDesktop(input: NativeReminderInput): Promise<void> {
+	const shell = await loadDesktopShell();
+	if (!input.enabled) {
+		if (appliedSignature === 'off') return;
+		await shell.cancelDesktopReminders();
+		appliedSignature = 'off';
+		return;
+	}
+	if ((await shell.getDesktopNotificationPermission()) !== 'granted') {
+		// Nothing would show (or this build has no notification center).
+		// Granting the permission later re-plans through resume / settings.
+		appliedSignature = null;
+		return;
+	}
+	const { translate, locale, clock } = await loadReminderTexts();
+	const now = Date.now();
+	const plan = planTaskReminders(input.tasks, input.options, now, (task, fireAt) =>
+		formatReminderBody(task, translate, locale, clock, new Date(fireAt))
+	);
+	const title = translate(DESKTOP_REMINDER_TITLE_KEY);
+	const reminders = shell.prepareDesktopReminders(plan, now);
+	const signature = JSON.stringify(['desktop', title, reminders]);
+	if (signature === appliedSignature) return;
+	await shell.scheduleDesktopReminders(title, reminders);
+	appliedSignature = signature;
 }
 
 /** A reminder shown right away (see {@link showNativeReminderNow}). */
 export interface ImmediateReminder {
 	taskId: string;
+	/** The task title: the phones show it, the Mac does not (decision B). */
 	title: string;
 	body: string;
 	/** Localized name of the Android channel (created if missing). */
@@ -264,41 +334,75 @@ export interface ImmediateReminder {
  * shade. Queued with the planning runs. Never throws.
  */
 export function showNativeReminderNow(reminder: ImmediateReminder): Promise<void> {
-	if (!__REBORN_NATIVE__ || __REBORN_DESKTOP__) return Promise.resolve();
-	return serialize(async () => {
-		const { LocalNotifications } = await loadPlugin();
-		if ((await LocalNotifications.checkPermissions()).display !== 'granted') return;
-		if (await isAndroid()) await ensureReminderChannel(reminder.channelName);
-		await LocalNotifications.schedule({
-			notifications: [
-				{
-					id: reminderIdForTask(reminder.taskId),
-					title: reminder.title,
-					body: reminder.body,
-					channelId: REMINDER_CHANNEL_ID,
-					extra: { taskId: reminder.taskId }
-				}
-			]
-		});
+	if (!__REBORN_NATIVE__) return Promise.resolve();
+	return serialize(() =>
+		__REBORN_DESKTOP__ ? showNowOnDesktop(reminder) : showNowOnPhone(reminder)
+	);
+}
+
+async function showNowOnPhone(reminder: ImmediateReminder): Promise<void> {
+	const { LocalNotifications } = await loadPlugin();
+	if ((await LocalNotifications.checkPermissions()).display !== 'granted') return;
+	if (await isAndroid()) await ensureReminderChannel(reminder.channelName);
+	await LocalNotifications.schedule({
+		notifications: [
+			{
+				id: reminderIdForTask(reminder.taskId),
+				title: reminder.title,
+				body: reminder.body,
+				channelId: REMINDER_CHANNEL_ID,
+				extra: { taskId: reminder.taskId }
+			}
+		]
 	});
+}
+
+/** The Mac: the generic title and the time text under the task's key. */
+async function showNowOnDesktop(reminder: ImmediateReminder): Promise<void> {
+	const shell = await loadDesktopShell();
+	if ((await shell.getDesktopNotificationPermission()) !== 'granted') return;
+	const { translate } = await loadReminderTexts();
+	await shell.showDesktopReminderNow(
+		reminder.taskId,
+		translate(DESKTOP_REMINDER_TITLE_KEY),
+		reminder.body,
+		Date.now()
+	);
 }
 
 /**
  * Cancel every planned reminder: logout, account deletion, data wipe. Runs
  * before the hard redirect, so the next account never inherits the previous
- * one's reminders (their titles are in the plan). Never throws.
+ * one's reminders (their titles are in the plan on the phones; on the Mac the
+ * map of which reminder is which task goes too). Never throws.
  */
 export function cancelNativeReminders(): Promise<void> {
-	if (!__REBORN_NATIVE__ || __REBORN_DESKTOP__) return Promise.resolve();
+	if (!__REBORN_NATIVE__) return Promise.resolve();
 	return serialize(async () => {
-		await cancelAllPending();
+		await (__REBORN_DESKTOP__ ? cancelOnDesktop() : cancelAllPending());
 		appliedSignature = 'off';
 	});
 }
 
+async function cancelOnDesktop(): Promise<void> {
+	const shell = await loadDesktopShell();
+	shell.forgetDesktopReminderKeys();
+	await shell.cancelDesktopReminders();
+}
+
 /** The OS notification permission. Never throws. */
 export async function getNativeNotificationPermission(): Promise<NativeNotificationPermission> {
-	if (!__REBORN_NATIVE__ || __REBORN_DESKTOP__) return 'denied';
+	if (!__REBORN_NATIVE__) return 'denied';
+	return __REBORN_DESKTOP__ ? desktopPermission(false) : phonePermission();
+}
+
+/** Ask for the notification permission (Android 13+, iOS, macOS). Never throws. */
+export async function requestNativeNotificationPermission(): Promise<NativeNotificationPermission> {
+	if (!__REBORN_NATIVE__) return 'denied';
+	return __REBORN_DESKTOP__ ? desktopPermission(true) : requestPhonePermission();
+}
+
+async function phonePermission(): Promise<NativeNotificationPermission> {
 	try {
 		return toPermission((await (await loadPlugin()).LocalNotifications.checkPermissions()).display);
 	} catch {
@@ -306,9 +410,7 @@ export async function getNativeNotificationPermission(): Promise<NativeNotificat
 	}
 }
 
-/** Ask for the notification permission (Android 13+, iOS). Never throws. */
-export async function requestNativeNotificationPermission(): Promise<NativeNotificationPermission> {
-	if (!__REBORN_NATIVE__ || __REBORN_DESKTOP__) return 'denied';
+async function requestPhonePermission(): Promise<NativeNotificationPermission> {
 	try {
 		const { LocalNotifications } = await loadPlugin();
 		const current = toPermission((await LocalNotifications.checkPermissions()).display);
@@ -317,6 +419,21 @@ export async function requestNativeNotificationPermission(): Promise<NativeNotif
 	} catch (err) {
 		logger.warn('Notification permission request failed:', err);
 		return 'denied';
+	}
+}
+
+/**
+ * The Mac: the shell's permission, after the system prompt when `ask` and the
+ * user was never asked. Never throws (the shell answers `unsupported`).
+ */
+async function desktopPermission(ask: boolean): Promise<NativeNotificationPermission> {
+	try {
+		const shell = await loadDesktopShell();
+		return await (ask
+			? shell.requestDesktopNotificationPermission()
+			: shell.getDesktopNotificationPermission());
+	} catch {
+		return 'unsupported';
 	}
 }
 
@@ -363,23 +480,33 @@ export async function openExactAlarmSettings(): Promise<ExactAlarmState> {
 }
 
 /**
- * Whether this build can open the app's page in the system Settings, where
- * notifications are turned back on: iOS (`app-settings:`). Android has no
- * such link without another plugin, so Settings say where to look instead.
+ * Whether this build can open the app's page in the system settings, where
+ * notifications are turned back on: macOS (a shell command opens System
+ * Settings > Notifications on the app's page) and iOS (`app-settings:`).
+ * Android has no such link without another plugin, so Settings say where to
+ * look instead.
  */
 export async function canOpenNotificationSettings(): Promise<boolean> {
-	if (!__REBORN_NATIVE__ || __REBORN_DESKTOP__) return false;
+	if (!__REBORN_NATIVE__) return false;
+	return __REBORN_DESKTOP__ ? true : isIos();
+}
+
+/** Open the app's page in the system settings (see {@link canOpenNotificationSettings}). */
+export async function openNotificationSettings(): Promise<boolean> {
+	if (!__REBORN_NATIVE__) return false;
+	return __REBORN_DESKTOP__ ? openDesktopSettings() : openIosSettings();
+}
+
+async function openDesktopSettings(): Promise<boolean> {
 	try {
-		const { Capacitor } = await import('@capacitor/core');
-		return Capacitor.getPlatform() === 'ios';
+		return await (await loadDesktopShell()).openDesktopNotificationSettings();
 	} catch {
 		return false;
 	}
 }
 
-/** Open the app's page in iOS Settings (see {@link canOpenNotificationSettings}). */
-export async function openNotificationSettings(): Promise<boolean> {
-	if (!(await canOpenNotificationSettings())) return false;
+async function openIosSettings(): Promise<boolean> {
+	if (!(await isIos())) return false;
 	// Capacitor hands a new-window URL to UIApplication.open; `app-settings:`
 	// (UIApplication.openSettingsURLString) opens the app's page in Settings.
 	window.open('app-settings:', '_blank');
@@ -388,7 +515,11 @@ export async function openNotificationSettings(): Promise<boolean> {
 
 /** Show a notification right away (Settings > Send test notification). */
 export async function sendNativeTestNotification(title: string, body: string): Promise<boolean> {
-	if (!__REBORN_NATIVE__ || __REBORN_DESKTOP__) return false;
+	if (!__REBORN_NATIVE__) return false;
+	return __REBORN_DESKTOP__ ? sendDesktopTest(title, body) : sendPhoneTest(title, body);
+}
+
+async function sendPhoneTest(title: string, body: string): Promise<boolean> {
 	try {
 		const { LocalNotifications } = await loadPlugin();
 		if ((await LocalNotifications.checkPermissions()).display !== 'granted') return false;
@@ -410,13 +541,30 @@ export async function sendNativeTestNotification(title: string, body: string): P
 	}
 }
 
+async function sendDesktopTest(title: string, body: string): Promise<boolean> {
+	try {
+		const shell = await loadDesktopShell();
+		if ((await shell.getDesktopNotificationPermission()) !== 'granted') return false;
+		await shell.showDesktopTestNotification(title, body);
+		return true;
+	} catch (err) {
+		logger.warn('Test notification failed:', err);
+		return false;
+	}
+}
+
 /**
- * Call `open(taskId)` when the user taps a reminder. The plugin keeps a tap
- * that started the app until a listener is attached, so registering at boot
- * also catches the cold start. Returns the unsubscribe function.
+ * Call `open(taskId)` when the user taps a reminder. The plugin (phones) and
+ * the shell (Mac) keep a tap that started the app until the app asks, so
+ * registering at boot also catches the cold start. Returns the unsubscribe
+ * function.
  */
 export function onReminderTap(open: (taskId: string) => void): () => void {
-	if (!__REBORN_NATIVE__ || __REBORN_DESKTOP__) return () => {};
+	if (!__REBORN_NATIVE__) return () => {};
+	return __REBORN_DESKTOP__ ? onDesktopTap(open) : onPhoneTap(open);
+}
+
+function onPhoneTap(open: (taskId: string) => void): () => void {
 	let removed = false;
 	let handle: { remove: () => Promise<void> } | null = null;
 	void loadPlugin()
@@ -434,5 +582,19 @@ export function onReminderTap(open: (taskId: string) => void): () => void {
 	return () => {
 		removed = true;
 		void handle?.remove();
+	};
+}
+
+function onDesktopTap(open: (taskId: string) => void): () => void {
+	let removed = false;
+	let off: (() => void) | null = null;
+	void loadDesktopShell()
+		.then((shell) => {
+			if (!removed) off = shell.onDesktopReminderTap(open);
+		})
+		.catch((err: unknown) => logger.warn('Reminder tap listener failed:', err));
+	return () => {
+		removed = true;
+		off?.();
 	};
 }

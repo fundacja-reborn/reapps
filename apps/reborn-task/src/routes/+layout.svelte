@@ -4,6 +4,7 @@
 	import { browser } from '$app/environment';
 	import { base } from '$app/paths';
 	import { page } from '$app/stores';
+	import { afterNavigate } from '$app/navigation';
 	import { t, locale } from '$lib/stores/i18n.store';
 	import { session } from '$lib/stores/auth.store';
 	import { get } from 'svelte/store';
@@ -40,6 +41,7 @@
 	import { hideNativeSplash } from '$lib/utils/native-shell';
 	import { checkNativeUpdateGate } from '$lib/utils/native-app-update';
 	import { onReminderTap } from '$lib/services/native-reminders';
+	import { createPendingTaskOpener } from '$lib/services/reminder-open';
 	import { initAppLock, lockNow, shouldLockOnResume } from '$lib/services/app-lock.service';
 	import UpdateRequiredGate from '$lib/components/layout/UpdateRequiredGate.svelte';
 
@@ -54,6 +56,22 @@
 
 	// Track initialization timeout
 	let initTimeout = $state(false);
+
+	// Native: a clicked reminder opens its task once the app can show it - after
+	// start-up (storage and the decrypted stores) and while the key is unlocked,
+	// outside the sign-in and lock screens. The click may arrive while the app
+	// starts (it started the app) or while App Lock takes over on the return.
+	let startupDone = false;
+	const reminderTask = createPendingTaskOpener({
+		canOpen: () =>
+			startupDone &&
+			cryptoManager.isInitialized() &&
+			!!get(session)?.hasE2E &&
+			!get(page).url.pathname.startsWith(`${base}/auth/`),
+		currentTaskId: () => get(page).params.taskId ?? null,
+		open: (taskId) => void goto(`/tasks/${encodeURIComponent(taskId)}`)
+	});
+	if (__REBORN_NATIVE__) afterNavigate(() => reminderTask.poke());
 
 	// Native: drop the held system splash the moment the shell can paint (the
 	// app-ready gate below opens). A no-op once hidden; if this never runs, the
@@ -285,10 +303,9 @@
 			});
 
 			// A tapped task reminder (device-local notification) opens its task,
-			// also when the tap started the app (the plugin holds it until now).
-			offReminderTap = onReminderTap((taskId) => {
-				void goto(`/tasks/${encodeURIComponent(taskId)}`);
-			});
+			// also when the tap started the app (the plugin holds it until now);
+			// `reminderTask` waits until the app can show it.
+			offReminderTap = onReminderTap((taskId) => reminderTask.request(taskId));
 
 			// The first min-version check is deferred a few seconds so it never
 			// competes with the boot path (guideline 61); later checks ride resume.
@@ -437,9 +454,14 @@
 			}
 		};
 
-		init().catch((error) => {
-			logger.error('Initialization failed:', error);
-		});
+		init()
+			.catch((error) => {
+				logger.error('Initialization failed:', error);
+			})
+			.finally(() => {
+				startupDone = true;
+				reminderTask.poke();
+			});
 
 		return () => {
 			clearTimeout(timeoutId);

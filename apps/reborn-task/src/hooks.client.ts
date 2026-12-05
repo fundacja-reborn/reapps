@@ -1,3 +1,6 @@
+// First on purpose: the desktop shell's HTTP transport must be in place before
+// any other module loads (see the module).
+import '$lib/platform/desktop-transport';
 import type { HandleClientError } from '@sveltejs/kit';
 import { createLogger, LoggerGlobal, LOG_LEVELS } from '@reborn/utils';
 import { initializeStorage } from '@reborn/storage';
@@ -18,16 +21,6 @@ import { startPwaInstallPrompt } from '$lib/services/pwa-install.service';
 import { initWebLock } from '$lib/services/web-lock.service';
 import { createNativeMasterKeyVault } from '$lib/utils/native-master-key-vault';
 import { applyNativeStatusBarStyle } from '$lib/utils/native-shell';
-import { installDesktopFetch } from '@reborn/platform/desktop';
-
-// Desktop (Tauri) shell: route API requests through the shell's HTTP layer.
-// Kept above every other side effect of the client entry on purpose - nothing
-// below (storage init, master-key restore, the layout) may issue a request
-// before the transport is in place. CapacitorHttp does the same job on mobile,
-// patched in by the native bridge. Same as re/notes.
-if (__REBORN_DESKTOP__) {
-	installDesktopFetch();
-}
 
 const logger = createLogger('hooks.client');
 
@@ -372,11 +365,10 @@ if (!isPublicShareRoute) {
 				}
 			}
 
-			// Phone shells: reminders are device-local notifications planned from
-			// the decrypted tasks (guideline 61, "Przypomnienia lokalne"). Not yet
-			// in the desktop shell: the Mac plans its reminders through its own
-			// notification center (re/task macOS plan, M3).
-			if (__REBORN_NATIVE__ && !__REBORN_DESKTOP__) {
+			// Native shells: reminders are device-local notifications planned from
+			// the decrypted tasks (guideline 61, "Przypomnienia lokalne"); the Mac
+			// through its own notification center, with a generic text.
+			if (__REBORN_NATIVE__) {
 				const { startNativeReminderSync } = await import('$lib/services/native-reminder-sync');
 				await startNativeReminderSync();
 			}
