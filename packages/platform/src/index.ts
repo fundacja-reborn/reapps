@@ -18,8 +18,11 @@ export {
   desktopUpdatePlatform,
   evaluateUpdateSeverity,
   parseAppConfig,
+  resolveNativeUpdate,
   type NativePlatform,
+  type NativeShell,
   type NativeUpdateConfig,
+  type NativeUpdateState,
   type UpdateSeverity
 } from './app-update';
 export { parseBackendVersion } from './app-version';

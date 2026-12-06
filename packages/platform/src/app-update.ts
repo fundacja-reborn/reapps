@@ -10,18 +10,39 @@
  *   - recommended: one-per-session toast (build < recommended_build)
  * Nothing is ever sent to the server (no version header - zero telemetry).
  *
+ * The server decides WHEN to ask for an update, never WHERE to get it: the
+ * store button always opens the listing the app carries itself
+ * (`defaultStoreUrl`). Only older builds read the server's `store_url` (see
+ * `resolveNativeUpdate`).
+ *
  * Pure and platform-free so it unit-tests without Capacitor; the native-gated
  * runtime half lives in each app (`$lib/utils/native-app-update.ts`), which
- * reads the shell's build and fetches the app's own /api/app-config.
+ * reads the shell's build, fetches the app's own /api/app-config and hands
+ * both to `resolveNativeUpdate`.
  */
 
 /** The shells with a store channel: the phones and the Mac App Store app. */
 export type NativePlatform = 'android' | 'ios' | 'macos';
 export type UpdateSeverity = 'ok' | 'recommended' | 'required';
 
+/** The thresholds the server publishes for one platform. */
 export interface NativeUpdateConfig {
   minBuild: number;
   recommendedBuild: number;
+}
+
+/** What the gate needs to know about the running shell. */
+export interface NativeShell {
+  platform: NativePlatform;
+  /** Build number (versionCode / CFBundleVersion); NaN when unreadable. */
+  build: number;
+  /** Bundle / package id, which picks the store listing ('' when unknown). */
+  appId: string;
+}
+
+/** What the app shows: the gate level and the store link of its button. */
+export interface NativeUpdateState {
+  severity: UpdateSeverity;
   storeUrl: string | null;
 }
 
@@ -33,10 +54,7 @@ const positiveInt = (value: unknown): number =>
  * Returns null when the shape is unusable - the caller fails open (an old
  * client must keep working against any future response shape).
  */
-export function parseAppConfig(
-  body: unknown,
-  platform: NativePlatform
-): NativeUpdateConfig | null {
+export function parseAppConfig(body: unknown, platform: NativePlatform): NativeUpdateConfig | null {
   if (typeof body !== 'object' || body === null) return null;
   const data = (body as Record<string, unknown>).data;
   if (typeof data !== 'object' || data === null) return null;
@@ -45,49 +63,11 @@ export function parseAppConfig(
   const entry = (native as Record<string, unknown>)[platform];
   if (typeof entry !== 'object' || entry === null) return null;
   const record = entry as Record<string, unknown>;
+  // `store_url` is deliberately not read: see resolveNativeUpdate.
   return {
     minBuild: positiveInt(record.min_build),
-    recommendedBuild: positiveInt(record.recommended_build),
-    storeUrl:
-      typeof record.store_url === 'string' && isTrustedStoreUrl(platform, record.store_url)
-        ? record.store_url
-        : null
+    recommendedBuild: positiveInt(record.recommended_build)
   };
-}
-
-/**
- * The store each platform updates from. The server's `store_url` only
- * overrides the link INSIDE that store: the gate is unclosable, so a server
- * that could point its button anywhere (someone who took over the server)
- * could send every user of the app to a look-alike download or sign-in page.
- * Anything else is dropped and the caller falls back to `defaultStoreUrl`,
- * which the app carries itself. A new store channel (F-Droid, Windows) adds
- * its host here.
- */
-const TRUSTED_STORES: Readonly<
-  Record<NativePlatform, { protocols: readonly string[]; host: string }>
-> = {
-  android: { protocols: ['https:'], host: 'play.google.com' },
-  ios: { protocols: ['https:'], host: 'apps.apple.com' },
-  macos: { protocols: ['https:', 'macappstore:'], host: 'apps.apple.com' }
-};
-
-/** Whether `url` is a plain link into the store of `platform`. */
-export function isTrustedStoreUrl(platform: NativePlatform, url: string): boolean {
-  let parsed: URL;
-  try {
-    parsed = new URL(url);
-  } catch {
-    return false;
-  }
-  const store = TRUSTED_STORES[platform];
-  return (
-    store.protocols.includes(parsed.protocol) &&
-    parsed.hostname === store.host &&
-    parsed.port === '' &&
-    parsed.username === '' &&
-    parsed.password === ''
-  );
 }
 
 /**
@@ -126,9 +106,9 @@ const APP_STORE_IDS: ReadonlyMap<string, string> = new Map([
 ]);
 
 /**
- * The store listing the app carries itself, used when the server provides no
- * (trusted) one. Android's URL derives from the package id; iOS and macOS need
- * the numeric App Store id from APP_STORE_IDS. Unknown ids (a fork, a dev
+ * The store listing the app carries itself - the only link its update button
+ * opens. Android's URL derives from the package id; iOS and macOS need the
+ * numeric App Store id from APP_STORE_IDS. Unknown ids (a fork, a dev
  * variant) get null, which hides the store button.
  */
 export function defaultStoreUrl(platform: NativePlatform, appId: string): string | null {
@@ -141,4 +121,26 @@ export function defaultStoreUrl(platform: NativePlatform, appId: string): string
   // macappstore:// opens the Mac App Store app directly instead of the browser.
   const scheme = platform === 'macos' ? 'macappstore' : 'https';
   return `${scheme}://apps.apple.com/app/id${appStoreId}`;
+}
+
+/**
+ * The gate state for a shell, from the /api/app-config body. Null when the
+ * body has no usable entry for the platform - the caller fails open.
+ *
+ * The store link is always the app's own (`defaultStoreUrl`), whatever
+ * `store_url` the server sends. The gate cannot be closed, so a server that
+ * could pick the link (someone who took over the server) could send every
+ * user of the app to a look-alike app in the same store. Older builds still
+ * read the server's link: those from before #695 (2026-12-02) know no listing
+ * of their own, and those from #695 up to re/notes 1.1.2 and re/task 1.1.0
+ * preferred the server's link when it pointed into the platform's store. The
+ * server keeps serving it for them (`*_STORE_URL_*`).
+ */
+export function resolveNativeUpdate(body: unknown, shell: NativeShell): NativeUpdateState | null {
+  const config = parseAppConfig(body, shell.platform);
+  if (!config) return null;
+  return {
+    severity: evaluateUpdateSeverity(shell.build, config),
+    storeUrl: defaultStoreUrl(shell.platform, shell.appId)
+  };
 }

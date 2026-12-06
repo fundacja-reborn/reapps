@@ -3,8 +3,9 @@ import {
   defaultStoreUrl,
   desktopUpdatePlatform,
   evaluateUpdateSeverity,
-  isTrustedStoreUrl,
   parseAppConfig,
+  resolveNativeUpdate,
+  type NativeShell,
   type NativeUpdateConfig
 } from './app-update';
 
@@ -23,11 +24,7 @@ describe('parseAppConfig', () => {
       }),
       'android'
     );
-    expect(parsed).toEqual({
-      minBuild: 3,
-      recommendedBuild: 5,
-      storeUrl: 'https://play.google.com/store/apps/details?id=eu.reapps.task'
-    });
+    expect(parsed).toEqual({ minBuild: 3, recommendedBuild: 5 });
   });
 
   it('picks the requested platform', () => {
@@ -35,7 +32,7 @@ describe('parseAppConfig', () => {
       body({ min_build: 3 }, { min_build: 7, recommended_build: 9, store_url: null }),
       'ios'
     );
-    expect(parsed).toEqual({ minBuild: 7, recommendedBuild: 9, storeUrl: null });
+    expect(parsed).toEqual({ minBuild: 7, recommendedBuild: 9 });
   });
 
   it('reads the macOS entry of the desktop app', () => {
@@ -56,11 +53,7 @@ describe('parseAppConfig', () => {
       },
       'macos'
     );
-    expect(parsed).toEqual({
-      minBuild: 2,
-      recommendedBuild: 4,
-      storeUrl: 'macappstore://apps.apple.com/app/id1'
-    });
+    expect(parsed).toEqual({ minBuild: 2, recommendedBuild: 4 });
   });
 
   it('fails open for a desktop app when the server has no macOS entry yet', () => {
@@ -72,15 +65,7 @@ describe('parseAppConfig', () => {
       body({ min_build: '3', recommended_build: -1, store_url: '' }),
       'android'
     );
-    expect(parsed).toEqual({ minBuild: 0, recommendedBuild: 0, storeUrl: null });
-  });
-
-  it('drops a store_url outside the platform store, keeping the thresholds', () => {
-    const parsed = parseAppConfig(
-      body({ min_build: 3, store_url: 'https://reapps-update.example/app.apk' }),
-      'android'
-    );
-    expect(parsed).toEqual({ minBuild: 3, recommendedBuild: 0, storeUrl: null });
+    expect(parsed).toEqual({ minBuild: 0, recommendedBuild: 0 });
   });
 
   it.each([
@@ -94,37 +79,10 @@ describe('parseAppConfig', () => {
   });
 });
 
-describe('isTrustedStoreUrl', () => {
-  it.each([
-    ['android', 'https://play.google.com/store/apps/details?id=eu.reapps.notes'],
-    ['ios', 'https://apps.apple.com/app/id6840377160'],
-    ['macos', 'https://apps.apple.com/app/id6781237599?platform=mac'],
-    ['macos', 'macappstore://apps.apple.com/app/id6781237599']
-  ] as const)('accepts a %s store link %s', (platform, url) => {
-    expect(isTrustedStoreUrl(platform, url)).toBe(true);
-  });
-
-  it.each([
-    ['android', 'https://evil.example/store/apps/details?id=eu.reapps.notes', 'another host'],
-    ['android', 'https://play.google.com.evil.example/store', 'a look-alike host'],
-    ['android', 'http://play.google.com/store/apps/details?id=x', 'plain http'],
-    ['android', 'https://apps.apple.com/app/id1', 'the store of another platform'],
-    ['ios', 'https://play.google.com/store/apps/details?id=x', 'the store of another platform'],
-    ['ios', 'macappstore://apps.apple.com/app/id1', 'the Mac scheme on iOS'],
-    ['ios', 'https://apps.apple.com@evil.example/app/id1', 'credentials before the host'],
-    ['ios', 'https://apps.apple.com:8443/app/id1', 'a port'],
-    ['ios', 'javascript:alert(1)', 'a script URL'],
-    ['ios', 'not a url', 'garbage']
-  ] as const)('rejects %s %s (%s)', (platform, url) => {
-    expect(isTrustedStoreUrl(platform, url)).toBe(false);
-  });
-});
-
 describe('evaluateUpdateSeverity', () => {
   const config = (minBuild: number, recommendedBuild: number): NativeUpdateConfig => ({
     minBuild,
-    recommendedBuild,
-    storeUrl: null
+    recommendedBuild
   });
 
   it('returns required below min_build', () => {
@@ -160,7 +118,9 @@ describe('defaultStoreUrl', () => {
   });
 
   it('uses the built-in App Store id on ios', () => {
-    expect(defaultStoreUrl('ios', 'eu.reapps.task')).toBe('https://apps.apple.com/app/id6840377160');
+    expect(defaultStoreUrl('ios', 'eu.reapps.task')).toBe(
+      'https://apps.apple.com/app/id6840377160'
+    );
     expect(defaultStoreUrl('ios', 'eu.reapps.notes')).toBe(
       'https://apps.apple.com/app/id6781237599'
     );
@@ -182,16 +142,90 @@ describe('defaultStoreUrl', () => {
     expect(defaultStoreUrl('ios', '')).toBeNull();
   });
 
-  it('gives only links the store check accepts', () => {
-    for (const [platform, appId] of [
-      ['android', 'eu.reapps.task'],
-      ['ios', 'eu.reapps.task'],
-      ['ios', 'eu.reapps.notes'],
-      ['macos', 'eu.reapps.notes']
-    ] as const) {
-      const url = defaultStoreUrl(platform, appId);
-      expect(url && isTrustedStoreUrl(platform, url)).toBe(true);
-    }
+  it('knows the Mac listing of re/task (the same record as iOS)', () => {
+    expect(defaultStoreUrl('macos', 'eu.reapps.task')).toBe(
+      'macappstore://apps.apple.com/app/id6840377160'
+    );
+  });
+});
+
+describe('resolveNativeUpdate', () => {
+  const shell = (platform: NativeShell['platform'], build: number, appId: string): NativeShell => ({
+    platform,
+    build,
+    appId
+  });
+  const withEntry = (platform: NativeShell['platform'], entry: Record<string, unknown>) => ({
+    success: true,
+    data: { native: { [platform]: entry } }
+  });
+
+  it('gives the severity and the store link the app carries itself', () => {
+    expect(
+      resolveNativeUpdate(withEntry('ios', { min_build: 3 }), shell('ios', 2, 'eu.reapps.notes'))
+    ).toEqual({ severity: 'required', storeUrl: 'https://apps.apple.com/app/id6781237599' });
+  });
+
+  // The server decides when to ask for an update, never where to get it: a
+  // server taken over must not send users to a look-alike app, not even one in
+  // the same store.
+  it.each([
+    [
+      'android',
+      'eu.reapps.notes',
+      'https://play.google.com/store/apps/details?id=com.lookalike.notes',
+      'https://play.google.com/store/apps/details?id=eu.reapps.notes'
+    ],
+    [
+      'ios',
+      'eu.reapps.task',
+      'https://apps.apple.com/app/id1',
+      'https://apps.apple.com/app/id6840377160'
+    ],
+    [
+      'macos',
+      'eu.reapps.notes',
+      'macappstore://apps.apple.com/app/id1',
+      'macappstore://apps.apple.com/app/id6781237599'
+    ],
+    [
+      'ios',
+      'eu.reapps.notes',
+      'https://reapps-update.example/notes',
+      'https://apps.apple.com/app/id6781237599'
+    ]
+  ] as const)('ignores the server link on %s (%s)', (platform, appId, serverUrl, ownUrl) => {
+    const state = resolveNativeUpdate(
+      withEntry(platform, { min_build: 9, store_url: serverUrl }),
+      shell(platform, 2, appId)
+    );
+    expect(state).toEqual({ severity: 'required', storeUrl: ownUrl });
+  });
+
+  it('shows no store button for an app without a listing, even with a server link', () => {
+    const state = resolveNativeUpdate(
+      withEntry('ios', { min_build: 9, store_url: 'https://apps.apple.com/app/id6781237599' }),
+      shell('ios', 2, 'eu.reapps.notes.dev')
+    );
+    expect(state).toEqual({ severity: 'required', storeUrl: null });
+  });
+
+  it('keeps the link when nothing is enforced (the recommended toast uses it too)', () => {
+    expect(
+      resolveNativeUpdate(
+        withEntry('android', { recommended_build: 5 }),
+        shell('android', 4, 'eu.reapps.task')
+      )
+    ).toEqual({
+      severity: 'recommended',
+      storeUrl: 'https://play.google.com/store/apps/details?id=eu.reapps.task'
+    });
+  });
+
+  it('fails open (null) when the server has no entry for the platform', () => {
+    expect(
+      resolveNativeUpdate(withEntry('ios', { min_build: 9 }), shell('macos', 2, 'eu.reapps.notes'))
+    ).toBeNull();
   });
 });
 

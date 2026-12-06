@@ -1,13 +1,7 @@
 import { get } from 'svelte/store';
 import { toastStore } from '@reborn/ui';
 import { createLogger } from '@reborn/utils';
-import {
-  defaultStoreUrl,
-  desktopUpdatePlatform,
-  evaluateUpdateSeverity,
-  parseAppConfig,
-  type NativePlatform
-} from '@reborn/platform';
+import { desktopUpdatePlatform, resolveNativeUpdate, type NativeShell } from '@reborn/platform';
 import { getCapacitorAppInfo } from '@reborn/platform/native';
 import { t } from '$lib/stores/i18n.store';
 import { API_BASE } from '$lib/utils/api-base';
@@ -23,17 +17,8 @@ const CHECK_MIN_INTERVAL_MS = 15 * 60 * 1000;
 let lastCheckAt = 0;
 let recommendedToastShown = false;
 
-/** What the gate needs to know about the running shell. */
-interface ShellBuild {
-  platform: NativePlatform;
-  /** Build number (versionCode / CFBundleVersion); NaN when unreadable. */
-  build: number;
-  /** Bundle / package id, for the store URL fallback ('' when unknown). */
-  appId: string;
-}
-
 /** Capacitor shells: the App plugin. Other Capacitor platforms have no gate. */
-async function readCapacitorShell(): Promise<ShellBuild | null> {
+async function readCapacitorShell(): Promise<NativeShell | null> {
   const info = await getCapacitorAppInfo();
   const { platform } = info;
   if (platform !== 'android' && platform !== 'ios') return null;
@@ -41,7 +26,7 @@ async function readCapacitorShell(): Promise<ShellBuild | null> {
 }
 
 /** Desktop shell: its own `app_info` command (version, build, system). */
-async function readDesktopShell(): Promise<ShellBuild | null> {
+async function readDesktopShell(): Promise<NativeShell | null> {
   const { getDesktopAppInfo } = await import('@reborn/platform/desktop');
   const info = await getDesktopAppInfo();
   const platform = desktopUpdatePlatform(info?.platform ?? null);
@@ -84,12 +69,11 @@ export async function checkNativeUpdateGate(): Promise<void> {
 
     const res = await fetch(`${API_BASE}/app-config`);
     if (!res.ok) return;
-    const config = parseAppConfig(await res.json(), shell.platform);
-    if (!config) return;
-
-    const severity = evaluateUpdateSeverity(shell.build, config);
-    const storeUrl = config.storeUrl ?? defaultStoreUrl(shell.platform, shell.appId);
-    appUpdateStore.set({ severity, storeUrl });
+    // The store link is the app's own, never the server's (resolveNativeUpdate).
+    const state = resolveNativeUpdate(await res.json(), shell);
+    if (!state) return;
+    appUpdateStore.set(state);
+    const { severity, storeUrl } = state;
 
     if (severity === 'recommended' && !recommendedToastShown) {
       recommendedToastShown = true;

@@ -30,12 +30,14 @@ declare const __APP_VERSION__: string;
  *   NATIVE_RECOMMENDED_BUILD_ANDROID / _IOS / _MACOS
  *     below which the shell shows a one-per-session "update available" toast.
  *   NATIVE_STORE_URL_ANDROID / _IOS / _MACOS
- *     store listing URL override. Without it the client uses the listing it
- *     carries itself (Play from the package id, App Store from the built-in
- *     numeric id, `defaultStoreUrl` in @reborn/platform). The client accepts
- *     only links into the platform's own store (play.google.com /
- *     apps.apple.com, `macappstore://apps.apple.com` on macOS) and drops
- *     anything else, so this can move the link within the store, never out.
+ *     store listing URL, for older builds only. Builds after re/notes 1.1.2
+ *     ignore it and always open the listing they carry themselves
+ *     (`resolveNativeUpdate` in @reborn/platform): a server taken over must
+ *     not pick which app the update button opens. Builds from before #695
+ *     (2026-12-02) have no built-in listing and need it; builds from #695 up
+ *     to re/notes 1.1.2 prefer it when it points into the platform's own
+ *     store. Keep it equal to the real listing (or unset) while such builds
+ *     are in use.
  *
  * No DB, no auth, static per process - as cheap as /api/health.
  */
