@@ -204,26 +204,19 @@ const TASK_SCREENS = [
 ];
 
 /**
- * re/task on macOS (first Mac App Store version, 1.1.0): the phone set in the
- * same order, worded for a mouse. The wide window shows the side bar next to
- * each view; the account is the review account with the English demo tasks
- * (guideline 84, "re/task").
+ * re/task on macOS: the Mac App Store set sent with 1.1.0 (2026-12-06), 6
+ * shots, 5 light and the last one dark - the phone set worded for a mouse,
+ * without two shots that the wide window makes redundant: the task list shows
+ * the open task next to it (no separate detail shot), and Upcoming left half
+ * the window empty (Michał dropped it). The account is the review account with
+ * the English demo tasks, due dates moved to the coming days (guideline 84,
+ * "re/task").
  */
 const TASK_MACOS_SCREENS = [
   {
     id: 'task-list',
     themes: ['light'],
-    say: 'All tasks in the side bar: the task list from the top, with due dates and stars'
-  },
-  {
-    id: 'task-detail',
-    themes: ['light'],
-    say: 'Open "Prepare quarterly presentation": the description, the subtasks and the due date on screen'
-  },
-  {
-    id: 'upcoming',
-    themes: ['light'],
-    say: 'Upcoming in the side bar: the tasks of the coming days'
+    say: 'All tasks in the side bar, the list from the top, and "Prepare quarterly presentation" open next to it (description, subtasks, due date)'
   },
   {
     id: 'share',
@@ -247,7 +240,11 @@ const TASK_MACOS_SCREENS = [
       'Active shares: first share two tasks (open the task > share icon > Create link), for example "Prepare quarterly presentation" and "Update API documentation", then click the share icon in the side bar.\n' +
       'After Enter, delete both links in this window (bin icon): they are public until they expire'
   },
-  { id: 'task-list', themes: ['dark'], say: 'All tasks from the top again, as in the first shot' }
+  {
+    id: 'task-list',
+    themes: ['dark'],
+    say: 'All tasks from the top again with "Prepare quarterly presentation" open, as in the first shot'
+  }
 ];
 
 const SCREENS_BY_APP = { notes: NOTES_SCREENS, task: TASK_SCREENS };
