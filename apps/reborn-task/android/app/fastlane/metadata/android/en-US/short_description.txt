@@ -1,0 +1,1 @@
+Private, end-to-end encrypted tasks and to-dos. Works offline, zero tracking.

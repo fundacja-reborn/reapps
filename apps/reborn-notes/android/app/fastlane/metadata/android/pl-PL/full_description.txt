@@ -1,0 +1,33 @@
+re/notes (Reborn Notes) to prywatny notatnik Markdown z szyfrowaniem end-to-end.
+
+Notatki są szyfrowane na Twoim urządzeniu, zanim je opuszczą. Serwer przechowuje wyłącznie szyfrogram: nie odczyta Twoich notatek, nazw folderów, tagów, a nawet tego, które notatki są przypięte. Bez adresu e-mail, bez śledzenia, bez reklam, bez analityki.
+
+DZIAŁA OFFLINE
+Wszystko jest na Twoim urządzeniu i synchronizuje się, gdy wrócisz do sieci. Możesz zacząć bez konta i trzymać notatki tylko na urządzeniu.
+
+EDYTOR MARKDOWN
+- Edytor z podglądem na żywo, widokiem podzielonym i kolorowaniem składni w blokach kodu
+- Tabele i listy zadań
+- Szablony i notatki okresowe (dziennik)
+- Historia wersji każdej notatki
+
+PORZĄDEK I WYSZUKIWANIE
+- Foldery z kolorami i ikonami, tagi, notatki przypięte i ulubione, archiwum
+- Błyskawiczne wyszukiwanie pełnotekstowe i zapisane wyszukiwania, w całości na Twoim urządzeniu (serwer nie przeszuka tego, czego nie umie odczytać)
+
+UDOSTĘPNIAJ PRYWATNIE
+Udostępnij linkiem kopię notatki tylko do odczytu. Klucz deszyfrujący jest we fragmencie linku, więc serwer nigdy go nie widzi.
+
+BEZPIECZEŃSTWO
+- Szyfrowanie AES-GCM 256-bit, hasła hashowane algorytmem Argon2id
+- Blokada aplikacji odciskiem palca lub rozpoznawaniem twarzy
+- Opcjonalne uwierzytelnianie dwuskładnikowe (TOTP)
+- Podgląd szyfrowania: notatka obok zaszyfrowanych danych, które przechowuje serwer
+- Open source (AGPL-3.0): sprawdź kod, zrób fork albo postaw własny serwer
+
+TWOJE DANE
+Eksport w każdej chwili (Markdown, ZIP, PDF, zaszyfrowana kopia zapasowa). Konto usuniesz w aplikacji.
+
+Dostępne po polsku, angielsku, niemiecku, francusku, hiszpańsku i arabsku.
+
+Do synchronizacji potrzebne jest darmowe konto: nazwa użytkownika i hasło, nic więcej. Aplikację prowadzi Fundacja Reborn, polska fundacja non-profit.

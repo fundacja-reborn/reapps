@@ -1,0 +1,1 @@
+Private, end-to-end encrypted Markdown notes. Works offline, zero tracking.

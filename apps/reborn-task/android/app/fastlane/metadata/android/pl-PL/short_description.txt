@@ -1,0 +1,1 @@
+Prywatne zadania i listy to-do szyfrowane end-to-end. Offline, bez śledzenia.
