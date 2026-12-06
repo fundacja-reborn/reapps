@@ -91,12 +91,14 @@ const NOTES_SCREENS = [
 ];
 
 /**
- * re/notes on macOS: the Mac App Store set (2026-12-06), 8 shots plus an
- * optional ninth, 7 light and one dark, as for re/task. The wide window shows
+ * re/notes on macOS: the Mac App Store set sent with 1.1.2 (2026-12-06), 9
+ * shots, 8 light and the last one dark, as for re/task. The wide window shows
  * what the desktop app does best: a long note with its outline in a third
  * column, and the desktop-only automatic backup and folder sync. The long
  * articles come from the seed (Articles folder); the synced folders and the
- * backup folder are set up by hand on the account (guideline 84).
+ * backup folder are set up by hand on the account (guideline 84). Shots 5 and
+ * 9 are the ones Michał took in that session (a table being edited, the code
+ * note in Edit), which read better than the Split and Preview first planned.
  */
 const NOTES_MACOS_SCREENS = [
   {
@@ -120,9 +122,14 @@ const NOTES_MACOS_SCREENS = [
     say: 'Settings > Folder sync, opened again so no import message shows: the linked folders with their last sync'
   },
   {
-    id: 'split',
+    id: 'edit-table',
     themes: ['light'],
-    say: 'Open "Lisbon trip plan" in Split (editor and preview side by side), Outline closed; do not click into the text'
+    say: 'Open "How Reborn Apps protects your data" in Edit, Outline open, click once into a cell of the first table so its toolbar shows; type nothing'
+  },
+  {
+    id: 'xray',
+    themes: ['light'],
+    say: 'Encryption X-Ray of "Lisbon trip plan" ("..." menu in the note header)'
   },
   {
     id: 'security',
@@ -132,17 +139,12 @@ const NOTES_MACOS_SCREENS = [
   {
     id: 'history',
     themes: ['light'],
-    say: 'Version history of a note that has several versions (clock icon in the note header)'
+    say: 'Version history of "Lisbon trip plan" (clock icon in the note header)'
   },
   {
     id: 'code',
     themes: ['dark'],
-    say: 'Open "TypeScript course - notes" in Preview, scroll to a highlighted code block'
-  },
-  {
-    id: 'xray',
-    themes: ['light'],
-    say: 'Optional (s to skip): Encryption X-Ray of "Lisbon trip plan" ("..." menu in the note header)'
+    say: 'Open "TypeScript course - notes" in Edit, a highlighted code block on screen; do not type'
   }
 ];
 
