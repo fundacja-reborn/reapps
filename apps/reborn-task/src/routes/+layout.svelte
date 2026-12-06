@@ -26,7 +26,8 @@
 	import { sharesStore } from '$lib/stores/shares.store';
 	import { whatsNew } from '$lib/stores/whats-new.svelte';
 	import { markWhatsNewSeen, maybeShowWhatsNew } from '$lib/services/whats-new.service';
-	import { applyDocumentLocale, readDirectionOverride } from '@reborn/i18n';
+	import { resolveWhatsNewPlatform } from '$lib/utils/whats-new-platform';
+	import { applyDocumentLocale, readDirectionOverride, type ReleasePlatform } from '@reborn/i18n';
 	import { shareDeepLinkToRoute } from '@reborn/platform';
 	import { platform } from '$lib/platform';
 	import { goto } from '$lib/utils/navigation';
@@ -49,8 +50,12 @@
 
 	let { children }: { children: Snippet } = $props();
 
-	// What's new dialog: web-only app, so platform is always 'web'. The website
-	// changelog (English + /pl only) backs the "Full changelog" link.
+	// What's new dialog: release notes are filtered by the platform the app runs
+	// on (web, android, ios, macos), resolved once at start-up; the auto-open
+	// waits for it. The website changelog (English + /pl only) backs the "Full
+	// changelog" link.
+	let wnPlatform = $state<ReleasePlatform>('web');
+	let wnPlatformReady = $state(false);
 	const SITE_URL = (import.meta.env.PUBLIC_SITE_URL as string | undefined) ?? 'https://reapps.eu';
 	const changelogHref = $derived(`${SITE_URL}${$locale === 'pl' ? '/pl' : ''}/changelog`);
 
@@ -186,12 +191,12 @@
 	// What's new: once the app is unlocked (the E2E key is available, so the user
 	// is past login/unlock and looking at content), never over a lock/auth
 	// screen, open the dialog for a highlighted update or light the unread dot
-	// (avatar menu, Settings row) for a smaller one. Web-only app -> platform
-	// 'web'. maybeShowWhatsNew opens at most once and the baseline moves only
+	// (avatar menu, Settings row) for a smaller one, among the notes for this
+	// platform. maybeShowWhatsNew opens at most once and the baseline moves only
 	// when the dialog is shown.
 	$effect(() => {
-		if (!browser || !$session?.hasE2E) return;
-		maybeShowWhatsNew('task', 'web');
+		if (!browser || !$session?.hasE2E || !wnPlatformReady) return;
+		maybeShowWhatsNew('task', wnPlatform);
 	});
 
 	// Any way the dialog opens (automatically, avatar menu, Settings) counts as
@@ -204,6 +209,11 @@
 	// Initialize dark mode based on user preference or system setting
 	onMount(() => {
 		logger.info('Component mounted');
+
+		void resolveWhatsNewPlatform().then((p) => {
+			wnPlatform = p;
+			wnPlatformReady = true;
+		});
 
 		// Initialize network monitoring (this sets up online/offline listeners)
 		const unsubscribe = isOnline.subscribe(() => {});
@@ -514,7 +524,7 @@
 	<WhatsNewDialog
 		bind:open={whatsNew.open}
 		app="task"
-		platform="web"
+		platform={wnPlatform}
 		fullChangelogHref={changelogHref}
 	/>
 	{#if __REBORN_NATIVE__}

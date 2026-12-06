@@ -31,12 +31,14 @@
  *   node scripts/capture-native-screenshots.mjs --platform=ios --themes=light
  *   node scripts/capture-native-screenshots.mjs --platform=macos
  *   node scripts/capture-native-screenshots.mjs --app=task --platform=android
+ *   node scripts/capture-native-screenshots.mjs --app=task --platform=macos --bundle-id=eu.reapps.task
  *
  * Options:
  *   --platform=android|ios|macos   required
- *   --app=notes|task         whose screens to list (default notes); re/task has
- *                            no desktop app, so not with macos
- *   --bundle-id=<id>         macOS: the running app (default eu.reapps.notes.dev)
+ *   --app=notes|task         whose screens to list (default notes)
+ *   --bundle-id=<id>         macOS: the running app (default the dev build,
+ *                            eu.reapps.notes.dev / eu.reapps.task.dev; the
+ *                            TestFlight build is eu.reapps.notes / eu.reapps.task)
  *   --lang=<code>            only names the output folder (default en); the UI
  *                            language is whatever the device and the account use
  *   --themes=light,dark      which rounds to run (default light,dark); a screen
@@ -49,7 +51,7 @@
  *                            tmp/screenshots/native-task for re/task)
  *   --no-status-bar          leave the status bar as it is
  *   --list                   print the screens, then exit (with --platform=macos:
- *                            the Mac App Store set)
+ *                            the app's Mac App Store set)
  *
  * Output: <out>/<platform>/<lang>/<nn>-<screen>-<theme>.png, in the pixel
  * size of the device (no frame, no caption).
@@ -66,8 +68,8 @@ import { fileURLToPath } from 'node:url';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 /**
- * Screens in store order, per app (re/notes on macOS has its own set below,
- * NOTES_MACOS_SCREENS): the first two are the ones a store shows in
+ * Screens in store order, per app (each app has its own macOS set below,
+ * NOTES_MACOS_SCREENS and TASK_MACOS_SCREENS): the first two are the ones a store shows in
  * search results. Titles are the English seed titles
  * (packages/database/src/seed-data.ts).
  */
@@ -201,10 +203,63 @@ const TASK_SCREENS = [
   { id: 'task-list', themes: ['dark'], say: 'All tasks from the top again, as in the first shot' }
 ];
 
+/**
+ * re/task on macOS (first Mac App Store version, 1.1.0): the phone set in the
+ * same order, worded for a mouse. The wide window shows the side bar next to
+ * each view; the account is the review account with the English demo tasks
+ * (guideline 84, "re/task").
+ */
+const TASK_MACOS_SCREENS = [
+  {
+    id: 'task-list',
+    themes: ['light'],
+    say: 'All tasks in the side bar: the task list from the top, with due dates and stars'
+  },
+  {
+    id: 'task-detail',
+    themes: ['light'],
+    say: 'Open "Prepare quarterly presentation": the description, the subtasks and the due date on screen'
+  },
+  {
+    id: 'upcoming',
+    themes: ['light'],
+    say: 'Upcoming in the side bar: the tasks of the coming days'
+  },
+  {
+    id: 'share',
+    themes: ['light'],
+    say: 'Open "Prepare quarterly presentation", click the share icon in its header: the "Share task read-only" window (do not click Create link)'
+  },
+  {
+    id: 'reminders',
+    themes: ['light'],
+    say: 'Settings > Notifications, with "Receive notifications from the app" on (allowed in macOS)'
+  },
+  {
+    id: 'security',
+    themes: ['light'],
+    say: 'Settings, scrolled so the Security section is on screen (App Lock with Touch ID, Password, Backup Codes, Two-Factor Authentication)'
+  },
+  {
+    id: 'active-shares',
+    themes: ['light'],
+    say:
+      'Active shares: first share two tasks (open the task > share icon > Create link), for example "Prepare quarterly presentation" and "Update API documentation", then click the share icon in the side bar.\n' +
+      'After Enter, delete both links in this window (bin icon): they are public until they expire'
+  },
+  { id: 'task-list', themes: ['dark'], say: 'All tasks from the top again, as in the first shot' }
+];
+
 const SCREENS_BY_APP = { notes: NOTES_SCREENS, task: TASK_SCREENS };
 
 /** A platform with its own store set; the others share the app's list. */
-const SCREENS_BY_APP_PLATFORM = { 'notes:macos': NOTES_MACOS_SCREENS };
+const SCREENS_BY_APP_PLATFORM = {
+  'notes:macos': NOTES_MACOS_SCREENS,
+  'task:macos': TASK_MACOS_SCREENS
+};
+
+/** The desktop app the macOS round talks to unless --bundle-id says otherwise. */
+const DEFAULT_MACOS_BUNDLE_ID = { notes: 'eu.reapps.notes.dev', task: 'eu.reapps.task.dev' };
 
 // ---------------------------------------------------------------- arguments
 
@@ -247,7 +302,6 @@ const platform = args.platform;
 if (!['android', 'ios', 'macos'].includes(platform)) {
   fail('--platform=android, --platform=ios or --platform=macos');
 }
-if (app === 'task' && platform === 'macos') fail('re/task has no macOS app');
 const lang = typeof args.lang === 'string' ? args.lang : 'en';
 if (!/^[a-z]{2}(-[A-Za-z]{2,4})?$/.test(lang)) fail('--lang must look like "en" or "pt-BR"');
 const themes = String(args.themes ?? 'light,dark')
@@ -576,7 +630,9 @@ async function main() {
       ? android(androidDevice())
       : platform === 'ios'
         ? ios(iosDevice())
-        : macos(typeof args['bundle-id'] === 'string' ? args['bundle-id'] : 'eu.reapps.notes.dev');
+        : macos(
+            typeof args['bundle-id'] === 'string' ? args['bundle-id'] : DEFAULT_MACOS_BUNDLE_ID[app]
+          );
   mkdirSync(outDir, { recursive: true });
   console.log(`Device: ${device.name}`);
   console.log(`Output: ${outDir}\n`);
