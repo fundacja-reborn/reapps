@@ -10,9 +10,11 @@
     "update_gate": {
       "required_title": "Aktualisierung erforderlich",
       "required_description": "Diese Version der App ist veraltet und wird nicht mehr unterstützt. Aktualisieren Sie sie über den Store, um Ihre Daten weiter zu synchronisieren.",
+      "required_description_foss": "Diese Version der App ist veraltet und wird nicht mehr unterstützt. Um Ihre Daten weiter zu synchronisieren, aktualisieren Sie sie dort, wo Sie sie installiert haben, zum Beispiel in F-Droid, IzzyOnDroid oder Obtainium. Eine neue Version kann dort erst nach einigen Tagen erscheinen.",
       "open_store": "Store öffnen",
       "recommended_title": "Aktualisierung verfügbar",
       "recommended_description": "Im Store ist eine neuere Version der App verfügbar.",
+      "recommended_description_foss": "Eine neuere Version der App ist verfügbar. Ihr App-Store, zum Beispiel F-Droid oder Obtainium, bietet sie an, manchmal erst einige Tage später.",
       "continue_hint": "Bis dahin können Sie die App auf diesem Gerät weiter verwenden. Ihre Änderungen werden nach der Aktualisierung synchronisiert.",
       "continue_without_sync": "Ohne Synchronisierung fortfahren",
       "paused_banner": "Synchronisierung bis zur Aktualisierung der App pausiert",

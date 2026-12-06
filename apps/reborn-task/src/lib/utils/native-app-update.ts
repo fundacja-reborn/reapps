@@ -13,6 +13,7 @@ import {
 import { getCapacitorAppInfo } from '@reborn/platform/native';
 import { t } from '$lib/stores/i18n.store';
 import { API_BASE } from '$lib/utils/api-base';
+import { nativeChannel } from '$lib/utils/native-channel';
 import { applyUpdateState } from '$lib/stores/app-update.store';
 import { connectivityStore } from '$lib/stores/connectivity.store';
 
@@ -31,7 +32,12 @@ async function readCapacitorShell(): Promise<NativeShell | null> {
 	const info = await getCapacitorAppInfo();
 	const { platform } = info;
 	if (platform !== 'android' && platform !== 'ios') return null;
-	return { platform, build: Number.parseInt(info.build, 10), appId: info.id };
+	return {
+		platform,
+		build: Number.parseInt(info.build, 10),
+		appId: info.id,
+		channel: nativeChannel()
+	};
 }
 
 /** Desktop shell: its own `app_info` command (version, build, system). */
@@ -101,8 +107,13 @@ export async function checkNativeUpdateGate(): Promise<void> {
 		if (severity === 'recommended' && !recommendedToastShown) {
 			recommendedToastShown = true;
 			const $t = get(t);
+			// The FOSS APK has no store button: the text says where to update.
 			toastStore.info($t('app.update_gate.recommended_title'), {
-				description: $t('app.update_gate.recommended_description'),
+				description: $t(
+					shell.channel === 'foss'
+						? 'app.update_gate.recommended_description_foss'
+						: 'app.update_gate.recommended_description'
+				),
 				...(storeUrl
 					? {
 							action: {

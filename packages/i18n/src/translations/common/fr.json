@@ -10,9 +10,11 @@
     "update_gate": {
       "required_title": "Mise à jour requise",
       "required_description": "Cette version de l'application est obsolète et n'est plus prise en charge. Mettez-la à jour depuis la boutique d'applications pour continuer à synchroniser vos données.",
+      "required_description_foss": "Cette version de l'application est obsolète et n'est plus prise en charge. Pour continuer à synchroniser vos données, mettez-la à jour là où vous l'avez installée, par exemple dans F-Droid, IzzyOnDroid ou Obtainium. Une nouvelle version peut y arriver avec quelques jours de retard.",
       "open_store": "Ouvrir la boutique",
       "recommended_title": "Mise à jour disponible",
       "recommended_description": "Une version plus récente de l'application est disponible dans la boutique.",
+      "recommended_description_foss": "Une version plus récente de l'application est disponible. Votre boutique d'applications, par exemple F-Droid ou Obtainium, vous la proposera, parfois quelques jours plus tard.",
       "continue_hint": "D'ici là, vous pouvez continuer à utiliser l'application sur cet appareil. Vos modifications seront synchronisées après la mise à jour.",
       "continue_without_sync": "Continuer sans synchronisation",
       "paused_banner": "Synchronisation suspendue jusqu'à la mise à jour de l'application",

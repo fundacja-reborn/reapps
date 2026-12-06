@@ -3,6 +3,14 @@
   import { t } from '$lib/stores/i18n.store';
   import { Button } from '@reborn/ui';
   import { Download } from '@lucide/svelte';
+  import { nativeChannel } from '$lib/utils/native-channel';
+
+  // The FOSS APK has no store button (defaultStoreUrl): the text says where to
+  // update instead.
+  const descriptionKey =
+    nativeChannel() === 'foss'
+      ? 'app.update_gate.required_description_foss'
+      : 'app.update_gate.required_description';
 
   function openStore(url: string) {
     // External origin - Capacitor routes it to the system browser, the
@@ -36,7 +44,7 @@
       {$t('app.update_gate.required_title')}
     </h1>
     <p id="update-gate-description" class="max-w-sm text-sm text-muted-foreground">
-      {$t('app.update_gate.required_description')}
+      {$t(descriptionKey)}
     </p>
     <p id="update-gate-continue-hint" class="max-w-sm text-sm text-muted-foreground">
       {$t('app.update_gate.continue_hint')}

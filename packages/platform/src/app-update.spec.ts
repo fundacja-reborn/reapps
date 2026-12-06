@@ -5,6 +5,7 @@ import {
   desktopUpdatePlatform,
   evaluateUpdateSeverity,
   parseAppConfig,
+  parseNativeChannel,
   resolveNativeUpdate,
   type NativeShell,
   type NativeUpdateConfig
@@ -148,6 +149,35 @@ describe('defaultStoreUrl', () => {
       'macappstore://apps.apple.com/app/id6840377160'
     );
   });
+
+  // The FOSS APK is installed by F-Droid clients, Obtainium or a browser: no
+  // single link fits them all, and Play's build (another signature) cannot
+  // update it.
+  it('has no listing for a foss build', () => {
+    expect(defaultStoreUrl('android', 'eu.reapps.notes', 'foss')).toBeNull();
+    expect(defaultStoreUrl('android', 'eu.reapps.task', 'foss')).toBeNull();
+  });
+
+  it('treats the store channel like no channel', () => {
+    expect(defaultStoreUrl('android', 'eu.reapps.notes', 'store')).toBe(
+      'https://play.google.com/store/apps/details?id=eu.reapps.notes'
+    );
+  });
+});
+
+describe('parseNativeChannel', () => {
+  it('reads the foss channel', () => {
+    expect(parseNativeChannel('foss')).toBe('foss');
+  });
+
+  // Unset in the web build and in every store build; a typo must not hide the
+  // store button of a Play build.
+  it.each([undefined, null, '', 'store', 'FOSS', ' foss', 'fdroid', 1])(
+    'falls back to store for %j',
+    (value) => {
+      expect(parseNativeChannel(value)).toBe('store');
+    }
+  );
 });
 
 describe('resolveNativeUpdate', () => {
@@ -227,6 +257,17 @@ describe('resolveNativeUpdate', () => {
     expect(
       resolveNativeUpdate(withEntry('ios', { min_build: 9 }), shell('macos', 2, 'eu.reapps.notes'))
     ).toBeNull();
+  });
+
+  it('gives a foss build the severity without a store link, whatever the server sends', () => {
+    const state = resolveNativeUpdate(
+      withEntry('android', {
+        min_build: 9,
+        store_url: 'https://play.google.com/store/apps/details?id=eu.reapps.notes'
+      }),
+      { ...shell('android', 2, 'eu.reapps.notes'), channel: 'foss' }
+    );
+    expect(state).toEqual({ severity: 'required', storeUrl: null });
   });
 });
 

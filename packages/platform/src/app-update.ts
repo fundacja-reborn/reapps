@@ -25,6 +25,23 @@
 export type NativePlatform = 'android' | 'ios' | 'macos';
 export type UpdateSeverity = 'ok' | 'recommended' | 'required';
 
+/**
+ * Where a native build is distributed. `store`: Google Play, the App Store,
+ * the Mac App Store. `foss`: the Android APK signed by the foundation and
+ * published outside Play (GitHub Releases, IzzyOnDroid, later F-Droid), which
+ * reaches people through store clients the app cannot tell apart.
+ */
+export type NativeChannel = 'store' | 'foss';
+
+/**
+ * The channel a build was made for, from its `PUBLIC_NATIVE_CHANNEL`. Only the
+ * exact value `foss` selects that channel: anything else (unset in the web
+ * build and in every store build) is `store`.
+ */
+export function parseNativeChannel(value: unknown): NativeChannel {
+  return value === 'foss' ? 'foss' : 'store';
+}
+
 /** The thresholds the server publishes for one platform. */
 export interface NativeUpdateConfig {
   minBuild: number;
@@ -38,6 +55,8 @@ export interface NativeShell {
   build: number;
   /** Bundle / package id, which picks the store listing ('' when unknown). */
   appId: string;
+  /** Distribution channel of the build; absent means `store`. */
+  channel?: NativeChannel;
 }
 
 /** What the app shows: the gate level and the store link of its button. */
@@ -152,9 +171,19 @@ const APP_STORE_IDS: ReadonlyMap<string, string> = new Map([
  * opens. Android's URL derives from the package id; iOS and macOS need the
  * numeric App Store id from APP_STORE_IDS. Unknown ids (a fork, a dev
  * variant) get null, which hides the store button.
+ *
+ * A `foss` build gets null too. The same APK is installed by F-Droid clients,
+ * Obtainium or a browser, and any one link would be wrong for some of them:
+ * Play holds a build with another signature that cannot update it, and a
+ * download page bypasses the store client that already offers updates. The
+ * app says in words where to update instead (`*_foss` texts of the gate).
  */
-export function defaultStoreUrl(platform: NativePlatform, appId: string): string | null {
-  if (!appId) return null;
+export function defaultStoreUrl(
+  platform: NativePlatform,
+  appId: string,
+  channel: NativeChannel = 'store'
+): string | null {
+  if (!appId || channel === 'foss') return null;
   if (platform === 'android') {
     return `https://play.google.com/store/apps/details?id=${encodeURIComponent(appId)}`;
   }
@@ -183,6 +212,6 @@ export function resolveNativeUpdate(body: unknown, shell: NativeShell): NativeUp
   if (!config) return null;
   return {
     severity: evaluateUpdateSeverity(shell.build, config),
-    storeUrl: defaultStoreUrl(shell.platform, shell.appId)
+    storeUrl: defaultStoreUrl(shell.platform, shell.appId, shell.channel)
   };
 }
