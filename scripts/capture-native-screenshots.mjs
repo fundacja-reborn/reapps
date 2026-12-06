@@ -15,8 +15,9 @@
  *   Android: `adb` on PATH, one emulator running
  *   iOS:     Xcode command line tools, one simulator booted
  *   macOS:   the desktop app running (a debug build against the seeded local
- *            stack); the terminal needs Accessibility (window size, theme) and
- *            Screen Recording (the capture) in System Settings > Privacy
+ *            stack, or the TestFlight build signed in to the review account);
+ *            the terminal needs Accessibility (window size, theme) and Screen
+ *            Recording (the capture) in System Settings > Privacy
  *
  * On macOS there is no status bar: the script sizes the app window to
  * 1440x900 points, which `screencapture` saves as 2880x1800 on a Retina
@@ -47,7 +48,8 @@
  *   --out=<dir>              output directory (default tmp/screenshots/native,
  *                            tmp/screenshots/native-task for re/task)
  *   --no-status-bar          leave the status bar as it is
- *   --list                   print the screens, then exit
+ *   --list                   print the screens, then exit (with --platform=macos:
+ *                            the Mac App Store set)
  *
  * Output: <out>/<platform>/<lang>/<nn>-<screen>-<theme>.png, in the pixel
  * size of the device (no frame, no caption).
@@ -64,7 +66,8 @@ import { fileURLToPath } from 'node:url';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 /**
- * Screens in store order, per app: the first two are the ones a store shows in
+ * Screens in store order, per app (re/notes on macOS has its own set below,
+ * NOTES_MACOS_SCREENS): the first two are the ones a store shows in
  * search results. Titles are the English seed titles
  * (packages/database/src/seed-data.ts).
  */
@@ -85,6 +88,62 @@ const NOTES_SCREENS = [
   { id: 'folders', say: 'Folders: tap the folder icon, the folder list with colors and icons' },
   { id: 'search', say: 'Search: tap the magnifier icon, type a word (for example "plan")' },
   { id: 'history', say: 'Version history of a note (optional, s to skip)' }
+];
+
+/**
+ * re/notes on macOS: the Mac App Store set (2026-12-06), 8 shots plus an
+ * optional ninth, 7 light and one dark, as for re/task. The wide window shows
+ * what the desktop app does best: a long note with its outline in a third
+ * column, and the desktop-only automatic backup and folder sync. The long
+ * articles come from the seed (Articles folder); the synced folders and the
+ * backup folder are set up by hand on the account (guideline 84).
+ */
+const NOTES_MACOS_SCREENS = [
+  {
+    id: 'outline',
+    themes: ['light'],
+    say: 'All Notes (book icon), open "How Reborn Apps protects your data" in Preview, Outline panel open on the right, the note scrolled to the top'
+  },
+  {
+    id: 'share',
+    themes: ['light'],
+    say: 'Open "Lisbon trip plan", click the share icon in its header: the "Share note read-only" window (do not click Create link)'
+  },
+  {
+    id: 'backup',
+    themes: ['light'],
+    say: 'Settings > Automatic backup: recovery phrase set, backup folder chosen, "Back up automatically" on, a last backup in Status'
+  },
+  {
+    id: 'folder-sync',
+    themes: ['light'],
+    say: 'Settings > Folder sync, opened again so no import message shows: the linked folders with their last sync'
+  },
+  {
+    id: 'split',
+    themes: ['light'],
+    say: 'Open "Lisbon trip plan" in Split (editor and preview side by side), Outline closed; do not click into the text'
+  },
+  {
+    id: 'security',
+    themes: ['light'],
+    say: 'Settings, scrolled so the Security section (App Lock, Two-Factor Authentication, Active shares) and Data (Folder sync, Automatic backup) are on screen'
+  },
+  {
+    id: 'history',
+    themes: ['light'],
+    say: 'Version history of a note that has several versions (clock icon in the note header)'
+  },
+  {
+    id: 'code',
+    themes: ['dark'],
+    say: 'Open "TypeScript course - notes" in Preview, scroll to a highlighted code block'
+  },
+  {
+    id: 'xray',
+    themes: ['light'],
+    say: 'Optional (s to skip): Encryption X-Ray of "Lisbon trip plan" ("..." menu in the note header)'
+  }
 ];
 
 /**
@@ -142,6 +201,9 @@ const TASK_SCREENS = [
 
 const SCREENS_BY_APP = { notes: NOTES_SCREENS, task: TASK_SCREENS };
 
+/** A platform with its own store set; the others share the app's list. */
+const SCREENS_BY_APP_PLATFORM = { 'notes:macos': NOTES_MACOS_SCREENS };
+
 // ---------------------------------------------------------------- arguments
 
 function parseArgs(argv) {
@@ -164,7 +226,8 @@ const args = parseArgs(process.argv.slice(2));
 
 const app = typeof args.app === 'string' ? args.app : 'notes';
 if (!(app in SCREENS_BY_APP)) fail('--app=notes or --app=task');
-const SCREENS = SCREENS_BY_APP[app];
+// --list takes --platform too, to print a platform's own set.
+const SCREENS = SCREENS_BY_APP_PLATFORM[`${app}:${args.platform}`] ?? SCREENS_BY_APP[app];
 
 /** The rounds a screen is taken in: its own themes, or both. */
 const themesOf = (screen) =>
@@ -405,11 +468,16 @@ function macos(bundleId) {
       osascript(`tell application "System Events" to get unix id of ${processRef}`),
       10
     );
-  } catch {
-    fail(
-      `no running app ${bundleId}, or the terminal may not control System Events.\n` +
-        'Start the app, and allow the terminal in System Settings > Privacy & Security > Accessibility.'
-    );
+  } catch (error) {
+    // osascript's own words tell the two causes apart: -1743 is a missing
+    // Automation permission, -1728 / -1719 a process that is not running.
+    const said = String(error?.stderr ?? error?.message ?? error).trim();
+    const hint = /-1743|not authori[sz]ed/i.test(said)
+      ? 'The terminal may not control System Events: allow it in System Settings > Privacy & Security > Automation (Terminal > System Events), then run the script again.'
+      : /-17(28|19)|can.t get/i.test(said)
+        ? `No running app with the bundle id ${bundleId}: start it (or check --bundle-id), then run the script again.`
+        : 'Start the app, and allow the terminal in System Settings > Privacy & Security > Automation and Accessibility.';
+    fail(`could not reach ${bundleId} through System Events.\n${hint}\nosascript said: ${said}`);
   }
   // CoreGraphics through JXA: the window number screencapture -l takes.
   const windowId = () =>
