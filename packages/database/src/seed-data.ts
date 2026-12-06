@@ -5,7 +5,19 @@
  * Task due dates are RELATIVE (dueInDays) so a fresh seed always renders a
  * healthy Overdue / Today / Tomorrow / Upcoming spread regardless of seed date.
  * Note dates are relative too (createdDaysAgo).
+ *
+ * The long articles live as Markdown next to this file (seed-articles/), so
+ * their code spans need no escaping in a template literal.
  */
+
+import { readFileSync } from 'node:fs';
+
+/** A long article from seed-articles/<name>.<lang>.md (copied from the blog). */
+function article(name: string): Record<Lang, string> {
+  const read = (lang: Lang) =>
+    readFileSync(new URL(`./seed-articles/${name}.${lang}.md`, import.meta.url), 'utf8').trimEnd();
+  return { pl: read('pl'), en: read('en') };
+}
 
 export type Lang = 'pl' | 'en';
 
@@ -850,5 +862,27 @@ The server **never** sees plaintext data. Encryption and decryption happen only 
     orderIndex: 1,
     tagKeys: ['privacy', 'important'],
     createdDaysAgo: 4
+  },
+  // Long articles with many headings, for the Outline panel (Mac App Store
+  // hero shot, 2026-12-06). Older than the notes above, so they sit at the
+  // bottom of a list sorted by date and leave the existing shots as they are.
+  {
+    folderKey: 'articles',
+    title: { pl: 'Jak Reborn Apps chroni Twoje dane', en: 'How Reborn Apps protects your data' },
+    content: article('protects-your-data'),
+    isPinned: false,
+    isStarred: false,
+    orderIndex: 2,
+    tagKeys: ['privacy'],
+    createdDaysAgo: 30
+  },
+  {
+    folderKey: 'articles',
+    title: { pl: 'Wyszukiwanie z operatorami', en: 'Power search with operators' },
+    content: article('power-search'),
+    isPinned: false,
+    isStarred: false,
+    orderIndex: 3,
+    createdDaysAgo: 45
   }
 ];
