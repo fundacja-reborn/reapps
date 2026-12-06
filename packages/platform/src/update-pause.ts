@@ -76,9 +76,10 @@ export function installUpdatePause(options: UpdatePauseOptions): void {
  * Remembers across launches that this build was paused, so the next launch
  * pauses from its first request instead of after the update check (which
  * runs a few seconds after start). Keyed by the bundled app version: a store
- * update changes it, so the new build starts unpaused and checks for itself.
- * Every check overwrites it; storage errors are ignored (the check still
- * pauses within seconds).
+ * update that changes it starts unpaused and checks for itself. A store build
+ * that keeps the version (a shell-only rebuild) starts paused, and its first
+ * answered check lifts the pause a few seconds later. Every check overwrites
+ * it; storage errors are ignored (the check still pauses within seconds).
  */
 export interface PauseMemory {
   read(): boolean;

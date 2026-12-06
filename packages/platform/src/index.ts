@@ -14,15 +14,18 @@ export { createWebPlatform } from './web';
 export { recheckWhenSyncIsSlow, SLOW_SYNC_RECHECK_MS, type SyncingSource } from './slow-sync';
 export { copyTextWeb } from './clipboard';
 export {
+  createUpdateCheckSchedule,
   defaultStoreUrl,
   desktopUpdatePlatform,
   evaluateUpdateSeverity,
   parseAppConfig,
   resolveNativeUpdate,
+  UPDATE_CHECK_TIMEOUT_MS,
   type NativePlatform,
   type NativeShell,
   type NativeUpdateConfig,
   type NativeUpdateState,
+  type UpdateCheckSchedule,
   type UpdateSeverity
 } from './app-update';
 export {

@@ -1,11 +1,14 @@
 import { get } from 'svelte/store';
 import { toastStore } from '@reborn/ui';
-import { createLogger } from '@reborn/utils';
+import { createLogger, untilAborted } from '@reborn/utils';
 import {
+  createUpdateCheckSchedule,
   desktopUpdatePlatform,
   resolveNativeUpdate,
+  UPDATE_CHECK_TIMEOUT_MS,
   type NativeShell,
-  type NativeUpdateState
+  type NativeUpdateState,
+  type UpdateCheckSchedule
 } from '@reborn/platform';
 import { getCapacitorAppInfo } from '@reborn/platform/native';
 import { t } from '$lib/stores/i18n.store';
@@ -17,10 +20,10 @@ import { connectivityStore } from '$lib/stores/connectivity.store';
 // unconditionally by +layout.svelte and must stay fully treeshakeable from
 // the web bundle (same rule as native-auth-storage / native-master-key-vault).
 
-// Resume events can fire in quick bursts (app-switcher hops); the thresholds
-// change rarely, so one round-trip per interval is plenty.
-const CHECK_MIN_INTERVAL_MS = 15 * 60 * 1000;
-let lastCheckAt = 0;
+// Paces the checks: resume events come in bursts, an answered check holds for
+// 15 minutes, one without an answer is retried at most once a minute
+// (createUpdateCheckSchedule). Created on first use: no top-level calls here.
+let schedule: UpdateCheckSchedule | undefined;
 let recommendedToastShown = false;
 
 /** Capacitor shells: the App plugin. Other Capacitor platforms have no gate. */
@@ -64,7 +67,8 @@ async function readDesktopShell(): Promise<NativeShell | null> {
 export async function checkNativeUpdateGate(): Promise<void> {
   if (!__REBORN_NATIVE__) return;
   const now = Date.now();
-  if (now - lastCheckAt < CHECK_MIN_INTERVAL_MS) return;
+  const checks = (schedule ??= createUpdateCheckSchedule());
+  if (!checks.begin(now)) return;
 
   try {
     // One branch per build: a constant ternary is what the bundler folds, so
@@ -73,15 +77,20 @@ export async function checkNativeUpdateGate(): Promise<void> {
     const shell = await (__REBORN_DESKTOP__ ? readDesktopShell() : readCapacitorShell());
     if (!shell) return;
 
-    const res = await fetch(`${API_BASE}/app-config`);
+    // With a time budget: a network that never answers (a VPN without
+    // upstream) must not leave the check hanging. untilAborted: the native
+    // shells' fetch may ignore the signal.
+    const signal = AbortSignal.timeout(UPDATE_CHECK_TIMEOUT_MS);
+    const res = await untilAborted(fetch(`${API_BASE}/app-config`, { signal }), signal);
     if (!res.ok) return;
-    // Throttle answered checks only: after a failed one (offline at launch)
-    // the next resume asks again, so a remembered pause does not outlive the
-    // requirement by the whole interval.
-    lastCheckAt = now;
+    const body: unknown = await untilAborted(res.json(), signal);
+    // Only an answer holds for the long interval: after a failed check
+    // (offline at launch) a later resume asks again, so a remembered pause
+    // does not outlive the requirement by the whole interval.
+    checks.answered(now);
     // The store link is the app's own, never the server's (resolveNativeUpdate).
     // An answer without an entry for this platform requires nothing.
-    const state: NativeUpdateState = resolveNativeUpdate(await res.json(), shell) ?? {
+    const state: NativeUpdateState = resolveNativeUpdate(body, shell) ?? {
       severity: 'ok',
       storeUrl: null
     };

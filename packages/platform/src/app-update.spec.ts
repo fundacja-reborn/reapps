@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  createUpdateCheckSchedule,
   defaultStoreUrl,
   desktopUpdatePlatform,
   evaluateUpdateSeverity,
@@ -235,5 +236,55 @@ describe('desktopUpdatePlatform', () => {
     expect(desktopUpdatePlatform('windows')).toBeNull();
     expect(desktopUpdatePlatform('linux')).toBeNull();
     expect(desktopUpdatePlatform(null)).toBeNull();
+  });
+});
+
+describe('createUpdateCheckSchedule', () => {
+  const MINUTE = 60 * 1000;
+  const START = 1_800_000_000_000;
+
+  it('lets the first check start', () => {
+    expect(createUpdateCheckSchedule().begin(START)).toBe(true);
+  });
+
+  it('holds an answered check for 15 minutes', () => {
+    const schedule = createUpdateCheckSchedule();
+    expect(schedule.begin(START)).toBe(true);
+    schedule.answered(START);
+    expect(schedule.begin(START + 14 * MINUTE)).toBe(false);
+    expect(schedule.begin(START + 15 * MINUTE)).toBe(true);
+  });
+
+  // A remembered pause must not outlive the requirement by the whole
+  // interval when the launch check found no network.
+  it('retries a check without an answer on a later resume, at most once a minute', () => {
+    const schedule = createUpdateCheckSchedule();
+    expect(schedule.begin(START)).toBe(true);
+    // A burst of resumes (window focus on desktop) starts no second request.
+    expect(schedule.begin(START + 1000)).toBe(false);
+    expect(schedule.begin(START + MINUTE - 1)).toBe(false);
+    expect(schedule.begin(START + MINUTE)).toBe(true);
+    // The refused calls in between were not attempts: the minute is not pushed back.
+    expect(schedule.begin(START + MINUTE + 1000)).toBe(false);
+    expect(schedule.begin(START + 2 * MINUTE)).toBe(true);
+  });
+
+  it('counts the 15 minutes from the start of the answered check', () => {
+    const schedule = createUpdateCheckSchedule();
+    schedule.begin(START);
+    // The answer came 8 s later; the check is dated by its start.
+    schedule.answered(START);
+    expect(schedule.begin(START + 8000)).toBe(false);
+    expect(schedule.begin(START + 15 * MINUTE)).toBe(true);
+  });
+
+  it('takes its intervals as arguments', () => {
+    const schedule = createUpdateCheckSchedule(1000, 100);
+    schedule.begin(0);
+    expect(schedule.begin(99)).toBe(false);
+    expect(schedule.begin(100)).toBe(true);
+    schedule.answered(100);
+    expect(schedule.begin(1099)).toBe(false);
+    expect(schedule.begin(1100)).toBe(true);
   });
 });

@@ -87,6 +87,48 @@ export function evaluateUpdateSeverity(
   return 'ok';
 }
 
+/** An answered check is good for this long: the thresholds change rarely. */
+const ANSWERED_INTERVAL_MS = 15 * 60 * 1000;
+/** A check without an answer (offline, server down) asks again after this. */
+const RETRY_INTERVAL_MS = 60 * 1000;
+/** Budget of one /app-config request: a dead network must not hang the check. */
+export const UPDATE_CHECK_TIMEOUT_MS = 10 * 1000;
+
+/** When the app may ask /app-config again (`createUpdateCheckSchedule`). */
+export interface UpdateCheckSchedule {
+  /** True when a check may start at `now`; the call counts as an attempt. */
+  begin(now: number): boolean;
+  /** The server answered the check that began at `startedAt`. */
+  answered(startedAt: number): void;
+}
+
+/**
+ * Paces the update check. Resume events come in bursts (app-switcher hops,
+ * and the desktop app resumes on every window focus), so an answered check
+ * holds for 15 minutes. A check without an answer is retried on a later
+ * resume, so a remembered pause does not outlive the requirement by the whole
+ * interval, but at most once a minute: with a dead network every attempt
+ * would otherwise start another request.
+ */
+export function createUpdateCheckSchedule(
+  answeredIntervalMs: number = ANSWERED_INTERVAL_MS,
+  retryIntervalMs: number = RETRY_INTERVAL_MS
+): UpdateCheckSchedule {
+  let answeredAt: number | null = null;
+  let attemptedAt: number | null = null;
+  return {
+    begin(now) {
+      if (answeredAt !== null && now - answeredAt < answeredIntervalMs) return false;
+      if (attemptedAt !== null && now - attemptedAt < retryIntervalMs) return false;
+      attemptedAt = now;
+      return true;
+    },
+    answered(startedAt) {
+      answeredAt = startedAt;
+    }
+  };
+}
+
 /**
  * The update-gate platform of a desktop shell, from the system its `app_info`
  * reports. Only the macOS app has a store channel (Mac App Store, D4); the
