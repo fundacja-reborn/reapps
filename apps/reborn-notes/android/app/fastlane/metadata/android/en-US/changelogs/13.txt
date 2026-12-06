@@ -1,0 +1,2 @@
+- If this version ever becomes too old to sync, the app keeps working on your device: syncing pauses until you update, and your changes sync afterwards
+- The update check no longer hangs on a network that does not respond

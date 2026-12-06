@@ -1,0 +1,2 @@
+- Gdy ta wersja okaże się kiedyś za stara do synchronizacji, aplikacja dalej działa na urządzeniu: synchronizacja czeka na aktualizację, a zmiany zsynchronizują się po niej
+- Sprawdzanie aktualizacji nie zawiesza się w sieci, która nie odpowiada
