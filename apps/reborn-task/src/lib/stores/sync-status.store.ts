@@ -8,6 +8,7 @@ import { pendingOperations, failedOperations } from './offline-operations.store'
 import { sessionExpired } from './session-expired.store';
 import { localOnly } from './local-mode.store';
 import { errorCount } from './sync-errors.store';
+import { appUpdateStore } from './app-update.store';
 
 export { lastSyncedAt };
 
@@ -33,7 +34,11 @@ export type SyncStatusType =
 	| 'sync_error'
 	| 'pending'
 	| 'auth-error'
-	| 'local_only';
+	| 'local_only'
+	// Native build below the server's min_build: its server traffic is paused
+	// until the app is updated (update-pause.ts in @reborn/platform). Outranks
+	// offline / errors, which the pause itself causes.
+	| 'update_required';
 
 export interface SyncStatusState {
 	status: SyncStatusType;
@@ -47,7 +52,8 @@ export interface SyncStatusState {
 
 /**
  * Unified sync status derived from multiple stores.
- * Priority: local_only > auth-error > offline > syncing > sync_error > error > pending > synced
+ * Priority: local_only > update_required > auth-error > offline > syncing > sync_error > error >
+ * pending > synced
  */
 export const syncStatus = derived(
 	[
@@ -58,7 +64,8 @@ export const syncStatus = derived(
 		errorCount,
 		sessionExpired,
 		lastSyncedAt,
-		localOnly
+		localOnly,
+		appUpdateStore
 	],
 	([
 		$isOnline,
@@ -68,7 +75,8 @@ export const syncStatus = derived(
 		$errorCount,
 		$sessionExpired,
 		$lastSyncedAt,
-		$localOnly
+		$localOnly,
+		$appUpdate
 	]): SyncStatusState => {
 		const pendingCount = $pendingOps.length;
 		const failedCount = $failedOps.length;
@@ -84,6 +92,10 @@ export const syncStatus = derived(
 		if ($localOnly) {
 			// No account, no server: sync never runs, so this overrides everything.
 			return { ...base, status: 'local_only' };
+		}
+
+		if ($appUpdate.paused) {
+			return { ...base, status: 'update_required' };
 		}
 
 		if ($sessionExpired && $isOnline) {

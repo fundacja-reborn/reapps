@@ -45,6 +45,8 @@
 	import { createPendingTaskOpener } from '$lib/services/reminder-open';
 	import { initAppLock, lockNow, shouldLockOnResume } from '$lib/services/app-lock.service';
 	import UpdateRequiredGate from '$lib/components/layout/UpdateRequiredGate.svelte';
+	import UpdatePausedBanner from '$lib/components/layout/UpdatePausedBanner.svelte';
+	import { appUpdateStore } from '$lib/stores/app-update.store';
 
 	const logger = createLogger('Layout');
 
@@ -501,8 +503,13 @@
      here used to swap #app-loading out for a differently styled spinner,
      producing a visible mid-boot flash. -->
 {#if $session?.isInitialized || initTimeout || isPublicShareRoute}
+	{#if __REBORN_NATIVE__}
+		<UpdatePausedBanner />
+	{/if}
+	<!-- Not while the update pause holds the server traffic: signing in again
+	     could not get through (UpdatePausedBanner says why). -->
 	<SessionExpiredBanner
-		visible={$sessionExpired && navigator.onLine}
+		visible={$sessionExpired && navigator.onLine && !$appUpdateStore.paused}
 		username={$session?.user?.username ?? ''}
 		onReAuth={(password) => authOperationsService.reAuthenticate(password)}
 		onVerifyTotp={(challengeToken, code) =>

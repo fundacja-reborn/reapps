@@ -9,6 +9,7 @@ import {
   isOnline as connectivityIsOnline,
   checkOnline as checkConnectivityOnline
 } from './connectivity.store';
+import { appUpdateStore } from './app-update.store';
 
 // ── Types ────────────────────────────────────────────────────────
 
@@ -24,7 +25,11 @@ export type SyncStatusType =
   | 'pending'
   | 'needs_sync'
   | 'session_expired'
-  | 'local_only';
+  | 'local_only'
+  // Native build below the server's min_build: its server traffic is paused
+  // until the app is updated (update-pause.ts in @reborn/platform). Outranks
+  // offline / errors, which the pause itself causes.
+  | 'update_required';
 
 export interface SyncStatusState {
   status: SyncStatusType;
@@ -166,7 +171,8 @@ export const syncStatus = derived(
     pendingCount,
     errorCount,
     lastSyncedAt,
-    localOnly
+    localOnly,
+    appUpdateStore
   ],
   ([
     $isOnline,
@@ -176,13 +182,16 @@ export const syncStatus = derived(
     $pendingCount,
     $errorCount,
     $lastSyncedAt,
-    $localOnly
+    $localOnly,
+    $appUpdate
   ]): SyncStatusState => {
     let status: SyncStatusType;
 
     if ($localOnly) {
       // No account, no server: sync never runs, so this overrides everything.
       status = 'local_only';
+    } else if ($appUpdate.paused) {
+      status = 'update_required';
     } else if ($sessionExpired) {
       status = 'session_expired';
     } else if (!$isOnline) {

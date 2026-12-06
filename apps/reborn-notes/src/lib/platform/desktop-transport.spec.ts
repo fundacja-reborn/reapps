@@ -18,6 +18,7 @@ import { describe, expect, it } from 'vitest';
 // Paths from `__dirname`: this app's tests run in a DOM environment.
 const hooks = readFileSync(resolve(__dirname, '../../hooks.client.ts'), 'utf8');
 const platform = readFileSync(resolve(__dirname, 'index.ts'), 'utf8');
+const updatePause = readFileSync(resolve(__dirname, 'update-pause-transport.ts'), 'utf8');
 
 /** Module specifiers of the value imports of a file, in order (type-only ones skipped). */
 function valueImports(source: string): string[] {
@@ -39,6 +40,16 @@ describe('desktop transport', () => {
   it('is installed only by that module', () => {
     expect(hooks).not.toMatch(/installDesktopFetch/);
     expect(platform).not.toMatch(/installDesktopFetch/);
+  });
+
+  it('is followed by the update pause in both, which wraps it and imports it first itself', () => {
+    // The pause must sit in front of the shell transport (an "update required"
+    // build must not reach the server through it), so it loads right after.
+    expect(valueImports(hooks)[1]).toBe('$lib/platform/update-pause-transport');
+    expect(valueImports(platform)[1]).toBe('./update-pause-transport');
+    expect(valueImports(updatePause)[0]).toBe('./desktop-transport');
+    expect(hooks).not.toMatch(/installUpdatePause/);
+    expect(platform).not.toMatch(/installUpdatePause/);
   });
 
   it('reads the import list as the bundler does', () => {

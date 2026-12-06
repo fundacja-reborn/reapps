@@ -15,14 +15,10 @@
  * request.
  */
 
+import { requestUrl } from '../request-url';
 import { getDesktopBridge } from './bridge';
 
-/** The URL a fetch call targets, whatever form `input` takes. */
-export function requestUrl(input: RequestInfo | URL): string {
-  if (typeof input === 'string') return input;
-  if (input instanceof URL) return input.href;
-  return input.url;
-}
+export { requestUrl };
 
 /**
  * True when a request must leave through the shell: an http(s) URL on another

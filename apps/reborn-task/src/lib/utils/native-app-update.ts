@@ -2,16 +2,16 @@ import { get } from 'svelte/store';
 import { toastStore } from '@reborn/ui';
 import { createLogger } from '@reborn/utils';
 import {
-	defaultStoreUrl,
 	desktopUpdatePlatform,
-	evaluateUpdateSeverity,
-	parseAppConfig,
-	type NativePlatform
+	resolveNativeUpdate,
+	type NativeShell,
+	type NativeUpdateState
 } from '@reborn/platform';
 import { getCapacitorAppInfo } from '@reborn/platform/native';
 import { t } from '$lib/stores/i18n.store';
 import { API_BASE } from '$lib/utils/api-base';
-import { appUpdateStore } from '$lib/stores/app-update.store';
+import { applyUpdateState } from '$lib/stores/app-update.store';
+import { connectivityStore } from '$lib/stores/connectivity.store';
 
 // No top-level side effects (logger included) - this module is imported
 // unconditionally by +layout.svelte and must stay fully treeshakeable from
@@ -23,17 +23,8 @@ const CHECK_MIN_INTERVAL_MS = 15 * 60 * 1000;
 let lastCheckAt = 0;
 let recommendedToastShown = false;
 
-/** What the gate needs to know about the running shell. */
-interface ShellBuild {
-	platform: NativePlatform;
-	/** Build number (versionCode / CFBundleVersion); NaN when unreadable. */
-	build: number;
-	/** Bundle / package id, for the store URL fallback ('' when unknown). */
-	appId: string;
-}
-
 /** Capacitor shells: the App plugin. Other Capacitor platforms have no gate. */
-async function readCapacitorShell(): Promise<ShellBuild | null> {
+async function readCapacitorShell(): Promise<NativeShell | null> {
 	const info = await getCapacitorAppInfo();
 	const { platform } = info;
 	if (platform !== 'android' && platform !== 'ios') return null;
@@ -41,7 +32,7 @@ async function readCapacitorShell(): Promise<ShellBuild | null> {
 }
 
 /** Desktop shell: its own `app_info` command (version, build, system). */
-async function readDesktopShell(): Promise<ShellBuild | null> {
+async function readDesktopShell(): Promise<NativeShell | null> {
 	const { getDesktopAppInfo } = await import('@reborn/platform/desktop');
 	const info = await getDesktopAppInfo();
 	const platform = desktopUpdatePlatform(info?.platform ?? null);
@@ -57,14 +48,15 @@ async function readDesktopShell(): Promise<ShellBuild | null> {
  * logic + rationale in `app-update.ts` of `@reborn/platform`). Fetches this
  * app's /api/app-config (TASK_NATIVE_* thresholds), compares the shell's own
  * build number (App.getInfo on the phones, `app_info` on desktop) locally and
- * flips appUpdateStore: 'required'
- * renders the full-screen UpdateRequiredGate, 'recommended' shows a
- * one-per-session toast. Nothing is sent to the server (zero telemetry).
+ * flips appUpdateStore: 'required' pauses the server traffic and shows
+ * UpdateRequiredGate once per launch (then UpdatePausedBanner), 'recommended'
+ * shows a one-per-session toast. Nothing is sent to the server (zero
+ * telemetry).
  *
- * Fail-open on ANY error: an offline shell must keep working - enforcement
- * only makes sense when the API is reachable anyway. A server without an entry
- * for this platform (before `macos` reached production) also means no gate.
- * Never throws.
+ * Fail-open on ANY error: nothing changes and the app keeps working on the
+ * device; a pause remembered from the last check of this build stays until a
+ * check is answered. A server without an entry for this platform (before
+ * `macos` reached production) means no requirement. Never throws.
  *
  * Called deferred after boot and on resume from +layout.svelte - never on the
  * hot startup path, which is why the dynamic plugin imports behind
@@ -74,7 +66,6 @@ export async function checkNativeUpdateGate(): Promise<void> {
 	if (!__REBORN_NATIVE__) return;
 	const now = Date.now();
 	if (now - lastCheckAt < CHECK_MIN_INTERVAL_MS) return;
-	lastCheckAt = now;
 
 	try {
 		// One branch per build: a constant ternary is what the bundler folds, so
@@ -85,12 +76,18 @@ export async function checkNativeUpdateGate(): Promise<void> {
 
 		const res = await fetch(`${API_BASE}/app-config`);
 		if (!res.ok) return;
-		const config = parseAppConfig(await res.json(), shell.platform);
-		if (!config) return;
-
-		const severity = evaluateUpdateSeverity(shell.build, config);
-		const storeUrl = config.storeUrl ?? defaultStoreUrl(shell.platform, shell.appId);
-		appUpdateStore.set({ severity, storeUrl });
+		// Throttle answered checks only: after a failed one (offline at launch)
+		// the next resume asks again, so a remembered pause does not outlive the
+		// requirement by the whole interval.
+		lastCheckAt = now;
+		// The store link is the app's own, never the server's (resolveNativeUpdate).
+		// An answer without an entry for this platform requires nothing.
+		const state: NativeUpdateState = resolveNativeUpdate(await res.json(), shell) ?? {
+			severity: 'ok',
+			storeUrl: null
+		};
+		applyUpdateState(state, connectivityStore);
+		const { severity, storeUrl } = state;
 
 		if (severity === 'recommended' && !recommendedToastShown) {
 			recommendedToastShown = true;
