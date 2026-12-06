@@ -2,6 +2,7 @@ import adapterAuto from '@sveltejs/adapter-auto';
 import adapterNode from '@sveltejs/adapter-node';
 import adapterStatic from '@sveltejs/adapter-static';
 import { vitePreprocess } from '@sveltejs/vite-plugin-svelte';
+import { readFileSync } from 'node:fs';
 
 const isProduction = process.env.NODE_ENV === 'production';
 
@@ -19,6 +20,31 @@ const isNative = process.env.BUILD_TARGET === 'native';
 // other way round): the two bundles carry different API origins and shell code.
 const isDesktop = isNative && process.env.NATIVE_SHELL === 'tauri';
 const nativeOutDir = isDesktop ? 'build-desktop' : 'build-native';
+
+// Native builds name the SvelteKit version after the app version instead of
+// SvelteKit's default build time (`Date.now()`), so two builds of one commit
+// come out byte-identical: the FOSS APK is a reproducible build, rebuilt and
+// compared by IzzyOnDroid. Native never polls for a new version (updates come
+// from the store), so the name only has to be stable. Web keeps the default.
+const nativeVersionName = isNative
+  ? JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version
+  : null;
+
+// `_app/env.js` lists the public env in the order Node enumerates
+// process.env, and that order depends on the shell that started the build:
+// sh, dash and bash order the `VAR=value cmd` assignments of the build target
+// differently. Native builds re-insert the PUBLIC_* variables in sorted order
+// (a new variable goes to the end of the environment), so the file - and the
+// reproducible FOSS APK - comes out the same whatever runs the build.
+if (isNative) {
+  for (const key of Object.keys(process.env)
+    .filter((name) => name.startsWith('PUBLIC_'))
+    .sort()) {
+    const value = process.env[key];
+    delete process.env[key];
+    process.env[key] = value;
+  }
+}
 
 // Native CSP connect-src needs the remote API origin, derived from the build's
 // PUBLIC_API_BASE_URL (e.g. https://reapps.eu/notes/api -> https://reapps.eu).
@@ -92,6 +118,7 @@ const config = {
     serviceWorker: {
       register: !isNative
     },
+    ...(nativeVersionName ? { version: { name: nativeVersionName } } : {}),
     // BASE_PATH controls same-origin deployment path (e.g. "/notes").
     // Empty in dev. Set PUBLIC_BASE_PATH=/notes in production env. Native always
     // loads from the scheme root, so base is forced empty there.
