@@ -26,17 +26,19 @@
 <p align="center">
   <strong>re/task</strong><br>
   <a href="https://play.google.com/store/apps/details?id=eu.reapps.task"><img src="docs/assets/badges/google-play.png" alt="Get re/task on Google Play" height="40"></a>&nbsp;
-  <a href="https://apps.apple.com/app/id6840377160"><img src="docs/assets/badges/app-store.svg" alt="Download re/task on the App Store" height="40"></a>
+  <a href="https://apps.apple.com/app/id6840377160"><img src="docs/assets/badges/app-store.svg" alt="Download re/task on the App Store" height="40"></a><br>
+  <sub>Android without Google Play: <a href="https://github.com/fundacja-reborn/reapps/releases/tag/task-android-1.1.1">APK on GitHub</a></sub>
 </p>
 
 <p align="center">
   <strong>re/notes</strong><br>
   <a href="https://play.google.com/store/apps/details?id=eu.reapps.notes"><img src="docs/assets/badges/google-play.png" alt="Get re/notes on Google Play" height="40"></a>&nbsp;
   <a href="https://apps.apple.com/app/id6781237599"><img src="docs/assets/badges/app-store.svg" alt="Download re/notes on the App Store" height="40"></a>&nbsp;
-  <a href="https://apps.apple.com/app/id6781237599?platform=mac"><img src="docs/assets/badges/mac-app-store.svg" alt="Download re/notes on the Mac App Store" height="40"></a>
+  <a href="https://apps.apple.com/app/id6781237599?platform=mac"><img src="docs/assets/badges/mac-app-store.svg" alt="Download re/notes on the Mac App Store" height="40"></a><br>
+  <sub>Android without Google Play: <a href="https://github.com/fundacja-reborn/reapps/releases/tag/notes-android-1.1.3">APK on GitHub</a></sub>
 </p>
 
-> 📱 **re/task and re/notes are in the app stores** - for Android, iPhone and iPad, and re/notes also for Mac, built from this same open-source code. On phones and tablets we recommend the store apps: their code ships inside the app, so it cannot be changed from our server ([threat model, CORE-12](docs/security/threat-model.md)). Both apps also keep working in the browser at [reapps.eu](https://reapps.eu). Track what's next on the [changelog and roadmap](https://reapps.eu/changelog/).
+> 📱 **re/task and re/notes are in the app stores** - for Android, iPhone and iPad, and re/notes also for Mac, built from this same open-source code. On phones and tablets we recommend the store apps: their code ships inside the app, so it cannot be changed from our server ([threat model, CORE-12](docs/security/threat-model.md)). On Android without Google Play, install the APK attached to each Android release on GitHub, signed with our own key. Both apps also keep working in the browser at [reapps.eu](https://reapps.eu). Track what's next on the [changelog and roadmap](https://reapps.eu/changelog/).
 
 **Reborn Apps** is a suite of two apps built with a **Zero Knowledge architecture** - all user data is encrypted on your device before it ever reaches the server. The server stores only ciphertext and cannot read your tasks, notes, or metadata. Both run in the browser as Progressive Web Apps and ship as native apps for Android and iOS (re/notes also for macOS).
 
@@ -133,9 +135,9 @@ A free public instance is available at **[reapps.eu](https://reapps.eu)**, maint
 | App | URL |
 |---|---|
 | re/notes | [reapps.eu/notes](https://reapps.eu/notes) |
-| re/notes apps | [Google Play](https://play.google.com/store/apps/details?id=eu.reapps.notes) (Android) · [App Store](https://apps.apple.com/app/id6781237599) (iPhone, iPad) · [Mac App Store](https://apps.apple.com/app/id6781237599?platform=mac) (Mac) |
+| re/notes apps | [Google Play](https://play.google.com/store/apps/details?id=eu.reapps.notes) (Android) · [App Store](https://apps.apple.com/app/id6781237599) (iPhone, iPad) · [Mac App Store](https://apps.apple.com/app/id6781237599?platform=mac) (Mac) · [APK](https://github.com/fundacja-reborn/reapps/releases/tag/notes-android-1.1.3) (Android, without Google Play) |
 | re/task | [reapps.eu/task](https://reapps.eu/task) |
-| re/task apps | [Google Play](https://play.google.com/store/apps/details?id=eu.reapps.task) (Android) · [App Store](https://apps.apple.com/app/id6840377160) (iPhone, iPad) |
+| re/task apps | [Google Play](https://play.google.com/store/apps/details?id=eu.reapps.task) (Android) · [App Store](https://apps.apple.com/app/id6840377160) (iPhone, iPad) · [APK](https://github.com/fundacja-reborn/reapps/releases/tag/task-android-1.1.1) (Android, without Google Play) |
 
 No email required. Create an account with just a username and password. The same account works in the browser and in the apps.
 
