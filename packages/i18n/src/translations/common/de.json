@@ -12,7 +12,11 @@
       "required_description": "Diese Version der App ist veraltet und wird nicht mehr unterstützt. Aktualisieren Sie sie über den Store, um Ihre Daten weiter zu synchronisieren.",
       "open_store": "Store öffnen",
       "recommended_title": "Aktualisierung verfügbar",
-      "recommended_description": "Im Store ist eine neuere Version der App verfügbar."
+      "recommended_description": "Im Store ist eine neuere Version der App verfügbar.",
+      "continue_hint": "Bis dahin können Sie die App auf diesem Gerät weiter verwenden. Ihre Änderungen werden nach der Aktualisierung synchronisiert.",
+      "continue_without_sync": "Ohne Synchronisierung fortfahren",
+      "paused_banner": "Synchronisierung bis zur Aktualisierung der App pausiert",
+      "sync_paused": "Synchronisierung pausiert"
     }
   },
   "web_lock": {

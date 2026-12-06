@@ -12,7 +12,11 @@
       "required_description": "This version of the app is out of date and no longer supported. Update it from the store to keep your data in sync.",
       "open_store": "Open store",
       "recommended_title": "Update available",
-      "recommended_description": "A newer version of the app is available in the store."
+      "recommended_description": "A newer version of the app is available in the store.",
+      "continue_hint": "Until then, you can keep using the app on this device. Your changes will sync after the update.",
+      "continue_without_sync": "Continue without sync",
+      "paused_banner": "Sync paused until you update the app",
+      "sync_paused": "Sync paused"
     }
   },
   "web_lock": {

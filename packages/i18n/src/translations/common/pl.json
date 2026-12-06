@@ -12,7 +12,11 @@
       "required_description": "Ta wersja aplikacji jest nieaktualna i nie jest już wspierana. Zaktualizuj ją ze sklepu, aby dalej synchronizować dane.",
       "open_store": "Otwórz sklep",
       "recommended_title": "Dostępna aktualizacja",
-      "recommended_description": "Nowsza wersja aplikacji jest dostępna w sklepie."
+      "recommended_description": "Nowsza wersja aplikacji jest dostępna w sklepie.",
+      "continue_hint": "Do tego czasu możesz korzystać z aplikacji na tym urządzeniu. Zmiany zsynchronizują się po aktualizacji.",
+      "continue_without_sync": "Kontynuuj bez synchronizacji",
+      "paused_banner": "Synchronizacja wstrzymana do czasu aktualizacji aplikacji",
+      "sync_paused": "Synchronizacja wstrzymana"
     }
   },
   "web_lock": {

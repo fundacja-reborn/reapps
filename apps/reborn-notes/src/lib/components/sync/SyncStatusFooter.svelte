@@ -14,7 +14,8 @@
     AlertCircle,
     CloudUpload,
     AlertTriangle,
-    HardDrive
+    HardDrive,
+    CirclePause
   } from '@lucide/svelte';
   import { syncStatus, syncProgress, type SyncStatusType } from '$lib/stores/sync-status.store';
   import {
@@ -38,6 +39,7 @@
       manualSyncing ||
       $syncStatus.status === 'syncing' ||
       $syncStatus.status === 'offline' ||
+      $syncStatus.status === 'update_required' ||
       $syncStatus.status === 'local_only'
     )
       return;
@@ -77,6 +79,8 @@
         return AlertTriangle;
       case 'local_only':
         return HardDrive;
+      case 'update_required':
+        return CirclePause;
     }
   }
 
@@ -99,6 +103,8 @@
       case 'session_expired':
         return 'text-destructive';
       case 'local_only':
+        return 'text-muted-foreground';
+      case 'update_required':
         return 'text-muted-foreground';
     }
   }
@@ -129,6 +135,8 @@
         return $t('sync_status.session_expired');
       case 'local_only':
         return $t('sync_status.local_only');
+      case 'update_required':
+        return $t('app.update_gate.sync_paused');
     }
   }
 
@@ -139,6 +147,7 @@
   let spinning = $derived($syncStatus.status === 'syncing' || manualSyncing);
   let isClickable = $derived(
     $syncStatus.status !== 'offline' &&
+      $syncStatus.status !== 'update_required' &&
       $syncStatus.status !== 'syncing' &&
       $syncStatus.status !== 'session_expired' &&
       $syncStatus.status !== 'local_only' &&

@@ -15,7 +15,8 @@
 		AlertTriangle,
 		CloudUpload,
 		ShieldAlert,
-		HardDrive
+		HardDrive,
+		CirclePause
 	} from '@lucide/svelte';
 	import { syncStatus, type SyncStatusType } from '$lib/stores/sync-status.store';
 	import { failedOperations } from '$lib/stores/offline-operations.store';
@@ -30,6 +31,7 @@
 			isSyncing ||
 			$syncStatus.status === 'syncing' ||
 			$syncStatus.status === 'offline' ||
+			$syncStatus.status === 'update_required' ||
 			$syncStatus.status === 'auth-error'
 		)
 			return;
@@ -99,6 +101,8 @@
 				return ShieldAlert;
 			case 'local_only':
 				return HardDrive;
+			case 'update_required':
+				return CirclePause;
 		}
 	}
 
@@ -119,6 +123,8 @@
 			case 'auth-error':
 				return 'text-destructive';
 			case 'local_only':
+				return 'text-muted-foreground';
+			case 'update_required':
 				return 'text-muted-foreground';
 		}
 	}
@@ -150,6 +156,8 @@
 				return $t('sync.indicator.session_expired');
 			case 'local_only':
 				return $t('sync.indicator.local_only');
+			case 'update_required':
+				return $t('app.update_gate.sync_paused');
 		}
 	}
 
@@ -157,6 +165,7 @@
 
 	let isClickable = $derived(
 		$syncStatus.status !== 'offline' &&
+			$syncStatus.status !== 'update_required' &&
 			$syncStatus.status !== 'syncing' &&
 			$syncStatus.status !== 'auth-error' &&
 			$syncStatus.status !== 'local_only' &&

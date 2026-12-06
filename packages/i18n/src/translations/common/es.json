@@ -12,7 +12,11 @@
       "required_description": "Esta versión de la aplicación está obsoleta y ya no es compatible. Actualízala desde la tienda para seguir sincronizando tus datos.",
       "open_store": "Abrir la tienda",
       "recommended_title": "Actualización disponible",
-      "recommended_description": "Hay una versión más reciente de la aplicación disponible en la tienda."
+      "recommended_description": "Hay una versión más reciente de la aplicación disponible en la tienda.",
+      "continue_hint": "Mientras tanto, puedes seguir usando la aplicación en este dispositivo. Tus cambios se sincronizarán después de la actualización.",
+      "continue_without_sync": "Continuar sin sincronizar",
+      "paused_banner": "Sincronización en pausa hasta que actualices la aplicación",
+      "sync_paused": "Sincronización en pausa"
     }
   },
   "web_lock": {

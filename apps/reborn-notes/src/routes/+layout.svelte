@@ -41,6 +41,8 @@
   import PeriodicFolderDuplicatesDialog from '$lib/components/notes/PeriodicFolderDuplicatesDialog.svelte';
   import LocalModeWelcome from '$lib/components/LocalModeWelcome.svelte';
   import UpdateRequiredGate from '$lib/components/layout/UpdateRequiredGate.svelte';
+  import UpdatePausedBanner from '$lib/components/layout/UpdatePausedBanner.svelte';
+  import { appUpdateStore } from '$lib/stores/app-update.store';
   import { checkNativeUpdateGate } from '$lib/utils/native-app-update';
   import {
     canOpenSettingsFrom,
@@ -806,8 +808,13 @@
     style="display: contents; --rn-banner-h: {bannerStackHeight}px"
   >
     <div bind:clientHeight={bannerStackHeight}>
+      {#if __REBORN_NATIVE__}
+        <UpdatePausedBanner />
+      {/if}
+      <!-- Not while the update pause holds the server traffic: signing in
+           again could not get through (UpdatePausedBanner says why). -->
       <SessionExpiredBanner
-        visible={$sessionExpired && navigator.onLine && !$localOnly}
+        visible={$sessionExpired && navigator.onLine && !$localOnly && !$appUpdateStore.paused}
         username={$authStore.username ?? ''}
         onReAuth={reAuthenticate}
         onVerifyTotp={verifyTotpForReauth}

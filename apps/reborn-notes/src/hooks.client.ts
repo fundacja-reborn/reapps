@@ -1,6 +1,8 @@
 // First on purpose: the desktop shell's HTTP transport must be in place before
 // any other module loads (see the module).
 import '$lib/platform/desktop-transport';
+// Then the update pause, which wraps it (see the module).
+import '$lib/platform/update-pause-transport';
 import type { HandleClientError } from '@sveltejs/kit';
 import { LoggerGlobal, LOG_LEVELS } from '@reborn/utils';
 import { initializeStorage } from '@reborn/storage';

@@ -25,5 +25,13 @@ export {
   type NativeUpdateState,
   type UpdateSeverity
 } from './app-update';
+export {
+  createPauseMemory,
+  installUpdatePause,
+  isPausedRequest,
+  UPDATE_PAUSE_ERROR_MESSAGE,
+  type PauseMemory,
+  type UpdatePauseOptions
+} from './update-pause';
 export { parseBackendVersion } from './app-version';
 export { shareDeepLinkToRoute, shareViewExit, type ShareViewExit } from './deep-link';
