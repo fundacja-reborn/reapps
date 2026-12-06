@@ -1,6 +1,11 @@
 import { get } from 'svelte/store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { appUpdateStore, applyUpdateState, dismissUpdateGate } from './app-update.store';
+import {
+	appUpdateStore,
+	applyUpdateState,
+	dismissUpdateGate,
+	pausedBannerVisible
+} from './app-update.store';
 
 const network = {
 	markFailure: vi.fn(),
@@ -77,5 +82,37 @@ describe('applyUpdateState (update pause)', () => {
 		applyUpdateState({ severity: 'recommended', storeUrl: STORE_URL }, network);
 		expect(network.markFailure).not.toHaveBeenCalled();
 		expect(network.refresh).not.toHaveBeenCalled();
+	});
+});
+
+/**
+ * The banner tells why nothing syncs. In local mode (no account) nothing
+ * syncs anyway, so it stays away, except where such a user does reach for the
+ * server: signing in or creating an account.
+ */
+describe('pausedBannerVisible', () => {
+	const required = { severity: 'required' } as const;
+
+	it('shows for an account while the check says required, on any screen', () => {
+		expect(pausedBannerVisible(required, false, '/')).toBe(true);
+		expect(pausedBannerVisible(required, false, '/settings')).toBe(true);
+		expect(pausedBannerVisible(required, false, null)).toBe(true);
+	});
+
+	it.each(['ok', 'recommended'] as const)('stays hidden on %s', (severity) => {
+		expect(pausedBannerVisible({ severity }, false, '/')).toBe(false);
+		expect(pausedBannerVisible({ severity }, true, '/auth/register')).toBe(false);
+	});
+
+	it('stays hidden in local mode, where there is no sync to pause', () => {
+		expect(pausedBannerVisible(required, true, '/')).toBe(false);
+		expect(pausedBannerVisible(required, true, '/settings')).toBe(false);
+		expect(pausedBannerVisible(required, true, '/auth/lock')).toBe(false);
+		expect(pausedBannerVisible(required, true, null)).toBe(false);
+	});
+
+	it('shows in local mode on the sign-in and sign-up screens, where the pause is why they fail', () => {
+		expect(pausedBannerVisible(required, true, '/auth/login')).toBe(true);
+		expect(pausedBannerVisible(required, true, '/auth/register')).toBe(true);
 	});
 });
