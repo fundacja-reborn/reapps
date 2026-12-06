@@ -1,0 +1,30 @@
+re/task (Reborn Task) is a private, end-to-end encrypted task manager.
+
+Your tasks are encrypted on your device before they leave it. The server stores only ciphertext: it cannot read your tasks, list names or subtasks, and it does not know which tasks are done or starred. No email address, no tracking, no ads, no analytics.
+
+WORKS OFFLINE
+Everything lives on your device and syncs when you are back online. You can start without an account and keep your tasks on the device only.
+
+PLAN YOUR DAY
+- Lists, subtasks and starred tasks
+- Due dates with or without a time, and recurring tasks (daily, weekly, monthly, yearly)
+- Today, Upcoming, Overdue and No date views
+- Reminders planned on your phone: they come with the app closed, and the server never learns when
+
+FIND
+Instant search, done on your device (the server cannot search what it cannot read).
+
+SHARE PRIVATELY
+Share a read-only snapshot of a task with a link. The decryption key travels in the link fragment, so the server never sees it. Got a link? Save the task to your own lists with one tap.
+
+SECURITY
+- AES-GCM 256-bit encryption, Argon2id password hashing
+- Optional two-factor authentication (TOTP) with backup codes
+- Open source (AGPL-3.0): audit it, fork it or host your own server
+
+YOUR DATA
+Export at any time (readable JSON, encrypted backup or a password-protected portable backup). Delete your account in the app.
+
+Available in English, Polish, German, French, Spanish and Arabic.
+
+Sync needs a free account: a username and a password, nothing else. Run by Fundacja Reborn, a Polish nonprofit foundation.

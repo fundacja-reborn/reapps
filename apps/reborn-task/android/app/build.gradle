@@ -21,7 +21,14 @@ if (keystorePropertiesFile.exists()) {
 // file existing: a partial/empty keystore.properties used to make `file(null)`
 // throw "Cannot convert 'null' to File" during configuration, failing the whole
 // project evaluation (so even a debug run broke).
-def hasReleaseSigning = keystorePropertiesFile.exists() && keystoreProperties['storeFile']
+//
+// `-Preapps.unsignedApk=true` builds the release without any signature: the
+// APK published outside Google Play (guideline 62, "Kanał FOSS"), which
+// scripts/build-native-aab.mjs --with-apk then signs with apksigner and the
+// FOSS key. IzzyOnDroid rebuilds this same unsigned APK and copies our
+// signature onto it to check that the build is reproducible.
+def unsignedApk = project.findProperty('reapps.unsignedApk') == 'true'
+def hasReleaseSigning = !unsignedApk && keystorePropertiesFile.exists() && keystoreProperties['storeFile']
 
 android {
     namespace = "eu.reapps.task"
@@ -72,6 +79,15 @@ android {
             signingConfig hasReleaseSigning ? signingConfigs.release : null
         }
     }
+    // The "Dependency metadata" block AGP adds to the APK signing block is
+    // encrypted with a Google key, so nobody else can read it, and it differs
+    // between builds, which breaks reproducible builds. F-Droid and IzzyOnDroid
+    // flag it. The APK (FOSS channel) goes without it; the bundle keeps it for
+    // Play's SDK checks.
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = true
+    }
 }
 
 repositories {
@@ -94,11 +110,7 @@ dependencies {
 
 apply from: 'capacitor.build.gradle'
 
-try {
-    def servicesJSON = file('google-services.json')
-    if (servicesJSON.text) {
-        apply plugin: 'com.google.gms.google-services'
-    }
-} catch(Exception e) {
-    logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
-}
+// No google-services plugin (Capacitor's template applies it when a
+// google-services.json exists): the app uses no Firebase / FCM - reminders are
+// local notifications - and F-Droid / IzzyOnDroid flag the plugin. If push
+// from the server ever comes, FCM belongs to a Play-only variant.

@@ -1,0 +1,33 @@
+re/notes (Reborn Notes) is a private, end-to-end encrypted Markdown notebook.
+
+Your notes are encrypted on your device before they leave it. The server stores only ciphertext: it cannot read your notes, folder names, tags or even which notes are pinned. No email address, no tracking, no ads, no analytics.
+
+WORKS OFFLINE
+Everything lives on your device and syncs when you are back online. You can start without an account and keep your notes on the device only.
+
+MARKDOWN EDITOR
+- Editor with live preview, split view and syntax-highlighted code blocks
+- Tables and task lists
+- Templates and periodic notes (daily journal)
+- Version history for every note
+
+ORGANIZE AND FIND
+- Folders with colors and icons, tags, pinned and starred notes, archive
+- Instant full-text search and saved searches, done on your device (the server cannot search what it cannot read)
+
+SHARE PRIVATELY
+Share a read-only snapshot of a note with a link. The decryption key travels in the link fragment, so the server never sees it.
+
+SECURITY
+- AES-GCM 256-bit encryption, Argon2id password hashing
+- App lock with fingerprint or face unlock
+- Optional two-factor authentication (TOTP)
+- Encryption X-Ray: see a note next to the encrypted data the server stores
+- Open source (AGPL-3.0): audit it, fork it or host your own server
+
+YOUR DATA
+Export at any time (Markdown, ZIP, PDF, encrypted backup). Delete your account in the app.
+
+Available in English, Polish, German, French, Spanish and Arabic.
+
+Sync needs a free account: a username and a password, nothing else. Run by Fundacja Reborn, a Polish nonprofit foundation.

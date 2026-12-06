@@ -1,0 +1,1 @@
+Prywatne notatki Markdown szyfrowane end-to-end. Działa offline, bez śledzenia.

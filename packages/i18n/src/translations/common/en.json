@@ -10,9 +10,11 @@
     "update_gate": {
       "required_title": "Update required",
       "required_description": "This version of the app is out of date and no longer supported. Update it from the store to keep your data in sync.",
+      "required_description_foss": "This version of the app is out of date and no longer supported. To keep your data in sync, update it where you installed it from, for example F-Droid, IzzyOnDroid or Obtainium. A new version can take a few days to appear there.",
       "open_store": "Open store",
       "recommended_title": "Update available",
       "recommended_description": "A newer version of the app is available in the store.",
+      "recommended_description_foss": "A newer version of the app is available. Your app store, for example F-Droid or Obtainium, will offer it, sometimes a few days later.",
       "continue_hint": "Until then, you can keep using the app on this device. Your changes will sync after the update.",
       "continue_without_sync": "Continue without sync",
       "paused_banner": "Sync paused until you update the app",

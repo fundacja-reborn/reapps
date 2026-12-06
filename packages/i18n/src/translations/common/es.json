@@ -10,9 +10,11 @@
     "update_gate": {
       "required_title": "Actualización obligatoria",
       "required_description": "Esta versión de la aplicación está obsoleta y ya no es compatible. Actualízala desde la tienda para seguir sincronizando tus datos.",
+      "required_description_foss": "Esta versión de la aplicación está obsoleta y ya no es compatible. Para seguir sincronizando tus datos, actualízala desde donde la instalaste, por ejemplo F-Droid, IzzyOnDroid u Obtainium. Una nueva versión puede tardar unos días en aparecer allí.",
       "open_store": "Abrir la tienda",
       "recommended_title": "Actualización disponible",
       "recommended_description": "Hay una versión más reciente de la aplicación disponible en la tienda.",
+      "recommended_description_foss": "Hay una versión más reciente de la aplicación. Tu tienda de aplicaciones, por ejemplo F-Droid u Obtainium, te la ofrecerá, a veces unos días más tarde.",
       "continue_hint": "Mientras tanto, puedes seguir usando la aplicación en este dispositivo. Tus cambios se sincronizarán después de la actualización.",
       "continue_without_sync": "Continuar sin sincronizar",
       "paused_banner": "Sincronización en pausa hasta que actualices la aplicación",
