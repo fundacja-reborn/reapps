@@ -4,14 +4,18 @@
   updated (`update-pause.ts` in @reborn/platform). Shown while the update check
   says 'required': under UpdateRequiredGate until "Continue without sync", then
   at the top of the app. Not dismissible - it is the one place that says why
-  nothing syncs. Calm colours on purpose: the data is safe on the device, the
-  user only has to update. Rendered native-gated from +layout.svelte.
+  nothing syncs. Hidden in local mode (no account, nothing to sync) except on
+  the sign-in and sign-up screens (`pausedBannerVisible`). Calm colours on
+  purpose: the data is safe on the device, the user only has to update.
+  Rendered native-gated from +layout.svelte.
 -->
 <script lang="ts">
 	import { slide } from 'svelte/transition';
 	import { prefersReducedMotion } from 'svelte/motion';
 	import { CirclePause } from '@lucide/svelte';
-	import { appUpdateStore } from '$lib/stores/app-update.store';
+	import { page } from '$app/stores';
+	import { appUpdateStore, pausedBannerVisible } from '$lib/stores/app-update.store';
+	import { localOnly } from '$lib/stores/local-mode.store';
 	import { t } from '$lib/stores/i18n.store';
 
 	function openStore(url: string) {
@@ -20,7 +24,7 @@
 	}
 </script>
 
-{#if $appUpdateStore.severity === 'required'}
+{#if pausedBannerVisible($appUpdateStore, $localOnly, $page.route.id)}
 	<!-- Same frame as SessionExpiredBanner: sticky, opaque, and padded under the
 		iOS notch / Dynamic Island (env() is 0 elsewhere). -->
 	<div

@@ -42,6 +42,25 @@ export const appUpdateStore = writable<AppUpdateState>({
 	gateDismissed: false
 });
 
+/** Screens where a local-mode user talks to the server after all. */
+const ACCOUNT_ROUTES: readonly string[] = ['/auth/login', '/auth/register'];
+
+/**
+ * Whether UpdatePausedBanner shows. Always while the check says 'required',
+ * except in local mode (no account): nothing syncs there, so a banner that
+ * cannot be closed would announce a pause of something the user does not
+ * have. It comes back on the sign-in and sign-up screens, where a local-mode
+ * user does reach for the server and the pause is why that fails.
+ */
+export function pausedBannerVisible(
+	state: Pick<AppUpdateState, 'severity'>,
+	localOnly: boolean,
+	routeId: string | null
+): boolean {
+	if (state.severity !== 'required') return false;
+	return !localOnly || (routeId !== null && ACCOUNT_ROUTES.includes(routeId));
+}
+
 /** "Continue without sync": close the gate for this launch, the pause stays. */
 export function dismissUpdateGate(): void {
 	appUpdateStore.update((state) => ({ ...state, gateDismissed: true }));
