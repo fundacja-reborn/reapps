@@ -1,9 +1,16 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { SharedSnapshotTaskPayload } from '@reborn/types';
+import {
+  MAX_SUBTASK_NAME_BYTES,
+  MAX_TASK_DESCRIPTION_BYTES,
+  MAX_TASK_TITLE_BYTES,
+  type SharedSnapshotTaskPayload
+} from '@reborn/types';
 import {
   PENDING_SHARE_SAVE_TTL_MS,
   clearSharedTaskSave,
+  sharedTaskFitsLimits,
   stashSharedTaskSave,
+  subtaskFitsLimit,
   takeSharedTaskSave,
   taskFromSnapshot,
   type SharedTaskDraft
@@ -137,6 +144,43 @@ describe('taskFromSnapshot', () => {
       'Untitled'
     );
     expect(Object.keys(result).sort()).toEqual(['due_date', 'has_time', 'subtasks', 'title']);
+  });
+});
+
+describe('size limits (security audit 015, N6)', () => {
+  // 'ż' is one character but two bytes: the share schema counts characters,
+  // the task limits count UTF-8 bytes.
+  it('accepts a title and description up to their byte limits', () => {
+    expect(sharedTaskFitsLimits(draft)).toBe(true);
+    expect(
+      sharedTaskFitsLimits({
+        ...draft,
+        title: 'ż'.repeat(MAX_TASK_TITLE_BYTES / 2),
+        description: 'ż'.repeat(MAX_TASK_DESCRIPTION_BYTES / 2)
+      })
+    ).toBe(true);
+    expect(sharedTaskFitsLimits({ ...draft, description: undefined })).toBe(true);
+  });
+
+  it('refuses a title or description over its byte limit', () => {
+    expect(sharedTaskFitsLimits({ ...draft, title: 'ż'.repeat(MAX_TASK_TITLE_BYTES / 2 + 1) })).toBe(
+      false
+    );
+    expect(
+      sharedTaskFitsLimits({
+        ...draft,
+        description: 'ż'.repeat(MAX_TASK_DESCRIPTION_BYTES / 2 + 1)
+      })
+    ).toBe(false);
+  });
+
+  it('checks each subtask name against its byte limit', () => {
+    expect(subtaskFitsLimit({ title: 'ż'.repeat(MAX_SUBTASK_NAME_BYTES / 2), is_completed: false })).toBe(
+      true
+    );
+    expect(
+      subtaskFitsLimit({ title: 'ż'.repeat(MAX_SUBTASK_NAME_BYTES / 2 + 1), is_completed: false })
+    ).toBe(false);
   });
 });
 

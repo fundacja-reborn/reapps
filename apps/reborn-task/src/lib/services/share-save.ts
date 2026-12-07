@@ -15,8 +15,18 @@
  * one-shot, expires after PENDING_SHARE_SAVE_TTL_MS and dies with the app. The
  * task it becomes carries no trace of the share (no slug, URL, key or the
  * sender's source_id) - only what the recipient saw.
+ *
+ * The share schema counts characters, while the app's limits are UTF-8 bytes,
+ * so text in a multi-byte script can pass the schema and still be too long for
+ * a task (security audit 015, N6). `sharedTaskFitsLimits` and
+ * `subtaskFitsLimit` hold the draft to the limits the editor applies.
  */
-import type { SharedSnapshotTaskPayload } from '@reborn/types';
+import {
+  MAX_SUBTASK_NAME_BYTES,
+  MAX_TASK_DESCRIPTION_BYTES,
+  MAX_TASK_TITLE_BYTES,
+  type SharedSnapshotTaskPayload
+} from '@reborn/types';
 
 export interface SharedSubtaskDraft {
   title: string;
@@ -91,6 +101,29 @@ export function taskFromSnapshot(
     draft.description = payload.description;
   }
   return draft;
+}
+
+function utf8Bytes(text: string): number {
+  return new Blob([text]).size;
+}
+
+/**
+ * Whether the task's title and description fit the limits a task is held to.
+ * A draft that does not is refused: the server would reject the task.
+ */
+export function sharedTaskFitsLimits(draft: SharedTaskDraft): boolean {
+  return (
+    utf8Bytes(draft.title) <= MAX_TASK_TITLE_BYTES &&
+    utf8Bytes(draft.description ?? '') <= MAX_TASK_DESCRIPTION_BYTES
+  );
+}
+
+/**
+ * Whether a subtask's name fits its limit. One that does not is left out when
+ * the task is saved, and the recipient is told not all subtasks were saved.
+ */
+export function subtaskFitsLimit(subtask: SharedSubtaskDraft): boolean {
+  return utf8Bytes(subtask.title) <= MAX_SUBTASK_NAME_BYTES;
 }
 
 function copyDraft(draft: SharedTaskDraft): SharedTaskDraft {

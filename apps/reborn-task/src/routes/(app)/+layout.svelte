@@ -67,7 +67,11 @@
 	import { taskStore } from '@reborn/storage';
 	import { taskOperationsService } from '$lib/services/task-operations.service';
 	import { subtaskOperationsService } from '$lib/services/subtask-operations.service';
-	import { takeSharedTaskSave } from '$lib/services/share-save';
+	import {
+		sharedTaskFitsLimits,
+		subtaskFitsLimit,
+		takeSharedTaskSave
+	} from '$lib/services/share-save';
 	import { syncConflict } from '$lib/services/sync.service';
 	import { layoutStore } from '$lib/stores/layout.store';
 	import { taskListView } from '$lib/stores/task-list-view.store';
@@ -439,6 +443,14 @@
 	async function createSharedTaskIfPending(account: string, listId: string) {
 		const draft = takeSharedTaskSave(account);
 		if (!draft) return;
+		// The share view refuses an oversized task already; checked again here
+		// so nothing creates a task the server would reject (security audit 015,
+		// N6). Subtasks with a name over the limit are left out (partial toast).
+		if (!sharedTaskFitsLimits(draft)) {
+			toastStore.error($t('share.view.save_too_large'));
+			return;
+		}
+		const subtasks = draft.subtasks.filter(subtaskFitsLimit);
 		let taskId: string;
 		try {
 			taskId = await taskOperationsService.createTask(
@@ -455,9 +467,9 @@
 			return;
 		}
 		let created = 0;
-		if (draft.subtasks.length > 0) {
+		if (subtasks.length > 0) {
 			try {
-				created = await subtaskOperationsService.createSubtasks(taskId, draft.subtasks);
+				created = await subtaskOperationsService.createSubtasks(taskId, subtasks);
 			} catch {
 				created = 0;
 			}

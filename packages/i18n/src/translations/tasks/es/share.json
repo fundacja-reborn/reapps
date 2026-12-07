@@ -47,6 +47,7 @@
     "saved_toast": "Guardada en tus tareas",
     "save_failed": "No se pudo guardar la tarea compartida. Vuelve a abrir el enlace para intentarlo de nuevo.",
     "save_partial": "Se guardó la tarea, pero no todas sus subtareas.",
+    "save_too_large": "No se pudo guardar la tarea compartida: el título o la descripción es demasiado largo.",
     "untitled": "Sin título",
     "missing_key": "El enlace está incompleto - falta la clave de descifrado (tras #). Asegúrate de haber copiado toda la URL.",
     "not_found": "Este enlace no existe o ha sido revocado.",
