@@ -233,7 +233,7 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml \
   --profile with-notes up -d --build --wait
 ```
 
-The apps listen on `:4200` (task) and `:4201` (notes) on the Docker host. For SSO (shared origin → shared localStorage) put a TLS-terminating reverse proxy in front (nginx, Caddy, Traefik, Cloudflare Tunnel, …) that maps:
+The apps listen on `127.0.0.1:4200` (task) and `127.0.0.1:4201` (notes) on the Docker host, loopback only: a port Docker publishes on all interfaces stays reachable even when a host firewall such as ufw blocks it. For SSO (shared origin → shared localStorage) put a TLS-terminating reverse proxy in front (nginx, Caddy, Traefik, Cloudflare Tunnel, …) that maps:
 
 - `<PUBLIC_SITE_URL>/task/`  → `http://127.0.0.1:4200/task/`
 - `<PUBLIC_SITE_URL>/notes/` → `http://127.0.0.1:4201/notes/`

@@ -111,6 +111,7 @@ docker-compose.staging.yml
 docker-compose.localprod.yml
 docker-compose.claude.yml
 nginx/prod.conf
+nginx/prod-security-headers.conf
 nginx/staging.conf
 deploy.sh
 
