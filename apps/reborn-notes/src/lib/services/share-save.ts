@@ -13,8 +13,13 @@
  * one-shot, expires after PENDING_SHARE_SAVE_TTL_MS and dies with the app. The
  * note it becomes carries no trace of the share (no slug, URL, key or the
  * sender's source_id) - only the title and content the recipient saw.
+ *
+ * The content is someone else's Markdown, so it gets the scrub every import
+ * gets (`sanitizeMarkdownContent`) and the size limit a note is held to
+ * (security audit 015, N6).
  */
-import type { SharedSnapshotNotePayload } from '@reborn/types';
+import { MAX_NOTE_CONTENT_BYTES, type SharedSnapshotNotePayload } from '@reborn/types';
+import { sanitizeMarkdownContent } from '$lib/utils/markdown-sanitizer';
 
 export interface SharedNoteDraft {
   title: string;
@@ -37,14 +42,26 @@ let pending: PendingShareSave | null = null;
  * The note a snapshot becomes. Title: the label the recipient saw in the view
  * header (the sender's display name, which may stand in for a sensitive
  * original title), else the original title, else `untitled`. Content: the
- * shared Markdown unchanged.
+ * shared Markdown after the import scrub (no `<style>`, `<form>`, `<iframe>`,
+ * `javascript:` links or base64 images), the rest unchanged.
  */
 export function noteFromSnapshot(
   payload: Pick<SharedSnapshotNotePayload, 'title' | 'content' | 'display_name'>,
   untitled: string
 ): SharedNoteDraft {
   const title = payload.display_name?.trim() || payload.title.trim() || untitled;
-  return { title, content: payload.content };
+  return { title, content: sanitizeMarkdownContent(payload.content).sanitized };
+}
+
+/**
+ * Whether the draft fits the size a note may have: title and content together
+ * at most MAX_NOTE_CONTENT_BYTES of UTF-8, the rule the editor applies. The
+ * share schema counts characters, so text in a multi-byte script can pass it
+ * and still be too large - such a note would stay on the device, rejected by
+ * the server.
+ */
+export function sharedNoteFitsLimit(draft: SharedNoteDraft): boolean {
+  return new Blob([draft.title, draft.content]).size <= MAX_NOTE_CONTENT_BYTES;
 }
 
 /** Leave a draft for the notes view; replaces any earlier one. */

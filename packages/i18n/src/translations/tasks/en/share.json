@@ -47,6 +47,7 @@
     "saved_toast": "Saved to your tasks",
     "save_failed": "Couldn't save the shared task. Open the link again to retry.",
     "save_partial": "Saved the task, but not all of its subtasks.",
+    "save_too_large": "Couldn't save the shared task: its title or description is too long.",
     "untitled": "Untitled",
     "missing_key": "The link is incomplete - the decryption key (after #) is missing. Make sure you copied the entire URL.",
     "not_found": "This share does not exist or was revoked.",

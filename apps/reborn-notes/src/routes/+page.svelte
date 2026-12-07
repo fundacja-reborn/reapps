@@ -90,10 +90,10 @@
   import { foldersStore } from '$lib/stores/folders.store';
   import { tagsStore } from '$lib/stores/tags.store';
   import { savedSearchesStore } from '$lib/stores/saved-searches.store';
-  import type { SavedSearchDecrypted } from '@reborn/types';
+  import { MAX_NOTE_CONTENT_BYTES, type SavedSearchDecrypted } from '@reborn/types';
   import { defaultNoteTitle } from '$lib/utils/date-format';
   import { resolveNewNoteFolder } from '$lib/utils/new-note-folder';
-  import { takeSharedNoteSave } from '$lib/services/share-save';
+  import { sharedNoteFitsLimit, takeSharedNoteSave } from '$lib/services/share-save';
   import {
     appSettings,
     dateFormat,
@@ -2310,6 +2310,16 @@
   async function createSharedNoteIfPending(account: string | null): Promise<string | null> {
     const draft = takeSharedNoteSave(account);
     if (!draft) return null;
+    // The share view refuses an oversized note already; checked again here so
+    // nothing creates a note the server would reject (security audit 015, N6).
+    if (!sharedNoteFitsLimit(draft)) {
+      toastStore.error(
+        $t('share.view.save_too_large', {
+          values: { max: Math.round(MAX_NOTE_CONTENT_BYTES / 1000) }
+        })
+      );
+      return null;
+    }
     try {
       const folderId = resolveNewNoteFolder(undefined, get(newNoteFolderId), (id) =>
         flattenFolderTree(get(foldersStore)).some((f) => f.id === id)

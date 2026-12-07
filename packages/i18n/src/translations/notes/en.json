@@ -1590,6 +1590,7 @@
       "back_to_app": "Back to {app}",
       "saved_toast": "Saved to your notes",
       "save_failed": "Couldn't save the shared note. Open the link again to retry.",
+      "save_too_large": "Couldn't save the shared note: it is over {max} KB.",
       "untitled": "Untitled",
       "missing_key": "The link is incomplete - the decryption key (after #) is missing. Make sure you copied the entire URL.",
       "not_found": "This share does not exist or was revoked.",

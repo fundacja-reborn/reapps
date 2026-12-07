@@ -7,7 +7,7 @@
   import { afterNavigate } from '$app/navigation';
   import { goto } from '$lib/utils/navigation';
   import { page } from '$app/stores';
-  import { Button, Input, Card } from '@reborn/ui';
+  import { Button, Input, Card, toastStore } from '@reborn/ui';
   import {
     AlertCircle,
     AlertOctagon,
@@ -29,7 +29,11 @@
   import { get } from 'svelte/store';
   import { t, locale } from '$lib/stores/i18n.store';
   import { user } from '$lib/stores/auth.store';
-  import { stashSharedTaskSave, taskFromSnapshot } from '$lib/services/share-save';
+  import {
+    sharedTaskFitsLimits,
+    stashSharedTaskSave,
+    taskFromSnapshot
+  } from '$lib/services/share-save';
   import { intlLocale } from '@reborn/i18n';
   import TaskSnapshotView from '$lib/components/tasks/TaskSnapshotView.svelte';
   import { formatSnapshotDueDate } from '$lib/services/task-formatting.service';
@@ -194,14 +198,18 @@
   // lists are loaded - right away, or after the lock / login screen the auth
   // guard puts up - and opens it. No second fetch, so a share limited to one
   // open still saves. The account the app is on rides along, so the draft is
-  // dropped if a different account unlocks.
+  // dropped if a different account unlocks. A task whose title or description
+  // is over the limit is refused here, while the recipient still has it open
+  // (the app layout checks again before creating it).
   function handleSaveToTasks() {
     if (!taskPayload || saving) return;
+    const draft = taskFromSnapshot(taskPayload, $t('share.view.untitled'));
+    if (!sharedTaskFitsLimits(draft)) {
+      toastStore.error($t('share.view.save_too_large'));
+      return;
+    }
     saving = true;
-    stashSharedTaskSave(
-      taskFromSnapshot(taskPayload, $t('share.view.untitled')),
-      get(user)?.id ?? null
-    );
+    stashSharedTaskSave(draft, get(user)?.id ?? null);
     void goto('/', { replaceState: true });
   }
 

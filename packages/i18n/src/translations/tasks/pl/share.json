@@ -47,6 +47,7 @@
     "saved_toast": "Zapisano w Twoich zadaniach",
     "save_failed": "Nie udało się zapisać udostępnionego zadania. Otwórz link ponownie, aby spróbować jeszcze raz.",
     "save_partial": "Zapisano zadanie, ale nie wszystkie jego podzadania.",
+    "save_too_large": "Nie udało się zapisać udostępnionego zadania: tytuł albo opis jest za długi.",
     "untitled": "Bez tytułu",
     "missing_key": "Link jest niekompletny - brakuje klucza deszyfrującego (po znaku #). Sprawdź, czy skopiowano cały adres URL.",
     "not_found": "Udostępnienie nie istnieje lub zostało odwołane.",

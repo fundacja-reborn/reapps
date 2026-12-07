@@ -6,7 +6,7 @@
   import { API_BASE } from '$lib/utils/api-base';
   import { copyText } from '$lib/utils/clipboard';
   import { page } from '$app/stores';
-  import { Button, Input, Card } from '@reborn/ui';
+  import { Button, Input, Card, toastStore } from '@reborn/ui';
   import {
     AlertCircle,
     AlertOctagon,
@@ -34,13 +34,18 @@
     parseShareFragment
   } from '@reborn/crypto';
   import {
+    MAX_NOTE_CONTENT_BYTES,
     SharedSnapshotPayloadSchema,
     type SharedSnapshotPayload,
     type SharePublicResponse
   } from '@reborn/types';
   import { shareViewExit, type ShareViewExit } from '@reborn/platform';
   import { authStore } from '$lib/stores/auth.store';
-  import { noteFromSnapshot, stashSharedNoteSave } from '$lib/services/share-save';
+  import {
+    noteFromSnapshot,
+    sharedNoteFitsLimit,
+    stashSharedNoteSave
+  } from '$lib/services/share-save';
   import NoteSnapshotView from '$lib/components/notes/NoteSnapshotView.svelte';
   import ShareGate from '$lib/components/notes/ShareGate.svelte';
 
@@ -166,14 +171,22 @@
   // note once the notes are unlocked - right away, or after the lock / login
   // screen the auth guard puts up. No second fetch, so a share limited to one
   // open still saves. The account the app is on rides along, so the draft is
-  // dropped if a different account unlocks.
+  // dropped if a different account unlocks. A note over the size limit is
+  // refused here, while the recipient still has it open (the notes view checks
+  // again before creating it).
   function handleSaveToNotes() {
     if (!notePayload || saving) return;
+    const draft = noteFromSnapshot(notePayload, $t('share.view.untitled'));
+    if (!sharedNoteFitsLimit(draft)) {
+      toastStore.error(
+        $t('share.view.save_too_large', {
+          values: { max: Math.round(MAX_NOTE_CONTENT_BYTES / 1000) }
+        })
+      );
+      return;
+    }
     saving = true;
-    stashSharedNoteSave(
-      noteFromSnapshot(notePayload, $t('share.view.untitled')),
-      get(authStore).userId
-    );
+    stashSharedNoteSave(draft, get(authStore).userId);
     void goto('/', { replaceState: true });
   }
 

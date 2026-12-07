@@ -133,7 +133,7 @@ export function createMarkdownListRenderers(): {
   };
 }
 
-const IMAGE_ICON_SVG =
+export const IMAGE_ICON_SVG =
   '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>';
 const BLOCKED_ICON_SVG =
   '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>';
@@ -212,7 +212,7 @@ export function createMarkdownImageRenderer(translate: (key: string) => string):
  * whatever the UI locale; a list or a quote takes the direction of its first
  * line so its markers / border stay on one side.
  */
-const AUTO_DIR_BLOCKS = new Set(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'blockquote', 'table', 'dl']);
+export const AUTO_DIR_BLOCKS: ReadonlySet<string> = new Set(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'blockquote', 'table', 'dl']);
 
 /** Elements without a closing tag in the HTML serialization. */
 const VOID_ELEMENTS = new Set([
@@ -242,6 +242,9 @@ const TAG =
  * the quote-aware TAG pattern - a plain tag scan is safe. An explicit `dir` in the note's own HTML is kept and its
  * subtree left alone. Code blocks are pinned to `dir="ltr"` by the code
  * renderer, which also keeps their contents out of this pass.
+ *
+ * Used by the PDF export. The preview applies the same rule on the sanitized
+ * nodes (`applyBlockDirectionToTree` in preview-sanitize.ts).
  */
 export function applyBlockDirection(html: string): string {
   // One entry per open element: does it (or an ancestor) already set a direction?

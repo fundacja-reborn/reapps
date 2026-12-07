@@ -1,7 +1,6 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import { Marked, type Tokens, type RendererObject } from 'marked';
-  import DOMPurify from 'dompurify';
 
   import { t } from '$lib/stores/i18n.store';
   import type { ImageLoadMode } from '@reborn/storage';
@@ -18,9 +17,10 @@
   } from '$lib/utils/source-line';
   import {
     createMarkdownListRenderers,
-    createMarkdownImageRenderer,
-    applyBlockDirection
+    createMarkdownImageRenderer
   } from '$lib/utils/markdown-to-html';
+  import { NOTE_LINK_RE, sanitizePreviewHtml } from '$lib/utils/preview-sanitize';
+  import { newTabLinkUrl } from '$lib/utils/preview-link';
   import { extractHeadings, assignHeadingSlugs } from '$lib/utils/heading-outline';
   import { scrollToHeading } from '$lib/utils/heading-scroll';
   import { hasToc, tocInnerMarkdown, toEditableTocBlock } from '$lib/utils/toc';
@@ -46,30 +46,6 @@
   const TOC_REMOVE_ICON =
     '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>';
 
-  // `note:UUID` with an optional `#heading-slug` anchor. Group 1 = UUID,
-  // group 2 = anchor (without the `#`), undefined when there is none.
-  const NOTE_LINK_RE =
-    /^note:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:#(.+))?$/i;
-
-  const ALLOWED_URI =
-    /^(?:(?:(?:f|ht)tps?|mailto|tel|callto|sms|cid|xmpp|note):|[^a-z]|[a-z+.\-]+(?:[^a-z+.\-:]|$))/i; // eslint-disable-line no-useless-escape
-
-  DOMPurify.addHook('afterSanitizeAttributes', (node) => {
-    if (node.tagName === 'A') {
-      const href = node.getAttribute('href') || '';
-      if (NOTE_LINK_RE.test(href)) {
-        node.setAttribute('data-note-link', 'true');
-      }
-    }
-  });
-
-  function sanitize(html: string): string {
-    return DOMPurify.sanitize(html, {
-      USE_PROFILES: { html: true, svg: true },
-      ALLOWED_URI_REGEXP: ALLOWED_URI
-    });
-  }
-
   let {
     content = '',
     class: className = '',
@@ -78,6 +54,7 @@
     // eslint-disable-next-line no-useless-assignment -- $bindable prop default (set by parent via bind:), not dead
     contentEl = $bindable<HTMLElement | null>(null),
     imageLoadMode = 'ask' as ImageLoadMode,
+    sharedContent = false,
     preserveBlankLines = true,
     loadAllImagesHint,
     settingsLinkLabel,
@@ -105,6 +82,12 @@
      */
     contentEl?: HTMLElement | null;
     imageLoadMode?: ImageLoadMode;
+    /**
+     * The content is someone else's - the shared note view. Its `style`
+     * attributes are dropped too; the owner's own notes keep them (coloured
+     * text). Style elements never render anywhere (preview-sanitize.ts).
+     */
+    sharedContent?: boolean;
     /**
      * Keep extra blank lines between blocks as empty lines (issue #549) instead
      * of collapsing them the way plain Markdown does. On by default - which is
@@ -307,6 +290,10 @@
   // Tokens of the latest render - kept so we can stamp `data-source-line`
   // on the matching DOM children after `{@html}` commits the new HTML.
   let lastTokens: import('marked').Token[] = [];
+  // Load-button placeholders the image gate put in for the note's own HTML
+  // (images, video, audio) in the latest render; the Markdown image renderer
+  // counts its own. Set inside the html derivation, like lastTokens.
+  let htmlAskPlaceholders = 0;
 
   const html = $derived.by(() => {
     // Reactive deps:
@@ -329,6 +316,7 @@
     resetListCounters();
     if (!content) {
       lastTokens = [];
+      htmlAskPlaceholders = 0;
       return '';
     }
     // Owner-editable preview: render a managed TOC block as one atomic <nav>
@@ -347,27 +335,23 @@
     // setting re-renders. The stamps are picked up by the shared renderer.
     if (preserveBlankLines) markExtraBlankLines(tokens);
     lastTokens = tokens;
-    const raw = sanitize(md.parser(tokens) as string);
-    // Wrap each rendered table in a horizontally-scrollable container so wide
-    // tables (long unbreakable identifiers like `MAX_ENCRYPTED_FOO_BYTES`)
-    // get their own scrollbar next to the table itself, instead of forcing
-    // horizontal scroll on the entire preview where the scrollbar lands at
-    // the bottom of the whole note - far from the offending row. Mirrors the
-    // <pre> overflow-x:auto pattern. marked's GFM output emits a bare
-    // `<table>` with no attributes, so a literal replace is safe.
-    const tableWrapped = raw
-      .replace(/<table>/g, '<div class="table-wrap"><table>')
-      .replace(/<\/table>/g, '</table></div>');
     // Note links render with their authored label, exactly as written - same as
     // Live Preview, the shared snapshot and exported Markdown. We deliberately do
     // NOT swap the label for the target note's current title: that clobbered
     // custom labels and heading-anchor link text (`[localhost](note:UUID#slug)`
     // showed the note title instead). The authored label is the source of truth.
     //
-    // Last: per-block direction (dir="auto") for RTL/LTR content. After the
-    // table wrap above (it matches the bare `<table>`), on sanitized output -
-    // see applyBlockDirection for why a regex is safe there.
-    return applyBlockDirection(tableWrapped);
+    // The image gate for the note's own HTML, the table scroll wrapper and
+    // per-block direction (dir="auto") are applied on the sanitized nodes
+    // inside sanitizePreviewHtml - never by rewriting the sanitized string
+    // (preview-sanitize.ts explains why).
+    const rendered = sanitizePreviewHtml(md.parser(tokens) as string, {
+      imageLoadMode,
+      sharedContent,
+      translate: (key) => $t(key)
+    });
+    htmlAskPlaceholders = rendered.askPlaceholders;
+    return rendered.html;
   });
 
   // After {@html html} commits to the DOM, stamp top-level children with
@@ -447,9 +431,21 @@
   }
 
   function loadImage(placeholder: HTMLElement) {
-    const src = placeholder.dataset.src!;
+    const src = placeholder.dataset.src;
+    if (!src) return;
     const alt = placeholder.dataset.alt || '';
     const title = placeholder.dataset.title || '';
+    // Video and audio written as HTML in the note (preview-sanitize.ts).
+    const kind = placeholder.dataset.kind;
+    if (kind === 'video' || kind === 'audio') {
+      const media = document.createElement(kind);
+      media.src = src;
+      media.controls = true;
+      if (title) media.title = title;
+      media.style.maxWidth = '100%';
+      placeholder.replaceWith(media);
+      return;
+    }
     const img = document.createElement('img');
     img.src = src;
     img.alt = alt;
@@ -572,7 +568,7 @@
     // privacy hint) so the hint doesn't linger after images are loaded.
     if (target.closest('.load-all-images-btn')) {
       e.preventDefault();
-      const placeholders = containerEl.querySelectorAll('.image-placeholder');
+      const placeholders = containerEl.querySelectorAll('.image-placeholder[data-src]');
       placeholders.forEach((p) => loadImage(p as HTMLElement));
       target.closest('.load-all-images-row')?.remove();
       return;
@@ -617,16 +613,19 @@
       return;
     }
 
-    if (href.startsWith('http://') || href.startsWith('https://')) {
+    // Any link to another origin (`//host` included) opens in a new tab.
+    const newTabUrl = newTabLinkUrl(href, window.location.href);
+    if (newTabUrl) {
       e.preventDefault();
-      window.open(href, '_blank', 'noopener,noreferrer');
+      window.open(newTabUrl, '_blank', 'noopener,noreferrer');
     }
   }
 
   // Show the "Load all images" button only when the render actually emitted
   // per-image Load buttons. `renderImage` increments its placeholder counter
   // exactly once per ask-mode external image, and marked never calls it for
-  // image syntax inside inline code or fenced blocks - so the count mirrors
+  // image syntax inside inline code or fenced blocks; the image gate counts
+  // the placeholders it put in for the note's own HTML - so the count mirrors
   // what is shown beneath the banner. Reading `html` registers the parse as a
   // dependency and forces it to run first, populating the counter before we
   // read it. We deliberately do NOT scan the rendered HTML for the placeholder
@@ -635,7 +634,7 @@
   // a counter driven by the renderer cannot be spoofed by content.
   const hasImagePlaceholders = $derived.by(() => {
     void html;
-    return getAskPlaceholderCount() > 0;
+    return getAskPlaceholderCount() + htmlAskPlaceholders > 0;
   });
 </script>
 
@@ -1299,7 +1298,7 @@
     border-top: 1px solid var(--border);
   }
 
-  /* Tables sit inside `.table-wrap` (see $derived html). The wrapper owns the
+  /* Tables sit inside `.table-wrap` (sanitizePreviewHtml). The wrapper owns the
      horizontal scroll so a row of long unbreakable tokens (file paths,
      SCREAMING_SNAKE constants) gets its own scrollbar attached to the table,
      not stranded at the bottom of the whole preview. */
