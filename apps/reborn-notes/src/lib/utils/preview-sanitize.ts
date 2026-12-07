@@ -6,9 +6,17 @@
  * DOMPurify instance of its own and comes back as nodes in DOMPurify's inert
  * scratch document (nothing there loads or runs). Everything the preview adds
  * after sanitizing is done on those nodes:
+ *  - the image gate: unless images load always, nothing in the note's own HTML
+ *    fetches from the network before the reader asks for it (see
+ *    `gateExternalResources`),
  *  - the horizontal-scroll wrapper around each table,
  *  - per-block text direction (`dir="auto"`),
  * and the result is serialized once, at the end.
+ *
+ * CSS from a note: `<style>` never renders - it would apply to the whole app
+ * while the note is shown, not just to the preview (decision 2026-12-07,
+ * security audit 015, S1). The `style` attribute stays in the owner's own
+ * notes (coloured text) and is dropped from someone else's (`sharedContent`).
  *
  * Never rewrite sanitized HTML as text (`.replace` on the string). Engines
  * that do not escape `<` / `>` in serialized attribute values (older WebKit,
@@ -17,7 +25,8 @@
  * and turn the rest of the value into real elements (security audit 015, S2).
  */
 import DOMPurify, { type DOMPurify as Purifier } from 'dompurify';
-import { AUTO_DIR_BLOCKS } from './markdown-to-html';
+import type { ImageLoadMode } from '@reborn/storage';
+import { AUTO_DIR_BLOCKS, IMAGE_ICON_SVG } from './markdown-to-html';
 
 // `note:UUID` with an optional `#heading-slug` anchor. Group 1 = UUID,
 // group 2 = anchor (without the `#`), undefined when there is none.
@@ -45,6 +54,153 @@ function getPurifier(): Purifier {
   });
   purifier = instance;
   return instance;
+}
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+/**
+ * CSS that can make the browser fetch something: `url(...)` other than a
+ * reference into the page (`url(#id)`), the image functions that take a plain
+ * string, `@import`, and any backslash - a CSS escape can spell `url` so that
+ * a plain search would miss it. Erring on the side of "fetches" costs at most
+ * a dropped style.
+ */
+const CSS_FETCH =
+  /url\s*\(\s*(?!['"]?\s*#)|(?:image-set|image|cross-fade|element|src)\s*\(|@import|\\/i;
+
+export function cssFetches(css: string): boolean {
+  return CSS_FETCH.test(css);
+}
+
+/** `data:` and `blob:` sources are already in the page: nothing to fetch. */
+function isInlineSource(url: string): boolean {
+  return /^\s*(?:data|blob):/i.test(url);
+}
+
+/** The first URL of a `srcset`, or '' when it has none the allowlist passes. */
+function firstSrcsetUrl(srcset: string | null): string {
+  const first = (srcset ?? '').trim().split(/\s+/)[0]?.replace(/,$/, '') ?? '';
+  return first && PREVIEW_ALLOWED_URI.test(first) ? first : '';
+}
+
+type PlaceholderKind = 'img' | 'video' | 'audio';
+
+/**
+ * The click-to-load placeholder the Markdown image renderer shows
+ * (`createMarkdownImageRenderer`), built on nodes. A `span` - it often sits
+ * inside a paragraph, where a `div` would split the paragraph when the
+ * browser parses the HTML again; the classes give it the same look.
+ */
+function buildPlaceholder(
+  doc: Document,
+  url: string,
+  details: { alt: string; title: string; kind: PlaceholderKind },
+  loadLabel: string | null
+): HTMLElement {
+  const box = doc.createElement('span');
+  box.className = 'image-placeholder';
+  box.setAttribute('data-src', url);
+  if (details.alt) box.setAttribute('data-alt', details.alt);
+  if (details.title) box.setAttribute('data-title', details.title);
+  if (details.kind !== 'img') box.setAttribute('data-kind', details.kind);
+  const icon = doc.createElement('span');
+  icon.className = 'image-placeholder-icon';
+  icon.innerHTML = IMAGE_ICON_SVG; // trusted constant
+  const label = doc.createElement('span');
+  label.className = 'image-placeholder-url';
+  label.textContent = url;
+  box.append(icon, label);
+  if (loadLabel !== null) {
+    const button = doc.createElement('button');
+    button.type = 'button';
+    button.className = 'image-placeholder-load';
+    button.textContent = loadLabel;
+    box.append(button);
+  }
+  return box;
+}
+
+/**
+ * The image gate for the note's own HTML (security audit 015, S1). The
+ * Markdown image syntax is gated by the image renderer; this covers what
+ * marked passes through as raw HTML. In `ask` and `never` mode:
+ *  - `<img>` (`src` or `srcset`), `<video>` and `<audio>` become the
+ *    placeholder - with the Load button in `ask` mode;
+ *  - `<source>` and `<track>` go (the placeholder loads one URL);
+ *  - the `src` of `<input type="image">` and every `background` attribute go;
+ *  - SVG references outside the page (`<image href>`, `<use href>`) and SVG
+ *    attributes with fetching CSS go (links in `<svg><a>` stay);
+ *  - a `style` attribute with fetching CSS goes.
+ * `data:` and `blob:` sources stay: they are already in the page.
+ * Returns how many placeholders with a Load button it added.
+ */
+function gateExternalResources(
+  root: DocumentFragment,
+  mode: ImageLoadMode,
+  translate: (key: string) => string
+): number {
+  if (mode === 'always') return 0;
+  const doc = root.ownerDocument;
+  const loadLabel = mode === 'ask' ? translate('editor.image_load') : null;
+  let withLoad = 0;
+  const gate = (el: Element, url: string, kind: PlaceholderKind) => {
+    const details = {
+      alt: el.getAttribute('alt') ?? '',
+      title: el.getAttribute('title') ?? '',
+      kind
+    };
+    el.replaceWith(buildPlaceholder(doc, url, details, loadLabel));
+    if (loadLabel !== null) withLoad++;
+  };
+
+  // Document order: a <video> comes before its <source> children, so it reads
+  // them before they go. Elements already replaced are simply detached.
+  for (const el of Array.from(root.querySelectorAll('*'))) {
+    const style = el.getAttribute('style');
+    if (style !== null && cssFetches(style)) el.removeAttribute('style');
+    el.removeAttribute('background');
+
+    if (el.namespaceURI === SVG_NS) {
+      for (const name of el.getAttributeNames()) {
+        const value = el.getAttribute(name) ?? '';
+        const outsideRef =
+          (name === 'href' || name === 'xlink:href') &&
+          el.localName !== 'a' &&
+          !value.trim().startsWith('#');
+        if (outsideRef || cssFetches(value)) el.removeAttribute(name);
+      }
+      continue;
+    }
+
+    switch (el.localName) {
+      case 'img': {
+        const src = el.getAttribute('src') ?? '';
+        const url = src && !isInlineSource(src) ? src : firstSrcsetUrl(el.getAttribute('srcset'));
+        if (url) gate(el, url, 'img');
+        else el.removeAttribute('srcset');
+        break;
+      }
+      case 'video':
+      case 'audio': {
+        const src =
+          el.getAttribute('src') || el.querySelector('source[src]')?.getAttribute('src') || '';
+        if (src && !isInlineSource(src)) {
+          gate(el, src, el.localName === 'video' ? 'video' : 'audio');
+        } else {
+          el.removeAttribute('poster');
+        }
+        break;
+      }
+      case 'source':
+      case 'track':
+        el.remove();
+        break;
+      case 'input':
+        el.removeAttribute('src');
+        break;
+    }
+  }
+  return withLoad;
 }
 
 /**
@@ -85,20 +241,46 @@ export function applyBlockDirectionToTree(root: ParentNode): void {
   }
 }
 
+export interface PreviewSanitizeOptions {
+  /** The image setting. Anything but `always` gates the note's own HTML too. */
+  imageLoadMode: ImageLoadMode;
+  /**
+   * The content is someone else's (a shared note): `style` attributes are
+   * dropped as well. The owner's own notes keep them.
+   */
+  sharedContent: boolean;
+  /** Resolves i18n keys (the placeholder's Load button). */
+  translate: (key: string) => string;
+}
+
+export interface PreviewHtml {
+  /** The HTML for `{@html}`. */
+  html: string;
+  /** Placeholders with a Load button the gate added (for "Load all images"). */
+  askPlaceholders: number;
+}
+
 /**
  * Sanitizes the preview's HTML and applies the preview's own changes on the
- * sanitized nodes (see the module comment). Returns the HTML for `{@html}`.
+ * sanitized nodes (see the module comment).
  */
-export function sanitizePreviewHtml(html: string): string {
+export function sanitizePreviewHtml(html: string, options: PreviewSanitizeOptions): PreviewHtml {
   const fragment = getPurifier().sanitize(html, {
     USE_PROFILES: { html: true, svg: true },
     ALLOWED_URI_REGEXP: PREVIEW_ALLOWED_URI,
+    FORBID_TAGS: ['style'],
+    FORBID_ATTR: options.sharedContent ? ['style'] : [],
     RETURN_DOM_FRAGMENT: true
   });
-  if (!fragment) return '';
+  if (!fragment) return { html: '', askPlaceholders: 0 };
+  const askPlaceholders = gateExternalResources(
+    fragment,
+    options.imageLoadMode,
+    options.translate
+  );
   wrapTables(fragment);
   applyBlockDirectionToTree(fragment);
   const holder = fragment.ownerDocument.createElement('div');
   holder.append(fragment);
-  return holder.innerHTML;
+  return { html: holder.innerHTML, askPlaceholders };
 }

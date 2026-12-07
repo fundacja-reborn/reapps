@@ -101,7 +101,7 @@ The server sees the **structural graph** (which tasks belong to which list, whic
 - **Ownership verification on every data endpoint** - all CRUD operations filter by `user_id` from the authenticated JWT; no endpoint relies on client-supplied user IDs (IDOR-safe by design, verified across all 47 API endpoints)
 - **Auth middleware** in both applications' server hooks validates JWT on every protected request
 - Centralized request validation using **Zod** schemas (`validateBody()`) applied to all data endpoints (tasks, notes, folders, tags, subtasks, push subscriptions)
-- HTML output from Markdown rendering sanitized via **DOMPurify** with restricted URI schemes
+- HTML output from Markdown rendering sanitized via **DOMPurify** with restricted URI schemes; `<style>` elements never render, and external images, media and CSS `url()` written as HTML wait behind the same "ask before loading" setting as Markdown images
 
 ### Sync integrity
 
@@ -136,6 +136,8 @@ Markdown content imported from external sources (`.md` files, Obsidian vault fol
 - **Dangerous HTML tags** (`<script>`, `<iframe>`, `<object>`, `<embed>`, `<form>`, `<input>`, `<style>`, `<link>`) - removed entirely
 - **Unsafe URI schemes** in links (`javascript:`, `vbscript:`, `data:text/html:`) - stripped (link text preserved)
 - **Tags from frontmatter** - validated against safe character whitelist, length-limited
+
+The same sanitization runs when a recipient saves a shared note to their own notes ("Save to my notes"), and a shared note or task over the app's size limits is refused rather than saved.
 
 Additionally, base64 data URIs are blocked at all editor entry points (image dialog, paste, drop) and render as a warning placeholder in the preview. This is a defense-in-depth measure - DOMPurify protects at the rendering stage, but sanitizing at input prevents dangerous content from being persisted.
 

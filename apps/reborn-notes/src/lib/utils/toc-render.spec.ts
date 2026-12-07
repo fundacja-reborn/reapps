@@ -15,7 +15,9 @@ import { createMarkdownListRenderers } from './markdown-to-html';
 import { annotateTopLevelLines, type AnnotatedToken } from './source-line';
 import { sanitizePreviewHtml } from './preview-sanitize';
 
-const sanitize = (html: string): string => sanitizePreviewHtml(html);
+const sanitize = (html: string): string =>
+  sanitizePreviewHtml(html, { imageLoadMode: 'ask', sharedContent: false, translate: (k) => k })
+    .html;
 
 const md = new Marked({ gfm: true, breaks: true });
 const tocMd = new Marked({ gfm: true, breaks: true });

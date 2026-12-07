@@ -40,10 +40,12 @@
        recipient) is the one whose IP leaks to image hosts, so the decision to
        fetch belongs to them, not the sender. Defense-in-depth per audit O34.
        `loadAllImagesHint` surfaces the *why* for non-technical viewers right
-       next to the "Load all images" button. -->
+       next to the "Load all images" button. `sharedContent`: the sender's
+       `style` attributes are dropped (security audit 015, S1). -->
   <MarkdownPreview
     content={payload.content}
     imageLoadMode="ask"
+    sharedContent
     loadAllImagesHint={$t('share.view.images_privacy_note')}
   />
 </article>

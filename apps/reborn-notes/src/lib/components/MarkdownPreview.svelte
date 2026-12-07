@@ -54,6 +54,7 @@
     // eslint-disable-next-line no-useless-assignment -- $bindable prop default (set by parent via bind:), not dead
     contentEl = $bindable<HTMLElement | null>(null),
     imageLoadMode = 'ask' as ImageLoadMode,
+    sharedContent = false,
     preserveBlankLines = true,
     loadAllImagesHint,
     settingsLinkLabel,
@@ -81,6 +82,12 @@
      */
     contentEl?: HTMLElement | null;
     imageLoadMode?: ImageLoadMode;
+    /**
+     * The content is someone else's - the shared note view. Its `style`
+     * attributes are dropped too; the owner's own notes keep them (coloured
+     * text). Style elements never render anywhere (preview-sanitize.ts).
+     */
+    sharedContent?: boolean;
     /**
      * Keep extra blank lines between blocks as empty lines (issue #549) instead
      * of collapsing them the way plain Markdown does. On by default - which is
@@ -283,6 +290,10 @@
   // Tokens of the latest render - kept so we can stamp `data-source-line`
   // on the matching DOM children after `{@html}` commits the new HTML.
   let lastTokens: import('marked').Token[] = [];
+  // Load-button placeholders the image gate put in for the note's own HTML
+  // (images, video, audio) in the latest render; the Markdown image renderer
+  // counts its own. Set inside the html derivation, like lastTokens.
+  let htmlAskPlaceholders = 0;
 
   const html = $derived.by(() => {
     // Reactive deps:
@@ -305,6 +316,7 @@
     resetListCounters();
     if (!content) {
       lastTokens = [];
+      htmlAskPlaceholders = 0;
       return '';
     }
     // Owner-editable preview: render a managed TOC block as one atomic <nav>
@@ -329,10 +341,17 @@
     // custom labels and heading-anchor link text (`[localhost](note:UUID#slug)`
     // showed the note title instead). The authored label is the source of truth.
     //
-    // The table scroll wrapper and per-block direction (dir="auto") are added
-    // on the sanitized nodes inside sanitizePreviewHtml - never by rewriting
-    // the sanitized string (preview-sanitize.ts explains why).
-    return sanitizePreviewHtml(md.parser(tokens) as string);
+    // The image gate for the note's own HTML, the table scroll wrapper and
+    // per-block direction (dir="auto") are applied on the sanitized nodes
+    // inside sanitizePreviewHtml - never by rewriting the sanitized string
+    // (preview-sanitize.ts explains why).
+    const rendered = sanitizePreviewHtml(md.parser(tokens) as string, {
+      imageLoadMode,
+      sharedContent,
+      translate: (key) => $t(key)
+    });
+    htmlAskPlaceholders = rendered.askPlaceholders;
+    return rendered.html;
   });
 
   // After {@html html} commits to the DOM, stamp top-level children with
@@ -412,9 +431,21 @@
   }
 
   function loadImage(placeholder: HTMLElement) {
-    const src = placeholder.dataset.src!;
+    const src = placeholder.dataset.src;
+    if (!src) return;
     const alt = placeholder.dataset.alt || '';
     const title = placeholder.dataset.title || '';
+    // Video and audio written as HTML in the note (preview-sanitize.ts).
+    const kind = placeholder.dataset.kind;
+    if (kind === 'video' || kind === 'audio') {
+      const media = document.createElement(kind);
+      media.src = src;
+      media.controls = true;
+      if (title) media.title = title;
+      media.style.maxWidth = '100%';
+      placeholder.replaceWith(media);
+      return;
+    }
     const img = document.createElement('img');
     img.src = src;
     img.alt = alt;
@@ -537,7 +568,7 @@
     // privacy hint) so the hint doesn't linger after images are loaded.
     if (target.closest('.load-all-images-btn')) {
       e.preventDefault();
-      const placeholders = containerEl.querySelectorAll('.image-placeholder');
+      const placeholders = containerEl.querySelectorAll('.image-placeholder[data-src]');
       placeholders.forEach((p) => loadImage(p as HTMLElement));
       target.closest('.load-all-images-row')?.remove();
       return;
@@ -593,7 +624,8 @@
   // Show the "Load all images" button only when the render actually emitted
   // per-image Load buttons. `renderImage` increments its placeholder counter
   // exactly once per ask-mode external image, and marked never calls it for
-  // image syntax inside inline code or fenced blocks - so the count mirrors
+  // image syntax inside inline code or fenced blocks; the image gate counts
+  // the placeholders it put in for the note's own HTML - so the count mirrors
   // what is shown beneath the banner. Reading `html` registers the parse as a
   // dependency and forces it to run first, populating the counter before we
   // read it. We deliberately do NOT scan the rendered HTML for the placeholder
@@ -602,7 +634,7 @@
   // a counter driven by the renderer cannot be spoofed by content.
   const hasImagePlaceholders = $derived.by(() => {
     void html;
-    return getAskPlaceholderCount() > 0;
+    return getAskPlaceholderCount() + htmlAskPlaceholders > 0;
   });
 </script>
 
