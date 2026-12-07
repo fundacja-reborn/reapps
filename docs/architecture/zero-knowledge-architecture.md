@@ -131,7 +131,7 @@ An unlocked tab hands the key to other tabs of the same origin (a new tab, a rel
 What App Lock does not do:
 
 - It does not sign the user out. The session stays valid, so someone with access to the browser profile could still call the API - and would get ciphertext.
-- It does not protect a tab that is currently unlocked, and it does not isolate tabs from each other: script running in another tab of the same origin can ask an unlocked tab for the key, as it could read it from IndexedDB with App Lock off.
+- It does not protect a tab that is currently unlocked, and it does not isolate tabs from each other: script running in another tab of the same origin can ask an unlocked tab for the key, as it could read it from IndexedDB with App Lock off. On `reapps.eu` that origin also serves the website, which is why the website's code is treated as part of the web client (threat model, CORE-13).
 - It protects titles and content. A few local index fields that contain no text (completed / starred / pinned flags, due dates, tag IDs) stay unencrypted in IndexedDB while locked. They exist only on the device and are never sent to the server.
 
 Wrong passwords on the unlock screen neither sign the user out nor delete local data: they add a growing delay that is kept on the device.
