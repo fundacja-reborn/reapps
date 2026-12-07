@@ -85,9 +85,17 @@ This part describes the server contract, what is stored where, and the defence-i
 
 When the user has the background-delivery toggle on, the client maintains a server-side schedule via two endpoints:
 
+- `POST /api/notifications/subscribe` - save the browser's push subscription for the account. Body: `{ endpoint, keys, device_info_encrypted }`. Re-saving an endpoint (every app start) re-activates it.
 - `POST /api/notifications/schedule` - replace the pending schedule for the account. Body: `{ endpoint, items: [{ task_id, fire_at }, ...] }`. The `endpoint` identifies the caller's push subscription and must belong to the authenticated user (rejected otherwise). The server then fans the items out across **every** active subscription registered for that user so the dispatcher can wake every signed-in device, not only the one that authored the change. Idempotent: in one transaction the server drops every row where `user_id = caller AND sent_at IS NULL` and re-inserts `items × subscriptions`.
 - `DELETE /api/notifications/schedule` - cancel the schedule for a specific task across every subscription the user has. Body: `{ task_id }`. Used when a task is completed, deleted, or has its reminder removed.
 - `DELETE /api/notifications/subscribe` - mark the caller's subscription inactive and delete its pending schedule. Body: `{ endpoint }`. Used when the browser turns notifications off and on logout. `POST /api/auth/logout-all` does the same for every subscription of the account.
+
+Bounds the server enforces on these requests:
+
+- **Push services only.** A subscription `endpoint` must be an `https:` URL in canonical form, on the default port, without user info, on one of the browser push services: Google FCM (`fcm.googleapis.com`), Mozilla autopush (`updates.push.services.mozilla.com`), Apple Push (`*.push.apple.com`) or Windows Push Notification Services (`*.notify.windows.com`). Anything else is rejected with 400, so the dispatcher only ever sends to those services.
+- **Reminder times in the client's window.** Every `fire_at` must lie between one day before and eight days after the server's clock (the client schedules seven days ahead); otherwise 400.
+- **20 active subscriptions per account.** Saving one more deactivates the least recently saved ones together with their pending schedule. A browser still in use re-saves its subscription at every start, so what drops out is one that has not opened the app for the longest time.
+- **2000 rows per schedule request** (`items × active subscriptions`). Above that the request is rejected with 422 and the previous schedule stays.
 
 Why fan-out per user instead of per subscription: the local task store is synced across devices, so every device computes the same `(task_id, fire_at)` set. If only the device that authored a change wrote schedule rows, a phone left in your pocket would never be woken. With per-user fan-out, any device that opens the application and runs a re-sync writes schedules covering every device.
 
@@ -120,6 +128,8 @@ For users with multiple signed-in devices, each scheduled reminder is materialis
 ### Dispatch path
 
 A scheduler process (held in-process for now, guarded by a Postgres advisory lock taken at transaction scope so the lock auto-releases on commit regardless of which pool connection completes the transaction - and so multi-instance deployments never duplicate sends) scans `WHERE sent_at IS NULL AND fire_at <= now()` every 5 minutes, aligned to wall-clock 5-minute boundaries (xx:00, xx:05, xx:10 ...). The SELECT runs inside the locked transaction; delivery happens outside the transaction so the slow web-push HTTPS calls do not tie up a pool connection. For each due row it calls `webpush.sendNotification(subscription, JSON.stringify({ type: 'task_reminder', task_id }))`.
+
+Delivery is bounded so that no single subscription or account can hold it up for others. Each send has a 10-second socket timeout and a 15-second hard deadline; a send past either counts as a failed attempt and is retried on a later tick (at most three attempts). A tick stops starting new sends after four minutes, so it always ends before the next one is due, and due rows it did not reach stay first in line. Within a tick accounts take turns: every account's earliest due reminder comes first, then every account's second one, so a long backlog on one account cannot push other accounts' reminders to later ticks. A stored subscription whose endpoint is not on one of the push services above is never contacted; the dispatcher deactivates it instead.
 
 Wall-clock alignment matters because it locks down the delivery window. The client floors each `fire_at` down to the previous 5-minute mark before sending; the cron then dispatches at that same wall-clock mark with only the small jitter of scan + dispatch. Net result: a reminder configured for 14:48 (15 minutes before a 15:03 deadline) is bucketed to 14:45 and dispatched around 14:45 - up to 3 minutes earlier than the user's intended fire time, never later. Without the wall-clock alignment, a phase-shifted 5-minute interval could just as easily fire the same reminder at 14:49 (a minute late), which is exactly what we want to rule out for a productivity tool.
 

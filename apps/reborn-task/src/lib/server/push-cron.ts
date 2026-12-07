@@ -29,6 +29,7 @@ import webpush from 'web-push';
 import { env } from '$env/dynamic/private';
 import { createLogger } from '@reborn/utils';
 import { prisma } from '@reborn/database';
+import { isAllowedPushEndpoint } from '@reborn/types';
 
 const logger = createLogger('PushCron');
 
@@ -57,6 +58,27 @@ const MAX_FAILURE_COUNT = 3;
 
 /** Maximum number of due rows we process per tick (bounds tail latency). */
 const BATCH_SIZE = 200;
+
+/**
+ * Socket timeout handed to web-push: the request is destroyed when the push
+ * service stays silent this long. Push services answer in well under a second.
+ */
+const SEND_TIMEOUT_MS = 10_000;
+
+/**
+ * Hard limit on one send, response included. The socket timeout above only
+ * fires on silence, so a service that keeps trickling bytes could otherwise
+ * hold the tick (and `tickInFlight`) without end. A send past the deadline
+ * counts as a failed attempt and is retried on a later tick.
+ */
+const DELIVERY_DEADLINE_MS = 15_000;
+
+/**
+ * Time a tick may spend starting deliveries. With the per-send deadline the
+ * tick ends before the next one is due, so ticks never overlap; due rows not
+ * reached stay due and are first in line next time.
+ */
+const TICK_DELIVERY_BUDGET_MS = TICK_MS - 60_000;
 
 /**
  * How long sent rows stick around before lazy purge sweeps them. 7 days gives
@@ -137,21 +159,39 @@ async function acquireLockAndFetchDueRows(): Promise<DueRow[]> {
 		if (lockResult[0]?.acquired !== true) return [];
 
 		// Inline join to avoid n+1. We only need endpoint + keys for the push call.
+		//
+		// Accounts take turns: every account's earliest due row comes first,
+		// then every account's second one, and so on (`user_turn`), oldest
+		// first within a turn. One account with many due rows therefore cannot
+		// fill the batch and push everybody else's reminders to later ticks.
+		// The predicate is mirrored in scripts/postboot-check.sh
+		// (`check_push_queue`); keep the two in step.
 		return tx.$queryRaw<DueRow[]>`
 			SELECT
-				ps.id,
-				ps.subscription_id,
-				ps.task_id,
-				ps.failure_count,
-				s.endpoint,
-				s.keys_encrypted
-			FROM "PushSchedule" ps
-			INNER JOIN "UserWebPushSubscription" s ON s.id = ps.subscription_id
-			WHERE ps.sent_at IS NULL
-				AND ps.fire_at <= NOW()
-				AND ps.failure_count < ${MAX_FAILURE_COUNT}
-				AND s.is_active = true
-			ORDER BY ps.fire_at ASC
+				due.id,
+				due.subscription_id,
+				due.task_id,
+				due.failure_count,
+				due.endpoint,
+				due.keys_encrypted
+			FROM (
+				SELECT
+					ps.id,
+					ps.subscription_id,
+					ps.task_id,
+					ps.failure_count,
+					ps.fire_at,
+					s.endpoint,
+					s.keys_encrypted,
+					ROW_NUMBER() OVER (PARTITION BY ps.user_id ORDER BY ps.fire_at ASC, ps.id ASC) AS user_turn
+				FROM "PushSchedule" ps
+				INNER JOIN "UserWebPushSubscription" s ON s.id = ps.subscription_id
+				WHERE ps.sent_at IS NULL
+					AND ps.fire_at <= NOW()
+					AND ps.failure_count < ${MAX_FAILURE_COUNT}
+					AND s.is_active = true
+			) due
+			ORDER BY due.user_turn ASC, due.fire_at ASC, due.id ASC
 			LIMIT ${BATCH_SIZE}
 		`;
 	});
@@ -196,8 +236,34 @@ async function deactivateSubscription(subscriptionId: string): Promise<void> {
 	]);
 }
 
+/**
+ * Settle with `promise`, or reject once `ms` have passed. The losing send is
+ * not cancelled (web-push has no abort); it ends on its own, since endpoints
+ * are limited to the push services, and `Promise.race` keeps its late
+ * rejection handled.
+ */
+function withDeadline<T>(promise: Promise<T>, ms: number): Promise<T> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const deadline = new Promise<never>((_, reject) => {
+		timer = setTimeout(() => reject(new Error(`Push delivery deadline of ${ms} ms exceeded`)), ms);
+	});
+	return Promise.race([promise, deadline]).finally(() => clearTimeout(timer));
+}
+
 /** Exported for tests. */
 export async function deliverOne(row: DueRow): Promise<void> {
+	// Rows saved before the endpoint allowlist existed are checked here too:
+	// an endpoint off the push services is never contacted, its subscription
+	// goes inactive. Logged apart from `web-push send failed`, which the
+	// server health check reads as a push service refusing us.
+	if (!isAllowedPushEndpoint(row.endpoint)) {
+		logger.warn('Subscription endpoint is not on a supported push service, deactivating:', {
+			subscription_id: row.subscription_id
+		});
+		await deactivateSubscription(row.subscription_id);
+		return;
+	}
+
 	let keys: { p256dh?: string; auth?: string };
 	try {
 		keys = JSON.parse(row.keys_encrypted) as { p256dh?: string; auth?: string };
@@ -221,13 +287,16 @@ export async function deliverOne(row: DueRow): Promise<void> {
 	const payload = JSON.stringify({ type: 'task_reminder', task_id: row.task_id });
 
 	try {
-		await webpush.sendNotification(
-			{
-				endpoint: row.endpoint,
-				keys: { p256dh: keys.p256dh, auth: keys.auth }
-			},
-			payload,
-			{ TTL: 24 * 60 * 60 }
+		await withDeadline(
+			webpush.sendNotification(
+				{
+					endpoint: row.endpoint,
+					keys: { p256dh: keys.p256dh, auth: keys.auth }
+				},
+				payload,
+				{ TTL: 24 * 60 * 60, timeout: SEND_TIMEOUT_MS }
+			),
+			DELIVERY_DEADLINE_MS
 		);
 		await prisma.pushSchedule.update({
 			where: { id: row.id },
@@ -279,7 +348,8 @@ async function maybePurgeSentRows(): Promise<void> {
 	}
 }
 
-async function runTick(): Promise<void> {
+/** Exported for tests. */
+export async function runTick(): Promise<void> {
 	if (!configureVapid()) return;
 	if (tickInFlight) return;
 	tickInFlight = true;
@@ -289,9 +359,17 @@ async function runTick(): Promise<void> {
 		if (rows.length > 0) {
 			logger.info(`Delivering ${rows.length} due push notifications`);
 			// Sequential delivery: web-push is I/O bound but bounded batch + per-row
-			// error handling is simpler than chasing concurrency bugs. Tail latency
-			// stays under TICK_MS for realistic batch sizes.
-			for (const row of rows) {
+			// error handling is simpler than chasing concurrency bugs. Each send
+			// has a deadline and the tick a time budget, so a slow push service
+			// delays the rest of the batch to the next tick instead of holding it.
+			const startedAt = Date.now();
+			for (const [index, row] of rows.entries()) {
+				if (Date.now() - startedAt >= TICK_DELIVERY_BUDGET_MS) {
+					logger.warn(
+						`Tick delivery budget spent; ${rows.length - index} due push notifications left for the next tick`
+					);
+					break;
+				}
 				try {
 					await deliverOne(row);
 				} catch (error) {

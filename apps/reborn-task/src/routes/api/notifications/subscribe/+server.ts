@@ -8,6 +8,17 @@ import { notificationLimiter } from '$lib/server/rate-limit';
 
 const logger = createLogger('NotificationsSubscribe');
 
+/**
+ * Most active push subscriptions one account keeps. Each one is a browser
+ * profile with notifications on, and every reminder is written once per
+ * active subscription (`schedule` fans out), so the cap also bounds that
+ * fan-out. Saving one more deactivates the least recently saved ones
+ * (`last_used_at`): a browser still in use re-saves its subscription at every
+ * app start, so what drops out is a browser that has not opened re/task for
+ * the longest time, and it comes back on its next start.
+ */
+const MAX_ACTIVE_SUBSCRIPTIONS_PER_USER = 20;
+
 async function getUserId(authHeader: string | null): Promise<string | null> {
 	const token = authHeader?.replace('Bearer ', '');
 	if (!token) return null;
@@ -53,20 +64,42 @@ export const POST: RequestHandler = async ({ request }) => {
 			return json({ success: false, error: 'Forbidden' }, { status: 403 });
 		}
 
-		// Upsert by endpoint (same browser may re-subscribe)
-		await prisma.userWebPushSubscription.upsert({
-			where: { endpoint },
-			create: {
-				user_id: userId,
-				endpoint,
-				keys_encrypted: JSON.stringify(keys),
-				device_info_encrypted: device_info_encrypted ?? null,
-				is_active: true
-			},
-			update: {
-				keys_encrypted: JSON.stringify(keys),
-				device_info_encrypted: device_info_encrypted ?? null,
-				is_active: true
+		await prisma.$transaction(async (tx) => {
+			// Upsert by endpoint (same browser may re-subscribe)
+			await tx.userWebPushSubscription.upsert({
+				where: { endpoint },
+				create: {
+					user_id: userId,
+					endpoint,
+					keys_encrypted: JSON.stringify(keys),
+					device_info_encrypted: device_info_encrypted ?? null,
+					is_active: true
+				},
+				update: {
+					keys_encrypted: JSON.stringify(keys),
+					device_info_encrypted: device_info_encrypted ?? null,
+					is_active: true
+				}
+			});
+
+			// Keep the newest MAX_ACTIVE_SUBSCRIPTIONS_PER_USER; the row just
+			// saved is the newest (`last_used_at` is @updatedAt). The rest go
+			// inactive with their pending schedule, like DELETE below.
+			const surplus = await tx.userWebPushSubscription.findMany({
+				where: { user_id: userId, is_active: true },
+				orderBy: [{ last_used_at: 'desc' }, { id: 'asc' }],
+				skip: MAX_ACTIVE_SUBSCRIPTIONS_PER_USER,
+				select: { id: true }
+			});
+			if (surplus.length > 0) {
+				const ids = surplus.map((sub) => sub.id);
+				await tx.userWebPushSubscription.updateMany({
+					where: { id: { in: ids }, user_id: userId },
+					data: { is_active: false }
+				});
+				await tx.pushSchedule.deleteMany({
+					where: { subscription_id: { in: ids }, user_id: userId, sent_at: null }
+				});
 			}
 		});
 
@@ -96,18 +129,19 @@ export const DELETE: RequestHandler = async ({ request }) => {
 			);
 		}
 
-		const body = (await request.json()) as { endpoint?: string };
-		if (!body.endpoint) {
-			return json({ success: false, error: 'Missing endpoint' }, { status: 400 });
+		const validation = validateBody(schemas.WebPushUnsubscribeSchema, await request.json());
+		if (!validation.success) {
+			return json({ success: false, error: validation.error }, { status: 400 });
 		}
+		const { endpoint } = validation.data;
 
 		await prisma.$transaction([
 			prisma.userWebPushSubscription.updateMany({
-				where: { user_id: userId, endpoint: body.endpoint },
+				where: { user_id: userId, endpoint },
 				data: { is_active: false }
 			}),
 			prisma.pushSchedule.deleteMany({
-				where: { user_id: userId, sent_at: null, subscription: { is: { endpoint: body.endpoint } } }
+				where: { user_id: userId, sent_at: null, subscription: { is: { endpoint } } }
 			})
 		]);
 

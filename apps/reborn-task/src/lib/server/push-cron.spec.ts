@@ -1,11 +1,12 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // ── Mocks ────────────────────────────────────────────────────────
 //
-// `deliverOne` runs for real against a stubbed web-push and `@reborn/database`.
-// What matters is the reaction to each push-service answer: which rows change,
-// and that failures the server health check counts stay logged as
-// `web-push send failed`.
+// `deliverOne` and `runTick` run for real against a stubbed web-push and
+// `@reborn/database`. What matters is the reaction to each push-service
+// answer: which rows change, and that failures the server health check counts
+// stay logged as `web-push send failed`. The endpoint allowlist is the real
+// one from `@reborn/types`.
 
 const sendNotification = vi.fn();
 vi.mock('web-push', () => ({
@@ -15,11 +16,19 @@ vi.mock('web-push', () => ({
 	}
 }));
 
-vi.mock('$env/dynamic/private', () => ({ env: {} }));
+// Any non-placeholder value turns the cron on; setVapidDetails is stubbed.
+vi.mock('$env/dynamic/private', () => ({
+	env: { VAPID_PUBLIC_KEY: 'test-public-key', VAPID_PRIVATE_KEY: 'test-private-key' }
+}));
 
+/** `tx.$queryRaw` of the tick: the advisory lock first, then the due rows. */
+const queryRaw = vi.fn();
 const mockPrisma = {
-	$transaction: vi.fn(async (ops: unknown) => (Array.isArray(ops) ? Promise.all(ops) : ops)),
-	pushSchedule: { update: vi.fn(), updateMany: vi.fn() },
+	$transaction: vi.fn(async (ops: unknown) => {
+		if (typeof ops === 'function') return ops({ $queryRaw: queryRaw });
+		return Array.isArray(ops) ? Promise.all(ops) : ops;
+	}),
+	pushSchedule: { update: vi.fn(), updateMany: vi.fn(), deleteMany: vi.fn() },
 	userWebPushSubscription: { update: vi.fn() }
 };
 vi.mock('@reborn/database', () => ({ prisma: mockPrisma }));
@@ -73,8 +82,20 @@ function expectRetryLater() {
 	});
 }
 
+/** Make the next ticks find `rows` due (and win the advisory lock). */
+function dueRows(rows: (typeof row)[]) {
+	queryRaw.mockImplementation(async (strings: TemplateStringsArray) =>
+		strings.join('').includes('pg_try_advisory_xact_lock') ? [{ acquired: true }] : rows
+	);
+}
+
 beforeEach(() => {
 	vi.clearAllMocks();
+	mockPrisma.pushSchedule.deleteMany.mockResolvedValue({ count: 0 });
+});
+
+afterEach(() => {
+	vi.useRealTimers();
 });
 
 // ── Tests ────────────────────────────────────────────────────────
@@ -143,5 +164,87 @@ describe('deliverOne', () => {
 		await deliver();
 
 		expectRetryLater();
+	});
+
+	it('hands web-push a socket timeout', async () => {
+		sendNotification.mockResolvedValue({ statusCode: 201 });
+		await deliver();
+
+		expect(sendNotification).toHaveBeenCalledWith(
+			{ endpoint: row.endpoint, keys: { p256dh: 'p256dh-key', auth: 'auth-secret' } },
+			JSON.stringify({ type: 'task_reminder', task_id: 'task-1' }),
+			{ TTL: 24 * 60 * 60, timeout: 10_000 }
+		);
+	});
+
+	it('gives up on a send that never settles and retries it later', async () => {
+		vi.useFakeTimers();
+		sendNotification.mockReturnValue(new Promise(() => {}));
+		const delivery = deliver();
+		await vi.advanceTimersByTimeAsync(15_000);
+		await delivery;
+
+		expectRetryLater();
+		expect(logger.error).toHaveBeenCalledWith(
+			'web-push send failed:',
+			expect.objectContaining({ id: 'schedule-1', status: undefined })
+		);
+	});
+
+	it.each([
+		'https://push.example/abc',
+		'http://169.254.169.254/latest',
+		'https://fcm.googleapis.com:8443/fcm/send/x',
+		'https://evil.example%2Efcm.googleapis.com/x'
+	])('never contacts an endpoint off the push services and deactivates it: %s', async (endpoint) => {
+		const { deliverOne } = await import('./push-cron');
+		await deliverOne({ ...row, endpoint });
+
+		expect(sendNotification).not.toHaveBeenCalled();
+		expectDeactivated();
+		expect(logger.error).not.toHaveBeenCalled();
+		expect(logger.warn).toHaveBeenCalledWith(
+			'Subscription endpoint is not on a supported push service, deactivating:',
+			{ subscription_id: 'sub-1' }
+		);
+	});
+});
+
+describe('runTick', () => {
+	it('a send that never settles does not hold the next tick', async () => {
+		vi.useFakeTimers();
+		const { runTick } = await import('./push-cron');
+		dueRows([row]);
+		sendNotification.mockReturnValueOnce(new Promise(() => {})).mockResolvedValueOnce({ statusCode: 201 });
+
+		const first = runTick();
+		await vi.advanceTimersByTimeAsync(15_000);
+		await first;
+		expectRetryLater();
+
+		await runTick();
+		expect(sendNotification).toHaveBeenCalledTimes(2);
+		expect(mockPrisma.pushSchedule.update).toHaveBeenLastCalledWith({
+			where: { id: 'schedule-1' },
+			data: { sent_at: expect.any(Date) }
+		});
+	});
+
+	it('stops starting sends when the tick budget is spent and leaves the rest due', async () => {
+		vi.useFakeTimers();
+		const { runTick } = await import('./push-cron');
+		dueRows(Array.from({ length: 30 }, (_, index) => ({ ...row, id: `schedule-${index}` })));
+		sendNotification.mockReturnValue(new Promise(() => {}));
+
+		const tick = runTick();
+		await vi.advanceTimersByTimeAsync(30 * 15_000);
+		await tick;
+
+		// 4 min of budget at 15 s per send: 16 sends, then the tick ends
+		// before the next one (5 min) is due.
+		expect(sendNotification).toHaveBeenCalledTimes(16);
+		expect(logger.warn).toHaveBeenCalledWith(
+			'Tick delivery budget spent; 14 due push notifications left for the next tick'
+		);
 	});
 });

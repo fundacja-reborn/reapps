@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { USERNAME_MAX_LENGTH, USERNAME_MIN_LENGTH, USERNAME_PATTERN } from '../../username';
+import { isAllowedPushEndpoint, PUSH_ENDPOINT_MAX_LENGTH } from '../../push-endpoint';
 
 /**
  * Username of an account being CREATED. Sign-in keeps the length-only check
@@ -115,10 +116,19 @@ export type TwoFactorVerifyRequest = z.infer<typeof TwoFactorVerifyRequestSchema
 export type E2ERegisterRequest = z.infer<typeof E2ERegisterRequestSchema>;
 
 /**
+ * Endpoint of a push subscription being saved or used: a canonical `https:`
+ * URL on a known push service (`push-endpoint.ts`). Anything else is a 400.
+ */
+export const PushEndpointSchema = z
+  .string()
+  .max(PUSH_ENDPOINT_MAX_LENGTH)
+  .refine(isAllowedPushEndpoint, { message: 'Endpoint is not on a supported push service' });
+
+/**
  * Web Push subscription request schema
  */
 export const WebPushSubscriptionSchema = z.object({
-  endpoint: z.string().url().max(2048),
+  endpoint: PushEndpointSchema,
   keys: z.object({
     p256dh: z.string().min(1).max(512),
     auth: z.string().min(1).max(512)
@@ -126,6 +136,15 @@ export const WebPushSubscriptionSchema = z.object({
   device_info_encrypted: z.string().max(4096).optional()
 });
 export type WebPushSubscription = z.infer<typeof WebPushSubscriptionSchema>;
+
+/**
+ * DELETE /api/notifications/subscribe - which of the caller's subscriptions to
+ * end. Any URL, not only the push services: a row saved before the allowlist
+ * existed must still be removable by its owner.
+ */
+export const WebPushUnsubscribeSchema = z.object({
+  endpoint: z.string().url().max(PUSH_ENDPOINT_MAX_LENGTH)
+});
 
 /**
  * E2E synced user settings bundle (PUT body for /api/settings/{shared|app}).
@@ -150,7 +169,9 @@ export type SettingsBundleBody = z.infer<typeof SettingsBundleBodySchema>;
  * 5 min, which is the documented ZK trade-off (see security-overview.md §7).
  *
  * Cap of 500 entries: gracefully bounds the request size; a typical user has
- * far fewer due reminders in any 7-day window.
+ * far fewer due reminders in any 7-day window. The server also bounds the
+ * `fire_at` range and the number of rows the fan-out writes
+ * (`apps/reborn-task/src/routes/api/notifications/schedule/+server.ts`).
  */
 export const PushScheduleItemSchema = z.object({
   task_id: z.string().uuid(),
@@ -158,7 +179,7 @@ export const PushScheduleItemSchema = z.object({
 });
 
 export const PushScheduleBodySchema = z.object({
-  endpoint: z.string().url().max(2048),
+  endpoint: PushEndpointSchema,
   items: z.array(PushScheduleItemSchema).max(500)
 });
 export type PushScheduleBody = z.infer<typeof PushScheduleBodySchema>;
