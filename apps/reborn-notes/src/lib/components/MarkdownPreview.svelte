@@ -20,6 +20,7 @@
     createMarkdownImageRenderer
   } from '$lib/utils/markdown-to-html';
   import { NOTE_LINK_RE, sanitizePreviewHtml } from '$lib/utils/preview-sanitize';
+  import { newTabLinkUrl } from '$lib/utils/preview-link';
   import { extractHeadings, assignHeadingSlugs } from '$lib/utils/heading-outline';
   import { scrollToHeading } from '$lib/utils/heading-scroll';
   import { hasToc, tocInnerMarkdown, toEditableTocBlock } from '$lib/utils/toc';
@@ -581,9 +582,11 @@
       return;
     }
 
-    if (href.startsWith('http://') || href.startsWith('https://')) {
+    // Any link to another origin (`//host` included) opens in a new tab.
+    const newTabUrl = newTabLinkUrl(href, window.location.href);
+    if (newTabUrl) {
       e.preventDefault();
-      window.open(href, '_blank', 'noopener,noreferrer');
+      window.open(newTabUrl, '_blank', 'noopener,noreferrer');
     }
   }
 
