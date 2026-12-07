@@ -830,7 +830,9 @@
     "mutual": "Enlazada en ambos sentidos",
     "missing": "Nota faltante",
     "incoming_count": "Enlaces entrantes: {count}",
-    "outgoing_count": "Enlaces salientes: {count}"
+    "outgoing_count": "Enlaces salientes: {count}",
+    "pin": "Anclar notas enlazadas",
+    "unpin": "Desanclar notas enlazadas"
   },
   "note_nav": {
     "back": "Nota anterior",

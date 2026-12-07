@@ -830,7 +830,9 @@
     "mutual": "Linked both ways",
     "missing": "Missing note",
     "incoming_count": "Incoming links: {count}",
-    "outgoing_count": "Outgoing links: {count}"
+    "outgoing_count": "Outgoing links: {count}",
+    "pin": "Pin linked notes",
+    "unpin": "Unpin linked notes"
   },
   "note_nav": {
     "back": "Previous note",
