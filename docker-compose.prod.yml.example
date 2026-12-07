@@ -1,4 +1,4 @@
-# docker-compose.prod.yml.example — Production self-host template
+# docker-compose.prod.yml.example - Production self-host template
 #
 # This is an EXAMPLE file. Copy it to `docker-compose.prod.yml` and adjust the
 # values for your deployment. The actual `docker-compose.prod.yml` is in
@@ -15,6 +15,10 @@
 #   - Database password is taken from `.env` instead of the dev default
 #     `postgres:postgres`.
 #   - Containers `restart: always` (vs base `unless-stopped`).
+#   - App ports are published on 127.0.0.1 only (base: all interfaces), and
+#     the database port is not published at all.
+#
+# Requires Docker Compose 2.24.4 or newer (`!reset` / `!override` tags).
 #
 # Required `.env` variables (extend `.env.example`):
 #   DB_USER=postgres
@@ -33,18 +37,27 @@
 #   docker compose -f docker-compose.yml -f docker-compose.prod.yml \
 #     --profile with-notes up -d --build --wait
 #
-# After startup the apps listen on:
-#   - reborn-task  :4200
-#   - reborn-notes :4201
+# After startup the apps listen on the host's loopback interface only:
+#   - reborn-task  127.0.0.1:4200
+#   - reborn-notes 127.0.0.1:4201
 #
-# For SSO (shared origin → shared localStorage) put a reverse proxy in front
-# that maps:
-#   <PUBLIC_SITE_URL>/task/  → http://localhost:4200/task/
-#   <PUBLIC_SITE_URL>/notes/ → http://localhost:4201/notes/
+# Put a reverse proxy on the same host in front of them. It is also what gives
+# both apps one origin (shared localStorage, SSO). It maps:
+#   <PUBLIC_SITE_URL>/task/  → http://127.0.0.1:4200/task/
+#   <PUBLIC_SITE_URL>/notes/ → http://127.0.0.1:4201/notes/
+#
+# Why loopback: a port that Docker publishes on all interfaces is reachable
+# from the network even when a host firewall (ufw, firewalld) blocks it,
+# because Docker's own iptables rules run first. Clients reaching the apps
+# directly would skip everything the proxy adds: TLS, rate limits and security
+# headers. A proxy running as a container on the same Docker network reaches
+# the apps at app:4200 and notes:4201 without any published port. If it runs
+# on another machine, change the bind address on purpose and filter that port
+# where it is exposed.
 #
 # A reference nginx config lives in `nginx/dev.conf`. For a TLS-terminating
 # production proxy you can adapt it (add `listen 443 ssl;`, certificate paths,
-# HSTS, etc.) — or run any other reverse proxy (Caddy, Traefik, Cloudflare
+# HSTS, etc.) - or run any other reverse proxy (Caddy, Traefik, Cloudflare
 # Tunnel) that preserves the `/task` and `/notes` path prefixes.
 
 services:
@@ -72,6 +85,10 @@ services:
         PUBLIC_SITE_URL: ${PUBLIC_SITE_URL:?PUBLIC_SITE_URL must be set in .env (e.g., https://your-domain.example.com)}
     working_dir: !reset null
     volumes: !reset []
+    # Loopback only (see the header). `!override` replaces the base list;
+    # a plain `ports:` would add to it and keep 0.0.0.0:4200.
+    ports: !override
+      - '127.0.0.1:4200:4200'
     environment:
       NODE_ENV: production
       PUBLIC_BASE_PATH: /task
@@ -100,6 +117,8 @@ services:
         PUBLIC_SITE_URL: ${PUBLIC_SITE_URL:?PUBLIC_SITE_URL must be set in .env (e.g., https://your-domain.example.com)}
     working_dir: !reset null
     volumes: !reset []
+    ports: !override
+      - '127.0.0.1:4201:4201'
     environment:
       NODE_ENV: production
       PUBLIC_BASE_PATH: /notes
