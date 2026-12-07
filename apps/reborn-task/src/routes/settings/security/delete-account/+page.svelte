@@ -2,7 +2,7 @@
 	import { API_BASE } from '$lib/utils/api-base';
 	import { clearNativeRefreshToken } from '$lib/utils/native-auth-storage';
 	import { clearNativeSessionId } from '$lib/utils/native-session';
-	import { cancelNativeReminders } from '$lib/services/native-reminders';
+	import { clearNativeAccountTraces } from '$lib/services/native-account-cleanup';
 	import { pushNotificationService } from '$lib/services/push-notification.service';
 	import { tick } from 'svelte';
 	import {
@@ -80,14 +80,15 @@
 				}
 			} else {
 				// Clear local data: auth state + IndexedDB + hard redirect. Native: the
-				// account's refresh token, session id and planned reminders go too;
-				// web: the reminders planned in this browser and its push subscription
-				// (the server rows went with the account).
+				// account's refresh token, session id, reminders (planned and shown)
+				// and exported files go too; web: the reminders planned in this
+				// browser and its push subscription (the server rows went with the
+				// account).
 				await pushNotificationService.cancelAllAndUnsubscribe();
 				await authLogout(true);
 				await clearNativeRefreshToken();
 				clearNativeSessionId();
-				await cancelNativeReminders();
+				await clearNativeAccountTraces();
 				try {
 					const { clearAllUserData } = await import('@reborn/storage');
 					await clearAllUserData();

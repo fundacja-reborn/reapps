@@ -26,7 +26,7 @@ import {
 	persistNativeRefreshToken
 } from '$lib/utils/native-auth-storage';
 import { clearNativeSessionId, persistNativeSessionId } from '$lib/utils/native-session';
-import { cancelNativeReminders } from '$lib/services/native-reminders';
+import { clearNativeAccountTraces } from '$lib/services/native-account-cleanup';
 
 const logger = createLogger('AuthOperationsService');
 
@@ -210,9 +210,10 @@ export class AuthOperationsService {
 			// On 'restore' (same user, master key loaded from IndexedDB on app start)
 			// we MUST preserve local data, otherwise offline edits are lost.
 			if (context === 'login') {
-				// Native: reminders planned for a previous account on this device go
-				// with its data (the new account's tasks re-plan after the sync).
-				await cancelNativeReminders();
+				// Native: a previous account's reminders (planned and shown) and
+				// exported files go with its data (the new account's tasks re-plan
+				// after the sync).
+				await clearNativeAccountTraces();
 				const { clearAllUserData, isDatabaseInitialized } = await import('@reborn/storage');
 				if (isDatabaseInitialized()) {
 					try {
@@ -633,8 +634,9 @@ export class AuthOperationsService {
 			// id go with the session. No-ops on web; never throw.
 			await clearNativeRefreshToken();
 			clearNativeSessionId();
-			// Native: the planned reminders carry this account's task titles.
-			await cancelNativeReminders();
+			// Native: the reminders (planned and shown) carry this account's task
+			// titles, and exported files are plaintext.
+			await clearNativeAccountTraces();
 
 			// The Web App Lock is tied to this account's password wrap: the next
 			// session (another account, or local-only mode) starts without it.
@@ -710,7 +712,7 @@ export class AuthOperationsService {
 		localStorage.removeItem('access_token');
 		await clearNativeRefreshToken();
 		clearNativeSessionId();
-		await cancelNativeReminders();
+		await clearNativeAccountTraces();
 		await this.clearWebLock();
 
 		if (globalThis.__tokenRefreshInterval) {
@@ -853,7 +855,7 @@ export class AuthOperationsService {
 
 	/**
 	 * Web: end this browser's reminders of the account (logout paths), like
-	 * `cancelNativeReminders` in the native apps. No-op there. Never throws.
+	 * `clearNativeAccountTraces` in the native apps. No-op there. Never throws.
 	 */
 	private async cancelWebReminders(): Promise<void> {
 		if (__REBORN_NATIVE__) return;

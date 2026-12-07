@@ -12,8 +12,13 @@
  * decryption, and handed to the system notification center, as the service
  * worker does on the web. The plan sits in the plugin's storage on the device
  * (Android: app-private, outside OS backups - `allowBackup="false"`; iOS: the
- * system's pending-request store) until it fires or is cancelled; every logout
- * and data wipe cancels it.
+ * system's pending-request store) until it fires or is cancelled. A reminder
+ * that fired stays in the notification center, title included, until the user
+ * dismisses it. When the account leaves the device (logout, logout
+ * everywhere, account deletion, passcode reset, another account's login) both
+ * go: {@link cancelNativeReminders}. Locking the app removes neither: the
+ * reminders are what the user still needs (guideline 66), and the lock screen
+ * follows the phone's own notification privacy setting.
  *
  * The Mac is the exception (decision B of the re/task macOS plan, 2026-12-05):
  * its notification database is in Time Machine backups, so a reminder there
@@ -220,11 +225,29 @@ async function ensureReminderChannel(name: string): Promise<void> {
 	).LocalNotifications.createChannel({ id: REMINDER_CHANNEL_ID, name, importance: 4 });
 }
 
+/** The planned reminders only; a re-plan leaves the shown ones alone. */
 async function cancelAllPending(): Promise<void> {
 	const { LocalNotifications } = await loadPlugin();
 	const { notifications } = await LocalNotifications.getPending();
 	if (notifications.length === 0) return;
 	await LocalNotifications.cancel({ notifications: notifications.map((n) => ({ id: n.id })) });
+}
+
+/**
+ * The phones' part of {@link cancelNativeReminders}: the planned reminders
+ * and the ones already shown in the notification center (audit 015 N3). The
+ * app posts no other notifications, so removing all delivered ones is exact.
+ * Both steps run even when the other fails; the first failure is rethrown
+ * for the caller's log. Exported for the spec (no build flag inside).
+ */
+export async function clearPhoneReminders(): Promise<void> {
+	const { LocalNotifications } = await loadPlugin();
+	const [pending, delivered] = await Promise.allSettled([
+		cancelAllPending(),
+		LocalNotifications.removeAllDeliveredNotifications()
+	]);
+	if (pending.status === 'rejected') throw pending.reason;
+	if (delivered.status === 'rejected') throw delivered.reason;
 }
 
 /**
@@ -331,7 +354,8 @@ export interface ImmediateReminder {
  * saved (`isReminderPassedAtSave`), so the planner skips it. Same id, channel
  * and tap target as a planned one; nothing is left pending, so the next
  * re-plan (which only cancels pending ones) leaves it in the notification
- * shade. Queued with the planning runs. Never throws.
+ * shade, until the account leaves the device ({@link cancelNativeReminders}).
+ * Queued with the planning runs. Never throws.
  */
 export function showNativeReminderNow(reminder: ImmediateReminder): Promise<void> {
 	if (!__REBORN_NATIVE__) return Promise.resolve();
@@ -371,15 +395,22 @@ async function showNowOnDesktop(reminder: ImmediateReminder): Promise<void> {
 }
 
 /**
- * Cancel every planned reminder: logout, account deletion, data wipe. Runs
- * before the hard redirect, so the next account never inherits the previous
- * one's reminders (their titles are in the plan on the phones; on the Mac the
- * map of which reminder is which task goes too). Never throws.
+ * End the account's reminders on this device when the account leaves it:
+ * logout, logout everywhere, account deletion, passcode reset, another
+ * account's login (through `clearNativeAccountTraces`). Runs before the hard
+ * redirect, so the next account never inherits the previous one's reminders.
+ *
+ * - Phones: the planned reminders and the ones already shown in the
+ *   notification center - both carry task titles ({@link clearPhoneReminders}).
+ * - Mac: the planned reminders and the map of which reminder is which task.
+ *   Shown ones stay: they say only "Task reminder" and the time (decision B).
+ *
+ * Never throws.
  */
 export function cancelNativeReminders(): Promise<void> {
 	if (!__REBORN_NATIVE__) return Promise.resolve();
 	return serialize(async () => {
-		await (__REBORN_DESKTOP__ ? cancelOnDesktop() : cancelAllPending());
+		await (__REBORN_DESKTOP__ ? cancelOnDesktop() : clearPhoneReminders());
 		appliedSignature = 'off';
 	});
 }

@@ -41,6 +41,7 @@
 	} from '$lib/utils/desktop-menu';
 	import { hideNativeSplash } from '$lib/utils/native-shell';
 	import { checkNativeUpdateGate } from '$lib/utils/native-app-update';
+	import { purgeNativeExports } from '$lib/utils/download';
 	import { onReminderTap } from '$lib/services/native-reminders';
 	import { createPendingTaskOpener } from '$lib/services/reminder-open';
 	import { initAppLock, lockNow, shouldLockOnResume } from '$lib/services/app-lock.service';
@@ -272,7 +273,7 @@
 		let offReminderTap: (() => void) | undefined;
 		let offMenuSettings: (() => void) | undefined;
 		let offMenuNewTask: (() => void) | undefined;
-		let updateGateTimer: ReturnType<typeof setTimeout> | undefined;
+		let deferredBootTimer: ReturnType<typeof setTimeout> | undefined;
 		if (__REBORN_NATIVE__) {
 			// App Lock: track background time so a resume past the idle timeout
 			// re-locks (wires platform.lifecycle.onPause once).
@@ -319,9 +320,14 @@
 			// `reminderTask` waits until the app can show it.
 			offReminderTap = onReminderTap((taskId) => reminderTask.request(taskId));
 
-			// The first min-version check is deferred a few seconds so it never
-			// competes with the boot path (guideline 61); later checks ride resume.
-			updateGateTimer = setTimeout(() => void checkNativeUpdateGate(), 3000);
+			// Deferred a few seconds so neither competes with the boot path
+			// (guideline 61): the first min-version check (later checks ride
+			// resume) and the sweep of files earlier runs exported through the
+			// share sheet (audit 015 N4; an export this run already made stays).
+			deferredBootTimer = setTimeout(() => {
+				void checkNativeUpdateGate();
+				void purgeNativeExports({ earlierRunsOnly: true });
+			}, 3000);
 
 			// Desktop app menu: "Settings..." (Cmd+,) opens the settings and
 			// "New Task" (Cmd+N) the quick-add, except on the sign-in, lock and
@@ -479,7 +485,7 @@
 			clearTimeout(timeoutId);
 			clearInterval(syncInterval);
 			document.removeEventListener('visibilitychange', handleVisibilityChange);
-			if (updateGateTimer) clearTimeout(updateGateTimer);
+			if (deferredBootTimer) clearTimeout(deferredBootTimer);
 			offResume?.();
 			offDeepLink?.();
 			offReminderTap?.();

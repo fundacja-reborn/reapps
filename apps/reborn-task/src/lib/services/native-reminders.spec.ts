@@ -1,5 +1,7 @@
-import { describe, it, expect } from 'vitest';
+import { beforeEach, describe, it, expect, vi } from 'vitest';
 import {
+	cancelNativeReminders,
+	clearPhoneReminders,
 	MAX_PLANNED_REMINDERS,
 	planTaskReminders,
 	reminderIdForTask,
@@ -9,9 +11,18 @@ import { formatReminderBody, type TranslateFn } from './reminder-schedule';
 
 /**
  * The native shells plan task reminders on the device (`native-reminders.ts`).
- * Under vitest `__REBORN_NATIVE__` is false, so only the pure planner runs
- * here; the plugin calls are smoke-tested on the phones.
+ * Under vitest `__REBORN_NATIVE__` is false, so the flag-gated entry points
+ * are no-ops here: the pure planner and the flag-free phone half of the
+ * account clean-up (`clearPhoneReminders`, against a mocked plugin) run; the
+ * rest is smoke-tested on the phones.
  */
+
+const notifications = vi.hoisted(() => ({
+	getPending: vi.fn(),
+	cancel: vi.fn(),
+	removeAllDeliveredNotifications: vi.fn()
+}));
+vi.mock('@capacitor/local-notifications', () => ({ LocalNotifications: notifications }));
 
 const opts = { leadMinutes: 60, allDayTime: '09:00' };
 const NOW = Date.parse('2026-11-28T10:00:00.000Z');
@@ -134,5 +145,45 @@ describe('formatReminderBody with a reading day', () => {
 		expect(formatReminderBody(due, translate, 'en', '24h', dayBefore)).toMatch(
 			/^notifications\.task_due\.body_date:/
 		);
+	});
+});
+
+describe('clearPhoneReminders (account leaves the device, audit 015 N3)', () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+		notifications.getPending.mockResolvedValue({ notifications: [{ id: 11 }, { id: 12 }] });
+		notifications.cancel.mockResolvedValue(undefined);
+		notifications.removeAllDeliveredNotifications.mockResolvedValue(undefined);
+	});
+
+	it('cancels the planned reminders and removes the shown ones', async () => {
+		await clearPhoneReminders();
+		expect(notifications.cancel).toHaveBeenCalledWith({ notifications: [{ id: 11 }, { id: 12 }] });
+		expect(notifications.removeAllDeliveredNotifications).toHaveBeenCalledTimes(1);
+	});
+
+	it('removes the shown ones when nothing is planned', async () => {
+		notifications.getPending.mockResolvedValue({ notifications: [] });
+		await clearPhoneReminders();
+		expect(notifications.cancel).not.toHaveBeenCalled();
+		expect(notifications.removeAllDeliveredNotifications).toHaveBeenCalledTimes(1);
+	});
+
+	it('still removes the shown ones when the planned ones fail, then reports it', async () => {
+		notifications.getPending.mockRejectedValue(new Error('bridge timed out'));
+		await expect(clearPhoneReminders()).rejects.toThrow('bridge timed out');
+		expect(notifications.removeAllDeliveredNotifications).toHaveBeenCalledTimes(1);
+	});
+
+	it('still cancels the planned ones when removing the shown ones fails', async () => {
+		notifications.removeAllDeliveredNotifications.mockRejectedValue(new Error('denied'));
+		await expect(clearPhoneReminders()).rejects.toThrow('denied');
+		expect(notifications.cancel).toHaveBeenCalledTimes(1);
+	});
+
+	it('the web build touches no plugin', async () => {
+		await cancelNativeReminders();
+		expect(notifications.getPending).not.toHaveBeenCalled();
+		expect(notifications.removeAllDeliveredNotifications).not.toHaveBeenCalled();
 	});
 });

@@ -1,4 +1,4 @@
-import { blobToBase64, shareFileFromCache } from '@reborn/platform/native';
+import { blobToBase64, purgeExportCache, shareFileFromCache } from '@reborn/platform/native';
 
 /**
  * Save a file the user asked for (data export, backup codes, a shared task as
@@ -40,4 +40,17 @@ export async function downloadBlob(blob: Blob, filename: string): Promise<void> 
 async function saveDesktop(filename: string, data: string): Promise<void> {
 	const { saveFileDesktop } = await import('@reborn/platform/desktop');
 	await saveFileDesktop(filename, data);
+}
+
+/**
+ * Remove the files the phones exported through the share sheet (plaintext
+ * exports, recovery codes, 2FA backup codes) from the app cache - audit 015
+ * N4, `purgeExportCache` in `@reborn/platform/native`. `earlierRunsOnly` is
+ * the start-up sweep. The web keeps nothing (the browser saved the file where
+ * the user chose) and neither does the desktop shell ("Save as..."), so both
+ * resolve at once. Never throws.
+ */
+export function purgeNativeExports(options: { earlierRunsOnly?: boolean } = {}): Promise<void> {
+	if (!__REBORN_NATIVE__) return Promise.resolve();
+	return __REBORN_DESKTOP__ ? Promise.resolve() : purgeExportCache(options);
 }
