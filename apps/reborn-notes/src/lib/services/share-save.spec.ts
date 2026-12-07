@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { MAX_NOTE_CONTENT_BYTES } from '@reborn/types';
 import {
   PENDING_SHARE_SAVE_TTL_MS,
   clearSharedNoteSave,
   noteFromSnapshot,
+  sharedNoteFitsLimit,
   stashSharedNoteSave,
   takeSharedNoteSave
 } from './share-save';
@@ -30,9 +32,39 @@ describe('noteFromSnapshot', () => {
     expect(noteFromSnapshot({ title: '  ', content: '' }, 'Bez tytułu').title).toBe('Bez tytułu');
   });
 
-  it('keeps the shared Markdown byte for byte', () => {
-    const content = '  # Title\n\n![img](https://example.com/a.png)\n[[Other note]]\n\n';
+  it('keeps ordinary Markdown byte for byte', () => {
+    const content =
+      '  # Title\n\n![img](https://example.com/a.png)\n[[Other note]]\n<img src="https://example.com/b.png">\n\n';
     expect(noteFromSnapshot({ title: 'T', content }, 'Untitled').content).toBe(content);
+  });
+
+  it('scrubs the content like an import does (security audit 015, N6)', () => {
+    const content = [
+      'before',
+      '<style>body { display: none }</style>',
+      '<iframe src="https://example.com"></iframe>',
+      '<form action="https://example.com"><input name="p"></form>',
+      '[click](javascript:alert(1))',
+      '![x](data:image/png;base64,AAAA)',
+      'after'
+    ].join('\n');
+    const saved = noteFromSnapshot({ title: 'T', content }, 'Untitled').content;
+    expect(saved).toContain('before');
+    expect(saved).toContain('after');
+    expect(saved).not.toMatch(/<style|<iframe|<form|<input|javascript:|data:image/i);
+  });
+});
+
+describe('sharedNoteFitsLimit', () => {
+  it('counts UTF-8 bytes of the title and content together, like the editor', () => {
+    const half = MAX_NOTE_CONTENT_BYTES / 2;
+    expect(sharedNoteFitsLimit({ title: '', content: 'a'.repeat(MAX_NOTE_CONTENT_BYTES) })).toBe(true);
+    expect(sharedNoteFitsLimit({ title: 'T', content: 'a'.repeat(MAX_NOTE_CONTENT_BYTES) })).toBe(false);
+    // 'ż' is one character but two bytes: within the share schema's character
+    // count, over the note's byte limit.
+    expect(sharedNoteFitsLimit({ title: '', content: 'ż'.repeat(half) })).toBe(true);
+    expect(sharedNoteFitsLimit({ title: '', content: 'ż'.repeat(half + 1) })).toBe(false);
+    expect(sharedNoteFitsLimit({ title: '', content: 'م'.repeat(400_000) })).toBe(false);
   });
 });
 
