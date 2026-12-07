@@ -2,27 +2,20 @@
 /**
  * Integration guard for the owner-editable TOC: the atomic <nav> block produced
  * by toEditableTocBlock must survive MarkdownPreview's marked + DOMPurify
- * pipeline with its toolbar (buttons + svg) and #slug anchors intact, and render
- * as exactly ONE top-level node (so the source-line zip stays aligned). The
- * sanitize config mirrors MarkdownPreview.svelte; keep them in sync.
+ * pipeline (sanitizePreviewHtml, the function the preview calls) with its
+ * toolbar (buttons + svg) and #slug anchors intact, and render as exactly ONE
+ * top-level node (so the source-line zip stays aligned).
  */
 import { describe, it, expect } from 'vitest';
 import { Marked } from 'marked';
-import DOMPurify from 'dompurify';
 
 import { applyToc, tocInnerMarkdown, toEditableTocBlock } from './toc';
 import { markExtraBlankLines } from './blank-lines';
 import { createMarkdownListRenderers } from './markdown-to-html';
 import { annotateTopLevelLines, type AnnotatedToken } from './source-line';
+import { sanitizePreviewHtml } from './preview-sanitize';
 
-const ALLOWED_URI =
-  /^(?:(?:(?:f|ht)tps?|mailto|tel|callto|sms|cid|xmpp|note):|[^a-z]|[a-z+.\-]+(?:[^a-z+.\-:]|$))/i; // eslint-disable-line no-useless-escape
-function sanitize(html: string): string {
-  return DOMPurify.sanitize(html, {
-    USE_PROFILES: { html: true, svg: true },
-    ALLOWED_URI_REGEXP: ALLOWED_URI
-  });
-}
+const sanitize = (html: string): string => sanitizePreviewHtml(html);
 
 const md = new Marked({ gfm: true, breaks: true });
 const tocMd = new Marked({ gfm: true, breaks: true });

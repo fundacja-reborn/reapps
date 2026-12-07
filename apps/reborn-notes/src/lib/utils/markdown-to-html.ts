@@ -212,7 +212,7 @@ export function createMarkdownImageRenderer(translate: (key: string) => string):
  * whatever the UI locale; a list or a quote takes the direction of its first
  * line so its markers / border stay on one side.
  */
-const AUTO_DIR_BLOCKS = new Set(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'blockquote', 'table', 'dl']);
+export const AUTO_DIR_BLOCKS: ReadonlySet<string> = new Set(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'blockquote', 'table', 'dl']);
 
 /** Elements without a closing tag in the HTML serialization. */
 const VOID_ELEMENTS = new Set([
@@ -242,6 +242,9 @@ const TAG =
  * the quote-aware TAG pattern - a plain tag scan is safe. An explicit `dir` in the note's own HTML is kept and its
  * subtree left alone. Code blocks are pinned to `dir="ltr"` by the code
  * renderer, which also keeps their contents out of this pass.
+ *
+ * Used by the PDF export. The preview applies the same rule on the sanitized
+ * nodes (`applyBlockDirectionToTree` in preview-sanitize.ts).
  */
 export function applyBlockDirection(html: string): string {
   // One entry per open element: does it (or an ancestor) already set a direction?

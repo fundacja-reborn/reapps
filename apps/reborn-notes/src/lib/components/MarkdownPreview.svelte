@@ -1,7 +1,6 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import { Marked, type Tokens, type RendererObject } from 'marked';
-  import DOMPurify from 'dompurify';
 
   import { t } from '$lib/stores/i18n.store';
   import type { ImageLoadMode } from '@reborn/storage';
@@ -18,9 +17,9 @@
   } from '$lib/utils/source-line';
   import {
     createMarkdownListRenderers,
-    createMarkdownImageRenderer,
-    applyBlockDirection
+    createMarkdownImageRenderer
   } from '$lib/utils/markdown-to-html';
+  import { NOTE_LINK_RE, sanitizePreviewHtml } from '$lib/utils/preview-sanitize';
   import { extractHeadings, assignHeadingSlugs } from '$lib/utils/heading-outline';
   import { scrollToHeading } from '$lib/utils/heading-scroll';
   import { hasToc, tocInnerMarkdown, toEditableTocBlock } from '$lib/utils/toc';
@@ -45,30 +44,6 @@
     '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>';
   const TOC_REMOVE_ICON =
     '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>';
-
-  // `note:UUID` with an optional `#heading-slug` anchor. Group 1 = UUID,
-  // group 2 = anchor (without the `#`), undefined when there is none.
-  const NOTE_LINK_RE =
-    /^note:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:#(.+))?$/i;
-
-  const ALLOWED_URI =
-    /^(?:(?:(?:f|ht)tps?|mailto|tel|callto|sms|cid|xmpp|note):|[^a-z]|[a-z+.\-]+(?:[^a-z+.\-:]|$))/i; // eslint-disable-line no-useless-escape
-
-  DOMPurify.addHook('afterSanitizeAttributes', (node) => {
-    if (node.tagName === 'A') {
-      const href = node.getAttribute('href') || '';
-      if (NOTE_LINK_RE.test(href)) {
-        node.setAttribute('data-note-link', 'true');
-      }
-    }
-  });
-
-  function sanitize(html: string): string {
-    return DOMPurify.sanitize(html, {
-      USE_PROFILES: { html: true, svg: true },
-      ALLOWED_URI_REGEXP: ALLOWED_URI
-    });
-  }
 
   let {
     content = '',
@@ -347,27 +322,16 @@
     // setting re-renders. The stamps are picked up by the shared renderer.
     if (preserveBlankLines) markExtraBlankLines(tokens);
     lastTokens = tokens;
-    const raw = sanitize(md.parser(tokens) as string);
-    // Wrap each rendered table in a horizontally-scrollable container so wide
-    // tables (long unbreakable identifiers like `MAX_ENCRYPTED_FOO_BYTES`)
-    // get their own scrollbar next to the table itself, instead of forcing
-    // horizontal scroll on the entire preview where the scrollbar lands at
-    // the bottom of the whole note - far from the offending row. Mirrors the
-    // <pre> overflow-x:auto pattern. marked's GFM output emits a bare
-    // `<table>` with no attributes, so a literal replace is safe.
-    const tableWrapped = raw
-      .replace(/<table>/g, '<div class="table-wrap"><table>')
-      .replace(/<\/table>/g, '</table></div>');
     // Note links render with their authored label, exactly as written - same as
     // Live Preview, the shared snapshot and exported Markdown. We deliberately do
     // NOT swap the label for the target note's current title: that clobbered
     // custom labels and heading-anchor link text (`[localhost](note:UUID#slug)`
     // showed the note title instead). The authored label is the source of truth.
     //
-    // Last: per-block direction (dir="auto") for RTL/LTR content. After the
-    // table wrap above (it matches the bare `<table>`), on sanitized output -
-    // see applyBlockDirection for why a regex is safe there.
-    return applyBlockDirection(tableWrapped);
+    // The table scroll wrapper and per-block direction (dir="auto") are added
+    // on the sanitized nodes inside sanitizePreviewHtml - never by rewriting
+    // the sanitized string (preview-sanitize.ts explains why).
+    return sanitizePreviewHtml(md.parser(tokens) as string);
   });
 
   // After {@html html} commits to the DOM, stamp top-level children with
@@ -1299,7 +1263,7 @@
     border-top: 1px solid var(--border);
   }
 
-  /* Tables sit inside `.table-wrap` (see $derived html). The wrapper owns the
+  /* Tables sit inside `.table-wrap` (sanitizePreviewHtml). The wrapper owns the
      horizontal scroll so a row of long unbreakable tokens (file paths,
      SCREAMING_SNAKE constants) gets its own scrollbar attached to the table,
      not stranded at the bottom of the whole preview. */
