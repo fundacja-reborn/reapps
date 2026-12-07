@@ -25,6 +25,7 @@ import { base } from '$app/paths';
 import { API_BASE } from '$lib/utils/api-base';
 import { clearNativeRefreshToken, readNativeRefreshToken } from '$lib/utils/native-auth-storage';
 import { clearNativeSessionId, nativeSessionHeader } from '$lib/utils/native-session';
+import { purgeNativeExports } from '$lib/utils/native-file-export';
 import { IS_NATIVE } from '$lib/utils/native-client';
 import { cryptoManager } from '@reborn/crypto';
 import { sessionExpired, localOnly } from '$lib/stores/sync-status.store';
@@ -519,6 +520,10 @@ function createAuthStore() {
     // own internal try/catch, so this never throws).
     await clearNativeRefreshToken();
     clearNativeSessionId();
+    // Native: files exported through the share sheet are plaintext (notes,
+    // recovery codes, 2FA backup codes) - they leave with the account. No-op on
+    // web; never throws, never hangs.
+    await purgeNativeExports();
 
     // Hard redirect - avoids reactive cascades from setting store to empty state.
     // Clearing localStorage above will also fire a storage event in reborn-task

@@ -13,6 +13,7 @@
 	import { sessionExpired } from '$lib/stores/sync-status.store';
 	import { startAccountSessionSync } from '$lib/services/notes-auth.service';
 	import { clearAllUserData, isDatabaseInitialized } from '@reborn/storage';
+	import { purgeNativeExports } from '$lib/utils/native-file-export';
 	import {
 		Card,
 		CardContent,
@@ -129,6 +130,9 @@
 						/* best-effort - the pull below repopulates from the server */
 					}
 				}
+				// Native: files a previous session exported through the share sheet
+				// go with its data, as in loginInNotes. No-op on web; never throws.
+				await purgeNativeExports();
 				sessionExpired.set(false);
 				const unlocked = await authStore.unlockE2E(savedPassword);
 				// Leave local-only mode + run the first sync so the footer drops

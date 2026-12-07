@@ -9,6 +9,7 @@ import { API_BASE } from '$lib/utils/api-base';
 import { nativeAuthHeaders } from '$lib/utils/native-client';
 import { persistNativeRefreshToken } from '$lib/utils/native-auth-storage';
 import { persistNativeSessionId } from '$lib/utils/native-session';
+import { purgeNativeExports } from '$lib/utils/native-file-export';
 import {
   authStore,
   CREDENTIALS_KEY,
@@ -232,6 +233,9 @@ export async function loginInNotes(username: string, password: string): Promise<
         logger.error('Failed to clear IndexedDB before login:', err);
       }
     }
+    // Native: files a previous session exported through the share sheet go
+    // with its data. No-op on web; never throws.
+    await purgeNativeExports();
 
     // Clear stale session-expired banner from a previous session
     sessionExpired.set(false);
