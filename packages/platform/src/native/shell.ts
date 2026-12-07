@@ -162,6 +162,13 @@ export function blobToBase64(blob: Blob): Promise<string> {
 }
 
 /**
+ * Whether this run of the app has written an export. The start-up sweep of
+ * {@link purgeExportCache} leaves the directory alone then: the app that
+ * received the file may still be reading it.
+ */
+let exportedThisRun = false;
+
+/**
  * Export a file from a Capacitor shell: write it to the app cache directory
  * and hand it to the system share sheet ("Save to Files", AirDrop, mail...).
  *
@@ -169,12 +176,22 @@ export function blobToBase64(blob: Blob): Promise<string> {
  * smoke), so the web download helper cannot work in the iOS shell; the share
  * sheet is also the better mobile export UX, so both phones use this path.
  * Dismissing the sheet is a user choice, not an error.
+ *
+ * The file is NOT deleted when `Share.share` settles. On Android the plugin
+ * resolves from the chooser's activity result, while the receiving app keeps
+ * its read grant on the FileProvider URI for as long as its own activity
+ * stack lives: a mail draft or an upload can read the file after this
+ * returns, and a deleted file breaks that share. The files are plaintext
+ * (data exports, recovery codes, 2FA backup codes), so the apps remove them
+ * with {@link purgeExportCache} at start-up and when the account leaves the
+ * device (sign-out, account deletion, data wipe).
  */
 export async function shareFileFromCache(filename: string, base64Data: string): Promise<void> {
   const { Filesystem, Directory } = await import('@capacitor/filesystem');
+  exportedThisRun = true;
   // No `encoding` option: the Filesystem plugin treats the payload as base64
-  // and writes the decoded bytes. Cache directory: OS-managed and reclaimable,
-  // never backed up - the file only needs to outlive the share sheet.
+  // and writes the decoded bytes. Cache directory: app-private and never
+  // backed up; the apps purge it (see above), the OS may reclaim it earlier.
   // `recursive` creates EXPORT_SUBDIR on first use; the plugin defaults it to
   // false and then fails the write with a missing-parent-directory error.
   const { uri } = await Filesystem.writeFile({
@@ -193,6 +210,48 @@ export async function shareFileFromCache(filename: string, base64Data: string): 
     const message = error instanceof Error ? error.message.toLowerCase() : '';
     if (message.includes('cancel')) return;
     throw error;
+  }
+}
+
+export interface PurgeExportCacheOptions {
+  /**
+   * The start-up sweep: remove only what earlier runs left. Skipped once this
+   * run has exported a file (a share from this run may still be reading it;
+   * the next start or sign-out removes it).
+   */
+  earlierRunsOnly?: boolean;
+}
+
+/** How long a sign-out waits for the bridge before it moves on. */
+export const PURGE_EXPORT_CACHE_TIMEOUT_MS = 3000;
+
+/**
+ * Delete every file {@link shareFileFromCache} left in `Cache/exports/`
+ * (audit 015 N4). The apps call it at start-up (`earlierRunsOnly`) and when
+ * the account leaves the device: sign-out, account deletion, data wipe.
+ *
+ * Never throws and never hangs: a missing directory (nothing exported, or
+ * already purged) and a bridge failure both resolve, and a bridge that does
+ * not answer is left behind after {@link PURGE_EXPORT_CACHE_TIMEOUT_MS} -
+ * a sign-out must not wait on it.
+ */
+export async function purgeExportCache(options: PurgeExportCacheOptions = {}): Promise<void> {
+  if (options.earlierRunsOnly && exportedThisRun) return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, PURGE_EXPORT_CACHE_TIMEOUT_MS);
+  });
+  const purge = (async () => {
+    const { Filesystem, Directory } = await import('@capacitor/filesystem');
+    await Filesystem.rmdir({ path: EXPORT_SUBDIR, directory: Directory.Cache, recursive: true });
+  })().catch(() => {
+    // No directory (nothing to remove) or a bridge failure: best-effort, and
+    // the next start-up or sign-out tries again.
+  });
+  try {
+    await Promise.race([purge, timeout]);
+  } finally {
+    clearTimeout(timer);
   }
 }
 

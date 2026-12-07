@@ -40,8 +40,10 @@ export {
   EXPORT_SUBDIR,
   getCapacitorAppInfo,
   hideCapacitorSplash,
+  purgeExportCache,
   shareFileFromCache,
   shareLinkCapacitor,
   type CapacitorAppInfo,
+  type PurgeExportCacheOptions,
   type ShareLinkOptions
 } from './shell';
