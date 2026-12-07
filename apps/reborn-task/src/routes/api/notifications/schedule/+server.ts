@@ -35,6 +35,36 @@ import { notificationLimiter } from '$lib/server/rate-limit';
 
 const logger = createLogger('NotificationsSchedule');
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Accepted `fire_at` range, relative to the server clock. The client sends
+ * reminders of the next 7 days, rounded down to 5 minutes
+ * (`push-notification.service.ts`), so a day of slack on both sides covers
+ * the rounding and a client clock that is somewhat off. Times outside the
+ * range are a 400: a reminder far in the past would only be sent at once, and
+ * one far ahead is never in the client's window.
+ */
+const FIRE_AT_EARLIEST_OFFSET_MS = DAY_MS;
+const FIRE_AT_LATEST_OFFSET_MS = 8 * DAY_MS;
+
+/**
+ * Most pending rows one POST writes: `items × active subscriptions`. With 500
+ * items and 20 subscriptions (both capped elsewhere) the fan-out could write
+ * 10 000 rows per request; real accounts write a few dozen. Above the cap the
+ * request is a 422 and the previous schedule stays.
+ */
+const MAX_SCHEDULE_ROWS_PER_REQUEST = 2000;
+
+function isFireAtInRange(fireAt: string, now: number): boolean {
+	const time = Date.parse(fireAt);
+	return (
+		Number.isFinite(time) &&
+		time >= now - FIRE_AT_EARLIEST_OFFSET_MS &&
+		time <= now + FIRE_AT_LATEST_OFFSET_MS
+	);
+}
+
 async function getUserId(authHeader: string | null): Promise<string | null> {
 	const token = authHeader?.replace('Bearer ', '');
 	if (!token) return null;
@@ -67,6 +97,11 @@ export const POST: RequestHandler = async ({ request }) => {
 
 		const { endpoint, items } = validation.data;
 
+		const now = Date.now();
+		if (!items.every((item) => isFireAtInRange(item.fire_at, now))) {
+			return json({ success: false, error: 'fire_at out of range' }, { status: 400 });
+		}
+
 		// Verify the caller's own subscription exists - this both proves the
 		// device is registered and guards against schedules from a logged-out
 		// or stale browser. The actual write below fans out to every active
@@ -83,6 +118,13 @@ export const POST: RequestHandler = async ({ request }) => {
 			where: { user_id: userId, is_active: true },
 			select: { id: true }
 		});
+
+		if (items.length * subscriptions.length > MAX_SCHEDULE_ROWS_PER_REQUEST) {
+			return json(
+				{ success: false, error: 'Too many reminders for the number of devices' },
+				{ status: 422 }
+			);
+		}
 
 		// Replace-all per user (cross-device). Drop every pending row of the
 		// caller, then re-materialize `items × subscriptions` so the cron wakes
