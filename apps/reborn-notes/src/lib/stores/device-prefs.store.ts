@@ -35,6 +35,15 @@ export const NOTE_LIST_LAYOUTS = ['list', 'grid'] as const;
 export type NoteListLayout = (typeof NOTE_LIST_LAYOUTS)[number];
 
 /**
+ * Side panels that can be docked beside the editor on desktop (#375 for the
+ * outline, then the linked notes). There is one dock slot: two 20rem docks
+ * would leave the editor too narrow next to the note list, so docking one
+ * panel replaces the other.
+ */
+export const DOCK_PANELS = ['outline', 'linked'] as const;
+export type DockPanel = (typeof DOCK_PANELS)[number];
+
+/**
  * What the app shows when it opens on this device (issue #511): one of the
  * rail's browsing sections, or `last` = reopen where you left off (section,
  * folder / tag / smart folder and the open note, see `start-place.ts`). Not
@@ -114,12 +123,13 @@ export interface DevicePrefs {
    */
   noteListCollapsed: boolean;
   /**
-   * Desktop only: the outline (table of contents) is docked beside the editor
-   * instead of opening as a transient overlay drawer. Global across notes on
-   * this device; the dock auto-hides for notes that have no headings. Ignored
-   * on mobile, which always uses the drawer.
+   * Desktop only: the side panel docked beside the editor instead of opening as
+   * a transient overlay drawer (`null` = nothing docked). Global across notes on
+   * this device: the dock follows the open note. A docked outline auto-hides
+   * for notes that have no headings. Ignored on mobile, which always uses the
+   * drawers. Replaces the outline-only `tocPinned` flag (read in `load()`).
    */
-  tocPinned: boolean;
+  dockedPanel: DockPanel | null;
   /**
    * Interface scale for this device (issue #511). A property of the screen
    * (a phone held close vs a desktop monitor), so it stays per device.
@@ -166,7 +176,7 @@ const STORAGE_KEY = 'reborn-notes-device-prefs';
 const DEFAULTS: DevicePrefs = {
   noteOpenMode: 'preview',
   noteListCollapsed: false,
-  tocPinned: false,
+  dockedPanel: null,
   uiScale: DEFAULT_TEXT_SCALE,
   noteTextScale: DEFAULT_TEXT_SCALE,
   noteLineSpacing: DEFAULT_TEXT_SCALE,
@@ -183,6 +193,22 @@ const NOTE_OPEN_MODES: readonly NoteOpenMode[] = ['preview', 'edit', 'split'];
 
 export function isStartPage(value: unknown): value is StartPage {
   return (START_PAGES as readonly unknown[]).includes(value);
+}
+
+function isDockPanel(value: unknown): value is DockPanel {
+  return (DOCK_PANELS as readonly unknown[]).includes(value);
+}
+
+/**
+ * The docked panel from stored prefs. Prefs saved before the linked notes could
+ * be docked hold only `tocPinned` (the outline dock): `true` reads as the
+ * outline. A saved `dockedPanel`, `null` included, wins over that old flag.
+ */
+function readDockedPanel(parsed: Record<string, unknown>): DockPanel | null {
+  if ('dockedPanel' in parsed) {
+    return isDockPanel(parsed.dockedPanel) ? parsed.dockedPanel : DEFAULTS.dockedPanel;
+  }
+  return parsed.tocPinned === true ? 'outline' : DEFAULTS.dockedPanel;
 }
 
 function isNoteListLayout(value: unknown): value is NoteListLayout {
@@ -312,8 +338,7 @@ function load(): DevicePrefs {
         typeof parsed.noteListCollapsed === 'boolean'
           ? parsed.noteListCollapsed
           : DEFAULTS.noteListCollapsed,
-      tocPinned:
-        typeof parsed.tocPinned === 'boolean' ? parsed.tocPinned : DEFAULTS.tocPinned,
+      dockedPanel: readDockedPanel(parsed as Record<string, unknown>),
       uiScale: isUiScale(parsed.uiScale) ? parsed.uiScale : DEFAULTS.uiScale,
       noteTextScale: isNoteTextScale(parsed.noteTextScale)
         ? parsed.noteTextScale
@@ -375,9 +400,11 @@ function createDevicePrefsStore() {
     });
   }
 
-  function setTocPinned(pinned: boolean): void {
+  /** Dock `panel` beside the editor (replacing any docked one), or `null` to undock. */
+  function setDockedPanel(panel: DockPanel | null): void {
+    if (panel !== null && !isDockPanel(panel)) return;
     store.update((prev) => {
-      const next = { ...prev, tocPinned: pinned };
+      const next = { ...prev, dockedPanel: panel };
       persist(next);
       return next;
     });
@@ -499,7 +526,7 @@ function createDevicePrefsStore() {
     setNoteOpenMode,
     setNoteListCollapsed,
     toggleNoteList,
-    setTocPinned,
+    setDockedPanel,
     setUiScale,
     setNoteTextScale,
     setNoteLineSpacing,
@@ -521,8 +548,8 @@ export const noteOpenMode = derived(devicePrefs, ($p) => $p.noteOpenMode);
 /** Desktop: whether the note-list panel is collapsed (icon rail stays visible). */
 export const noteListCollapsed = derived(devicePrefs, ($p) => $p.noteListCollapsed);
 
-/** Desktop: whether the outline is docked beside the editor (global, this device). */
-export const tocPinned = derived(devicePrefs, ($p) => $p.tocPinned);
+/** Desktop: the side panel docked beside the editor, if any (global, this device). */
+export const dockedPanel = derived(devicePrefs, ($p) => $p.dockedPanel);
 
 /** Interface scale on this device, in percent (see {@link UI_SCALE_STEPS}). */
 export const uiScale = derived(devicePrefs, ($p) => $p.uiScale);

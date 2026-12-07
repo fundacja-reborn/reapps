@@ -29,17 +29,79 @@ beforeEach(() => {
   Reflect.deleteProperty(window, 'matchMedia');
 });
 
+describe('device prefs: docked side panel', () => {
+  it('docks nothing by default', async () => {
+    const { dockedPanel } = await loadStore();
+    expect(get(dockedPanel)).toBeNull();
+  });
+
+  it('reads the outline-only flag saved before the linked notes could dock', async () => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ tocPinned: true, uiScale: 125 }));
+    const { devicePrefs } = await loadStore();
+    expect(get(devicePrefs).dockedPanel).toBe('outline');
+    // The next write drops the old flag.
+    devicePrefs.setUiScale(110);
+    expect(stored()).toMatchObject({ dockedPanel: 'outline', uiScale: 110 });
+    expect(stored()).not.toHaveProperty('tocPinned');
+  });
+
+  it('reads an unpinned old flag as nothing docked', async () => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ tocPinned: false }));
+    const { dockedPanel } = await loadStore();
+    expect(get(dockedPanel)).toBeNull();
+  });
+
+  it('lets a saved choice win over the old flag, an undocked one too', async () => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ tocPinned: true, dockedPanel: null }));
+    const first = await loadStore();
+    expect(get(first.dockedPanel)).toBeNull();
+
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ tocPinned: true, dockedPanel: 'linked' }));
+    const second = await loadStore();
+    expect(get(second.dockedPanel)).toBe('linked');
+  });
+
+  it.each([
+    ['an unknown panel', 'history'],
+    ['a boolean', true],
+    ['a number', 1]
+  ])('docks nothing for a stored %s', async (_label, value) => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ dockedPanel: value, uiScale: 125 }));
+    const { devicePrefs } = await loadStore();
+    expect(get(devicePrefs).dockedPanel).toBeNull();
+    // A bad panel does not cost the other prefs.
+    expect(get(devicePrefs).uiScale).toBe(125);
+  });
+
+  it('switches the docked panel, undocks and ignores an unknown one', async () => {
+    const first = await loadStore();
+    first.devicePrefs.setDockedPanel('outline');
+    first.devicePrefs.setDockedPanel('linked');
+    expect(get(first.dockedPanel)).toBe('linked');
+    first.devicePrefs.setDockedPanel('history' as never);
+    expect(get(first.dockedPanel)).toBe('linked');
+    expect(stored()).toMatchObject({ dockedPanel: 'linked' });
+
+    const second = await loadStore();
+    expect(get(second.dockedPanel)).toBe('linked');
+    second.devicePrefs.setDockedPanel(null);
+    expect(stored()).toMatchObject({ dockedPanel: null });
+    const third = await loadStore();
+    expect(get(third.dockedPanel)).toBeNull();
+  });
+});
+
 describe('device prefs: text size', () => {
   it('defaults both scales to 100% and keeps the existing prefs', async () => {
     localStorage.setItem(
       STORAGE_KEY,
-      JSON.stringify({ noteOpenMode: 'edit', noteListCollapsed: true, tocPinned: true })
+      JSON.stringify({ noteOpenMode: 'edit', noteListCollapsed: true, dockedPanel: 'outline' })
     );
     const { devicePrefs } = await loadStore();
     expect(get(devicePrefs)).toEqual({
       noteOpenMode: 'edit',
       noteListCollapsed: true,
-      tocPinned: true,
+      dockedPanel: 'outline',
       uiScale: 100,
       noteTextScale: 100,
       noteLineSpacing: 100,
@@ -79,14 +141,14 @@ describe('device prefs: text size', () => {
 
   it('persists a change and resets both scales without touching other prefs', async () => {
     const { devicePrefs } = await loadStore();
-    devicePrefs.setTocPinned(true);
+    devicePrefs.setDockedPanel('outline');
     devicePrefs.setUiScale(150);
     devicePrefs.setNoteTextScale(200);
-    expect(stored()).toMatchObject({ tocPinned: true, uiScale: 150, noteTextScale: 200 });
+    expect(stored()).toMatchObject({ dockedPanel: 'outline', uiScale: 150, noteTextScale: 200 });
 
     devicePrefs.resetTextSize();
-    expect(stored()).toMatchObject({ tocPinned: true, uiScale: 100, noteTextScale: 100 });
-    expect(get(devicePrefs).tocPinned).toBe(true);
+    expect(stored()).toMatchObject({ dockedPanel: 'outline', uiScale: 100, noteTextScale: 100 });
+    expect(get(devicePrefs).dockedPanel).toBe('outline');
   });
 
   it('ignores a value that is not a step', async () => {
@@ -255,15 +317,18 @@ describe('device prefs: first start page by layout', () => {
   });
 
   it('gives prefs saved before the start page existed one, keeping the rest', async () => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ noteOpenMode: 'edit', tocPinned: true }));
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({ noteOpenMode: 'edit', dockedPanel: 'linked' })
+    );
     mockLayout(false);
     const { devicePrefs } = await loadStore();
     expect(get(devicePrefs)).toMatchObject({
       startPage: 'last',
       noteOpenMode: 'edit',
-      tocPinned: true
+      dockedPanel: 'linked'
     });
-    expect(stored()).toEqual({ noteOpenMode: 'edit', tocPinned: true, startPage: 'last' });
+    expect(stored()).toEqual({ noteOpenMode: 'edit', dockedPanel: 'linked', startPage: 'last' });
   });
 
   it('leaves a saved All notes alone on a wide screen (no silent switch)', async () => {
@@ -302,13 +367,13 @@ describe('device prefs: start page (#511)', () => {
     ['a number', 1],
     ['null', null]
   ])('replaces a stored %s with the start page of the layout', async (_label, value) => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ startPage: value, tocPinned: true }));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ startPage: value, dockedPanel: 'linked' }));
     mockLayout(true);
     const { devicePrefs } = await loadStore();
     expect(get(devicePrefs).startPage).toBe('all');
     expect(stored()).toMatchObject({ startPage: 'all' });
     // A bad start page does not cost the other prefs.
-    expect(get(devicePrefs).tocPinned).toBe(true);
+    expect(get(devicePrefs).dockedPanel).toBe('linked');
   });
 
   it('persists the choice and ignores an unknown one', async () => {
@@ -375,11 +440,14 @@ describe('device prefs: note list layout (#523)', () => {
     ['a number', 2],
     ['null', null]
   ])('falls back to the list for a stored %s', async (_label, value) => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ noteListLayout: value, tocPinned: true }));
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({ noteListLayout: value, dockedPanel: 'outline' })
+    );
     const { devicePrefs } = await loadStore();
     expect(get(devicePrefs).noteListLayout).toBe('list');
     // A bad layout does not cost the other prefs.
-    expect(get(devicePrefs).tocPinned).toBe(true);
+    expect(get(devicePrefs).dockedPanel).toBe('outline');
   });
 });
 
@@ -483,10 +551,10 @@ describe('applyTextSize', () => {
 
 describe('device prefs: floating new-note button (#541)', () => {
   it('is on by default, also for prefs saved before it existed', async () => {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ tocPinned: true }));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ dockedPanel: 'outline' }));
     const { newNoteFab, devicePrefs } = await loadStore();
     expect(get(newNoteFab)).toBe(true);
-    expect(get(devicePrefs).tocPinned).toBe(true);
+    expect(get(devicePrefs).dockedPanel).toBe('outline');
   });
 
   it('persists turning it off and reads it back', async () => {

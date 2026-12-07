@@ -10,7 +10,16 @@
   import { base } from '$app/paths';
   import { copyText } from '$lib/utils/clipboard';
   import { SvelteSet, SvelteMap } from 'svelte/reactivity';
-  import { FolderPlus, Plus, ArrowLeft, Lock, ListTree, PinOff, Share2 } from '@lucide/svelte';
+  import {
+    FolderPlus,
+    Plus,
+    ArrowLeft,
+    Lock,
+    ListTree,
+    PinOff,
+    Share2,
+    Waypoints
+  } from '@lucide/svelte';
 
   // Layout
   import IconNav, { type Section, isPeriodicSection } from '$lib/components/layout/IconNav.svelte';
@@ -34,6 +43,12 @@
   import LinkedNotesSheet from '$lib/components/LinkedNotesSheet.svelte';
   import OutlineSheet from '$lib/components/OutlineSheet.svelte';
   import OutlineTree from '$lib/components/OutlineTree.svelte';
+  import LinkedNotesList from '$lib/components/LinkedNotesList.svelte';
+  import {
+    panelButtonAction,
+    visibleDockPanel,
+    type DockContext
+  } from '$lib/utils/side-panel-dock';
   import FolderTree from '$lib/components/sidebar/FolderTree.svelte';
   import FolderSortMenu from '$lib/components/sidebar/FolderSortMenu.svelte';
   import { pendingNewFolderDraft, openNewFolderDraft } from '$lib/stores/new-folder-draft.store';
@@ -95,9 +110,10 @@
     devicePrefs,
     noteOpenMode,
     noteListCollapsed,
-    tocPinned,
+    dockedPanel,
     startPage,
-    newNoteFab
+    newNoteFab,
+    type DockPanel
   } from '$lib/stores/device-prefs.store';
   import {
     dropMissing,
@@ -440,7 +456,31 @@
     }
   }
 
+  // ── Side panels: drawers and the dock ───────────────────────────
+  // One dock slot (desktop): once a panel is docked, the header buttons of the
+  // outline and the linked notes choose what the dock shows instead of opening
+  // a drawer over it, and the choice sticks for the next notes. The button of
+  // the panel that is in the dock undocks it: a docked panel has no transient
+  // per-note "hide". Without a dock (or on mobile) the buttons toggle drawers.
+
+  /** Show `panel` in the dock (leaving version history, which owns the main area). */
+  function showInDock(panel: DockPanel) {
+    if (historyMode !== 'closed') closeHistory();
+    outlineOpen = false;
+    linkedNotesOpen = false;
+    devicePrefs.setDockedPanel(panel);
+  }
+
   function toggleLinkedNotes() {
+    const action = panelButtonAction('linked', dockContext);
+    if (action === 'undock') {
+      undockPanel();
+      return;
+    }
+    if (action === 'dock') {
+      showInDock('linked');
+      return;
+    }
     linkedNotesOpen = !linkedNotesOpen;
     if (linkedNotesOpen) {
       outlineOpen = false;
@@ -448,18 +488,28 @@
     }
   }
 
+  // The note menu entry only opens (already in the dock = nothing to do).
   function handleDetailLinkedNotes() {
     detailActionSheetOpen = false;
+    const action = panelButtonAction('linked', dockContext);
+    if (action === 'undock') return;
+    if (action === 'dock') {
+      showInDock('linked');
+      return;
+    }
     if (historyMode !== 'closed') closeHistory();
     outlineOpen = false;
     linkedNotesOpen = true;
   }
 
   function toggleOutline() {
-    // When the outline is docked (desktop, pinned, has headings) the header
-    // toggle unpins it - a docked panel has no transient per-note "hide".
-    if (tocDocked) {
-      devicePrefs.setTocPinned(false);
+    const action = panelButtonAction('outline', dockContext);
+    if (action === 'undock') {
+      undockPanel();
+      return;
+    }
+    if (action === 'dock') {
+      showInDock('outline');
       return;
     }
     outlineOpen = !outlineOpen;
@@ -469,21 +519,33 @@
     }
   }
 
-  // Dock the outline beside the editor (from the floating drawer's Pin button).
-  // Global, per-device; hands the drawer off to the dock.
+  // Dock a panel beside the editor (from its drawer's Pin button). Global,
+  // per-device; hands the drawer off to the dock and replaces a docked panel.
   function pinOutline() {
-    devicePrefs.setTocPinned(true);
-    outlineOpen = false;
+    showInDock('outline');
   }
 
-  // Undock (from the docked panel). The outline is fully hidden; the header
-  // button reopens it as a floating drawer.
-  function unpinOutline() {
-    devicePrefs.setTocPinned(false);
+  function pinLinkedNotes() {
+    showInDock('linked');
+  }
+
+  // Undock (from the dock's own button or the header button of the docked
+  // panel). The panel is fully hidden; its header button reopens it as a
+  // drawer. Drawer flags are cleared, so no drawer pops up in its place.
+  function undockPanel() {
+    outlineOpen = false;
+    linkedNotesOpen = false;
+    devicePrefs.setDockedPanel(null);
   }
 
   function handleDetailOutline() {
     detailActionSheetOpen = false;
+    const action = panelButtonAction('outline', dockContext);
+    if (action === 'undock') return;
+    if (action === 'dock') {
+      showInDock('outline');
+      return;
+    }
     if (historyMode !== 'closed') closeHistory();
     linkedNotesOpen = false;
     outlineOpen = true;
@@ -587,26 +649,29 @@
   let closeSidebarSignal = $state(0);
   const effectiveViewMode = $derived(isMobile && viewMode === 'split' ? 'edit' : viewMode);
 
-  // ── Outline (TOC) presentation ──────────────────────────────────
-  // Desktop + pinned (global, per-device) docks the outline beside the editor,
-  // but only for notes that actually have headings (else the dock auto-hides).
-  // Otherwise the outline is the transient floating drawer toggled by the header
-  // button. `outlineOpen` drives ONLY the floating drawer; the dock is derived.
-  const tocDocked = $derived.by(() => {
-    if (
-      isMobile ||
-      !$tocPinned ||
-      $activeNoteId == null ||
-      historyMode !== 'closed' ||
-      linkedNotesOpen
-    )
-      return false;
-    return extractHeadings(noteDetailService.content).length > 0;
+  // ── Side panel presentation (outline, linked notes) ─────────────
+  // Desktop + docked (global, per-device `dockedPanel`) shows the panel beside
+  // the editor while a note is open and version history is closed. A docked
+  // outline shows only for notes that actually have headings (else the dock
+  // auto-hides); the linked notes stay, with their "no links" state. Rules:
+  // `side-panel-dock.ts`. Otherwise each panel is the transient floating drawer
+  // toggled by its header button. `outlineOpen` / `linkedNotesOpen` drive ONLY
+  // the drawers; the dock is derived.
+  const dockContext: DockContext = $derived({
+    isMobile,
+    dockedPanel: $dockedPanel,
+    dockAvailable: $activeNoteId != null && historyMode === 'closed',
+    hasHeadings: () => extractHeadings(noteDetailService.content).length > 0
   });
+  const dockView = $derived(visibleDockPanel(dockContext));
+  const tocDocked = $derived(dockView === 'outline');
+  const linkedDocked = $derived(dockView === 'linked');
   const tocFloating = $derived(outlineOpen && !tocDocked);
-  // Outline visible in any form - drives the header toggle's pressed state and
-  // gates the scroll-spy.
+  const linkedFloating = $derived(linkedNotesOpen && !linkedDocked);
+  // Panel visible in any form - drives the header toggles' pressed state; the
+  // outline's also gates the scroll-spy.
   const outlineVisible = $derived(tocDocked || tocFloating);
+  const linkedNotesVisible = $derived(linkedDocked || linkedFloating);
 
   // Mobile drill-down navigation state
   type MobileView = 'list' | 'folder-tree' | 'tag-list';
@@ -2851,7 +2916,7 @@
               bind:viewMode
               {effectiveViewMode}
               bind:historyMode
-              linkedNotesActive={linkedNotesOpen}
+              linkedNotesActive={linkedNotesVisible}
               ontogglelinkednotes={toggleLinkedNotes}
               outlineActive={outlineVisible}
               ontoggleoutline={toggleOutline}
@@ -3204,7 +3269,7 @@
             bind:viewMode
             {effectiveViewMode}
             bind:historyMode
-            linkedNotesActive={linkedNotesOpen}
+            linkedNotesActive={linkedNotesVisible}
             ontogglelinkednotes={toggleLinkedNotes}
             outlineActive={outlineVisible}
             ontoggleoutline={toggleOutline}
@@ -3421,34 +3486,45 @@
       {/if}
     </main>
 
-    <!-- ── Docked outline (desktop, pinned, note has headings). Reserves layout
-         space beside the editor and never closes on outside-click - the whole
-         point of #375 vs. the overlay drawer. ──────────────────────────────── -->
-    {#if tocDocked}
+    <!-- ── Dock (desktop): the docked outline (note has headings) or linked
+         notes. Reserves layout space beside the editor and never closes on
+         outside-click - the whole point of #375 vs. the overlay drawers. One
+         slot: two docks would leave the editor too narrow. ──────────────── -->
+    {#if tocDocked || linkedDocked}
+      {@const dockTitle = tocDocked ? $t('outline.title') : $t('linked_notes.title')}
+      {@const undockLabel = tocDocked ? $t('outline.unpin') : $t('linked_notes.unpin')}
       <aside
-        class="my-2 me-2 flex w-(--rn-outline-panel-w) shrink-0 flex-col overflow-hidden rounded-xl border bg-background shadow-sm"
-        aria-label={$t('outline.title')}
+        class="my-2 me-2 flex w-(--rn-dock-panel-w) shrink-0 flex-col overflow-hidden rounded-xl border bg-background shadow-sm"
+        aria-label={dockTitle}
       >
         <div class="flex shrink-0 items-center gap-2 border-b px-4 py-3">
-          <ListTree class="h-4 w-4 text-muted-foreground" />
-          <span class="flex-1 truncate text-sm font-semibold">{$t('outline.title')}</span>
+          {#if tocDocked}
+            <ListTree class="h-4 w-4 text-muted-foreground" />
+          {:else}
+            <Waypoints class="h-4 w-4 text-muted-foreground" />
+          {/if}
+          <span class="flex-1 truncate text-sm font-semibold">{dockTitle}</span>
           <button
             type="button"
-            onclick={unpinOutline}
-            title={$t('outline.unpin')}
-            aria-label={$t('outline.unpin')}
+            onclick={undockPanel}
+            title={undockLabel}
+            aria-label={undockLabel}
             class="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground
                    transition-colors hover:bg-accent hover:text-accent-foreground"
           >
             <PinOff class="h-4 w-4" />
           </button>
         </div>
-        <OutlineTree
-          content={noteDetailService.content}
-          activeSlug={activeOutlineSlug}
-          onnavigate={handleOutlineNavigate}
-          enabled={tocDocked}
-        />
+        {#if tocDocked}
+          <OutlineTree
+            content={noteDetailService.content}
+            activeSlug={activeOutlineSlug}
+            onnavigate={handleOutlineNavigate}
+            enabled={tocDocked}
+          />
+        {:else if $activeNoteId}
+          <LinkedNotesList noteId={$activeNoteId} onnavigate={(id) => void handleNoteLink(id)} />
+        {/if}
       </aside>
     {/if}
   </SidebarProvider>
@@ -3534,11 +3610,13 @@
 {#if $activeNoteId}
   <LinkedNotesSheet
     noteId={$activeNoteId}
-    open={linkedNotesOpen}
+    open={linkedFloating}
     onnavigate={(id) => {
       void handleNoteLink(id);
       if (isMobile) linkedNotesOpen = false;
     }}
+    showPin={!isMobile}
+    onpin={pinLinkedNotes}
     onclose={() => {
       linkedNotesOpen = false;
     }}

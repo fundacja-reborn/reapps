@@ -830,7 +830,9 @@
     "mutual": "Połączone w obie strony",
     "missing": "Brakująca notatka",
     "incoming_count": "Linki przychodzące: {count}",
-    "outgoing_count": "Linki wychodzące: {count}"
+    "outgoing_count": "Linki wychodzące: {count}",
+    "pin": "Przypnij powiązane notatki",
+    "unpin": "Odepnij powiązane notatki"
   },
   "note_nav": {
     "back": "Poprzednia notatka",

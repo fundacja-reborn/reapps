@@ -830,7 +830,9 @@
     "mutual": "Lié dans les deux sens",
     "missing": "Note introuvable",
     "incoming_count": "Liens entrants : {count}",
-    "outgoing_count": "Liens sortants : {count}"
+    "outgoing_count": "Liens sortants : {count}",
+    "pin": "Épingler les notes liées",
+    "unpin": "Détacher les notes liées"
   },
   "note_nav": {
     "back": "Note précédente",

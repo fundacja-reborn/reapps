@@ -830,7 +830,9 @@
     "mutual": "In beide Richtungen verknüpft",
     "missing": "Fehlende Notiz",
     "incoming_count": "Eingehende Links: {count}",
-    "outgoing_count": "Ausgehende Links: {count}"
+    "outgoing_count": "Ausgehende Links: {count}",
+    "pin": "Verknüpfte Notizen anheften",
+    "unpin": "Verknüpfte Notizen lösen"
   },
   "note_nav": {
     "back": "Vorherige Notiz",
