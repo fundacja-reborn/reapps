@@ -91,6 +91,7 @@ The server sees the **structural graph** (which tasks belong to which list, whic
 
 - **HSTS**: `Strict-Transport-Security: max-age=31536000; includeSubDomains` (production only)
 - **Content Security Policy**: Nonce-based CSP (`mode: 'nonce'`) - eliminates `unsafe-inline` from `script-src`. Script sources restricted to `'self'`, `'nonce-…'`, and `'wasm-unsafe-eval'` (required for Argon2id WASM). Additional directives: `base-uri: 'self'`, `form-action: 'self'`, `object-src: 'none'`
+- **Website CSP**: the static website served from the same origin (`https://reapps.eu/`) has its own policy, set by nginx only on the website's paths: `script-src 'self'` plus SHA-256 hashes of its inline scripts generated at build time, `object-src 'none'`, `base-uri 'self'`, `form-action 'self'`, `frame-ancestors 'none'`. The website shares the apps' origin, so it is part of the web client's trust boundary (threat model, CORE-13)
 - **X-Frame-Options**: `DENY` - prevents clickjacking (consistent between nginx and application layer)
 - **X-Content-Type-Options**: `nosniff` - prevents MIME-type sniffing
 - **Server identity hiding**: `server_tokens off` in nginx - prevents version disclosure
