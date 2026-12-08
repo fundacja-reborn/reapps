@@ -17,8 +17,8 @@ import { resolve } from 'node:path';
  * what a tap in the drawer does is covered by resolveDayTap in @reborn/ui.
  */
 const raw = readFileSync(resolve(__dirname, 'DateTimePicker.svelte'), 'utf-8');
-// Comments explain the old bug in its own words; only code counts here.
-const source = raw.replace(/<!--[\s\S]*?-->/g, '').replace(/^\s*\/\/.*$/gm, '');
+// Script comments explain the old bug in its own words; only code counts here.
+const source = raw.replace(/^\s*\/\/.*$/gm, '');
 const scriptEnd = source.indexOf('</script>');
 const script = source.slice(0, scriptEnd);
 const markup = source.slice(scriptEnd);
