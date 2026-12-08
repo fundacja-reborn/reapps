@@ -1,0 +1,4 @@
+- Pole terminu otwiera kalendarz wysuwany od dołu zamiast systemowego okna; stuknięcie w dzień zachowuje ustawioną godzinę
+- Wieczorem w strefach czasowych na zachód od UTC, np. w obu Amerykach, da się wybrać dzisiejszy termin
+- Wylogowanie i usunięcie konta usuwają pokazane już przypomnienia z centrum powiadomień oraz pliki po udostępnieniu eksportu lub kodów odzyskiwania
+- „Zapisz w moich zadaniach” mówi, gdy udostępnione zadanie jest za duże, zamiast potem nie móc go zsynchronizować
