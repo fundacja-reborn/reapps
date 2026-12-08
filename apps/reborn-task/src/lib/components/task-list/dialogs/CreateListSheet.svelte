@@ -36,12 +36,9 @@
 </script>
 
 <Sheet open={open} onOpenChange={(isOpen) => {if (!isOpen) onClose();}}>
-	<!-- Full-height side sheet: in the edge-to-edge native shells its top (and
-	     the close button pinned there) starts under the status bar, so both move
-	     down by the top safe-area inset (0 on the web). -->
-	<SheetContent
-		class="pt-[calc(1.5rem+env(safe-area-inset-top,0px))] [&>button:last-child]:top-[calc(1rem+env(safe-area-inset-top,0px))]"
-	>
+	<!-- Side sheets start below the status bar in @reborn/ui (top safe-area
+	     inset), so neither the header nor the close button needs an offset. -->
+	<SheetContent>
 		<SheetHeader>
 			<SheetTitle>{$t('taskList.create_list')}</SheetTitle>
 			<SheetDescription>

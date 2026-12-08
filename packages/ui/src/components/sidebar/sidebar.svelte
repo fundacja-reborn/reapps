@@ -38,11 +38,13 @@
 		bind:open={() => sidebar.openMobile, (v) => sidebar.setOpenMobile(v)}
 		{...restProps}
 	>
+		<!-- `top-0`: the sidebar content pads the top safe-area inset itself
+		     (icon rail, list header), so the sheet keeps the full height. -->
 		<Sheet.Content
 			data-sidebar="sidebar"
 			data-slot="sidebar"
 			data-mobile="true"
-			class="bg-sidebar text-sidebar-foreground w-(--sidebar-width) p-0 [&>button]:hidden"
+			class="bg-sidebar text-sidebar-foreground top-0 w-(--sidebar-width) p-0 [&>button]:hidden"
 			style="--sidebar-width: {SIDEBAR_WIDTH_MOBILE};"
 			{side}
 		>
