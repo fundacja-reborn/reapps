@@ -10,10 +10,12 @@
 		Checkbox,
 		IsMobile,
 		TimeFieldInput,
-		MobileTimePicker
+		MobileTimePicker,
+		MobileDatePicker
 	} from '@reborn/ui';
 	import { CalendarIcon, Clock, X } from '@lucide/svelte';
 	import { createLogger, formatDateWithSetting } from '@reborn/utils';
+	import { intlLocale } from '@reborn/i18n';
 	import { t } from '$lib/stores/i18n.store';
 	import { dateFormat, timeFormat, currentLanguage, weekStartsOn } from '$lib/stores/app-settings.store';
 	import { formatSettingsDateTime } from '$lib/services/task-formatting.service';
@@ -61,16 +63,16 @@
 	let calendarValue = $state<DateValue | undefined>();
 	let showTimeCheckbox = $state(false);
 	
-	// Temporary values for popover / native pickers
+	// Temporary values for the desktop popover
 	let tempCalendarValue = $state<DateValue | undefined>();
 	let tempTimeValue = $state<Time>(new Time(0, 0));
 	let tempShowTimeCheckbox = $state(false);
 	// The user set the time in this popover: a new day no longer re-proposes it.
 	let tempTimeTouched = false;
 	
-	// Mobile native input refs
-	let dateInputRef = $state<HTMLInputElement>();
-	
+	// Mobile: date drawer (MobileDatePicker) state
+	let mobileDatePickerOpen = $state(false);
+
 	// Mobile: Custom time picker drawer state
 	let mobileTimePickerOpen = $state(false);
 	// Proposed time in the drawer, taken when it opens (see suggestedTaskTime).
@@ -78,7 +80,8 @@
 	
 	// Derived hourCycle from user settings
 	let hourCycle = $derived(($timeFormat === '12h' ? 12 : 24) as 12 | 24);
-	let locale = $derived($currentLanguage || 'en');
+	// Through intlLocale: 0-9 digits in Arabic (calendar heading, time field)
+	let locale = $derived(intlLocale($currentLanguage));
 
 	// Prevent parent blur when interacting with popover
 	let containerRef = $state<HTMLDivElement>();
@@ -172,14 +175,14 @@
 		return new Time(hour, minute);
 	}
 
-	// Handle calendar change — always writes to temp state
+	// Handle calendar change - always writes to temp state
 	function handleCalendarChange(newValue: DateValue | undefined) {
 		tempCalendarValue = newValue;
 		// A proposal the user has not changed follows the day (today: next full hour).
 		if (!hasTime && !tempTimeTouched) tempTimeValue = suggestedTime(newValue);
 	}
 
-	// Handle time change from TimeFieldInput — always writes to temp state
+	// Handle time change from TimeFieldInput - always writes to temp state
 	function handleTimeChange(newTime: Time | undefined) {
 		if (!newTime) return;
 		// Skip if time hasn't actually changed
@@ -188,12 +191,12 @@
 		tempTimeTouched = true;
 	}
 
-	// Handle time checkbox change — always writes to temp state
+	// Handle time checkbox change - always writes to temp state
 	function handleTimeCheckboxChange(checked: boolean) {
 		tempShowTimeCheckbox = checked;
 	}
 
-	// Clear selection — immediate (destructive action)
+	// Clear selection - immediate (destructive action)
 	function clearSelection() {
 		calendarValue = undefined;
 		timeValue = new Time(0, 0);
@@ -242,16 +245,19 @@
 		e.stopPropagation();
 	}
 	
-	// Handle trigger click — mobile opens native date picker, desktop toggles popover
+	// Handle trigger click - mobile opens the date drawer, desktop toggles popover.
+	// Not showPicker() on a hidden <input type="date">: WebKit on iOS never
+	// implemented it for dates and returns without an error (webkit.org/b/261703),
+	// so on an iPhone (app, Safari, Chrome) the field opened nothing (2026-12-08).
 	function handleTriggerClick() {
 		if (isMobile.matches) {
-			dateInputRef?.showPicker();
+			mobileDatePickerOpen = true;
 		} else {
 			popoverOpen = !popoverOpen;
 		}
 	}
 	
-	// Desktop: Popover confirm — commit temp → main + save
+	// Desktop: Popover confirm - commit temp → main + save
 	function handlePopoverConfirm() {
 		isConfirming = true;
 		calendarValue = tempCalendarValue;
@@ -265,7 +271,7 @@
 		requestAnimationFrame(() => { isConfirming = false; });
 	}
 	
-	// Desktop: Popover cancel — revert temp, close
+	// Desktop: Popover cancel - revert temp, close
 	function handlePopoverCancel() {
 		tempCalendarValue = calendarValue;
 		tempTimeValue = new Time(timeValue.hour, timeValue.minute);
@@ -273,7 +279,7 @@
 		popoverOpen = false;
 	}
 	
-	// Desktop: Popover open change — click-outside / Escape = cancel
+	// Desktop: Popover open change - click-outside / Escape = cancel
 	function handlePopoverOpenChange(open: boolean) {
 		if (!open && !isConfirming) {
 			// Closing without confirming = cancel
@@ -284,31 +290,17 @@
 		popoverOpen = open;
 	}
 	
-	// Mobile: Native date input change
-	function handleNativeDateChange(e: Event) {
-		const input = e.target as HTMLInputElement;
-		const val = input.value; // YYYY-MM-DD
-		if (!val) return;
-		
-		const [year, month, day] = val.split('-').map(Number);
-		calendarValue = new CalendarDate(year, month, day);
+	// Mobile: a day tapped in the date drawer is saved at once (a set time stays)
+	function handleMobileDateSelect(date: DateValue) {
+		calendarValue = new CalendarDate(date.year, date.month, date.day);
 		updateValue();
 	}
-	
-	// Mobile: Format current date for native input value
-	function getNativeDateValue(): string {
-		if (!calendarValue) return '';
-		const y = String(calendarValue.year).padStart(4, '0');
-		const m = String(calendarValue.month).padStart(2, '0');
-		const d = String(calendarValue.day).padStart(2, '0');
-		return `${y}-${m}-${d}`;
-	}
-	
+
 	// Mobile: Open custom time picker drawer
 	// Replaces native <input type="time"> showPicker() which has a Chromium bug:
 	// Chrome Android 147+ always shows "Clear" button regardless of `required` attribute,
 	// causing button row overflow on narrow screens. No HTML/CSS/JS workaround exists.
-	// Tested 2026-04-16: required, value, min/max, step — none hide the Clear button.
+	// Tested 2026-04-16: required, value, min/max, step - none hide the Clear button.
 	function handleMobileTimeTrigger(e: Event) {
 		e.stopPropagation();
 		mobileSuggestedTime = suggestedTaskTime(calendarValue);
@@ -339,7 +331,7 @@
 	onblur={handleContainerBlur}
 	onfocus={handleContainerFocus}
 >
-	<!-- Mobile: Native pickers -->
+	<!-- Mobile: date drawer + time drawer -->
 	{#if isMobile.matches}
 		<button
 			type="button"
@@ -408,18 +400,17 @@
 			</span>
 		</button>
 		
-		<!-- Hidden native inputs for mobile -->
-		<input
-			bind:this={dateInputRef}
-			type="date"
-			required
-			class="fixed top-1/2 inset-s-1/2 opacity-0 w-px h-px pointer-events-none"
-			value={getNativeDateValue()}
-			min={minDate}
-			max={maxDate}
-			onchange={handleNativeDateChange}
-			tabindex="-1"
-			aria-hidden="true"
+		<!-- Mobile: date drawer, the same on Android, iOS and the web (guideline 53) -->
+		<MobileDatePicker
+			bind:open={mobileDatePickerOpen}
+			value={calendarValue}
+			minValue={minDateValue}
+			maxValue={maxDateValue}
+			{locale}
+			weekStartsOn={$weekStartsOn}
+			title={$t('task.fields.select_date')}
+			cancelLabel={$t('common.cancel')}
+			onSelect={handleMobileDateSelect}
 		/>
 		<!-- Mobile: Custom time picker drawer (replaces native <input type="time"> due to Chromium Clear button overflow bug) -->
 		<MobileTimePicker

@@ -2,15 +2,19 @@
 	import { Calendar as CalendarPrimitive, type WithoutChildrenOrChild } from "bits-ui";
 	import * as Calendar from "./index.js";
 	import { cn } from "../../utils/cn";
+	import { calendarWeekdayFormat, calendarWeekdayLabel } from "./weekday-labels";
 
 	let {
 		ref = $bindable(null),
 		value = $bindable(),
 		placeholder = $bindable(),
 		class: className,
-		weekdayFormat = "short",
+		weekdayFormat,
 		...restProps
 	}: WithoutChildrenOrChild<CalendarPrimitive.RootProps> = $props();
+
+	// Two-letter short names, one-letter names in Arabic (see weekday-labels.ts)
+	const headFormat = $derived(weekdayFormat ?? calendarWeekdayFormat(restProps.locale));
 </script>
 
 <!--
@@ -21,7 +25,7 @@ get along, so we shut typescript up by casting `value` to `never`.
 	bind:value={value as never}
 	bind:ref
 	bind:placeholder
-	{weekdayFormat}
+	weekdayFormat={headFormat}
 	class={cn("p-3", className)}
 	{...restProps}
 >
@@ -36,9 +40,9 @@ get along, so we shut typescript up by casting `value` to `never`.
 				<Calendar.Grid>
 					<Calendar.GridHead>
 						<Calendar.GridRow class="flex">
-							{#each weekdays as weekday (weekday)}
+							{#each weekdays as weekday, i (i)}
 								<Calendar.HeadCell>
-									{weekday.slice(0, 2)}
+									{calendarWeekdayLabel(weekday, headFormat)}
 								</Calendar.HeadCell>
 							{/each}
 						</Calendar.GridRow>
