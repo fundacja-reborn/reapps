@@ -1,5 +1,140 @@
 [
   {
+    "version": "0.64.0",
+    "date": "2026-12-08",
+    "items": [
+      {
+        "id": "0.64.0-task-mac-app",
+        "category": "new",
+        "highlight": true,
+        "apps": [
+          "task"
+        ],
+        "platforms": [
+          "web"
+        ]
+      },
+      {
+        "id": "0.64.0-linked-notes-pin",
+        "category": "new",
+        "apps": [
+          "notes"
+        ],
+        "platforms": "all"
+      },
+      {
+        "id": "0.64.0-update-check",
+        "category": "improved",
+        "apps": [
+          "notes",
+          "task"
+        ],
+        "platforms": [
+          "android",
+          "ios",
+          "macos"
+        ]
+      },
+      {
+        "id": "0.64.0-iphone-due-date",
+        "category": "fixed",
+        "apps": [
+          "task"
+        ],
+        "platforms": "all"
+      },
+      {
+        "id": "0.64.0-html-images",
+        "category": "fixed",
+        "apps": [
+          "notes"
+        ],
+        "platforms": "all"
+      },
+      {
+        "id": "0.64.0-web-push-delivery",
+        "category": "fixed",
+        "apps": [
+          "task"
+        ],
+        "platforms": [
+          "web"
+        ]
+      },
+      {
+        "id": "0.64.0-signout-reminders",
+        "category": "fixed",
+        "apps": [
+          "task"
+        ],
+        "platforms": [
+          "android",
+          "ios"
+        ]
+      },
+      {
+        "id": "0.64.0-signout-export-files",
+        "category": "fixed",
+        "apps": [
+          "notes"
+        ],
+        "platforms": [
+          "android",
+          "ios"
+        ]
+      },
+      {
+        "id": "0.64.0-safari-zoom",
+        "category": "fixed",
+        "apps": [
+          "notes",
+          "task"
+        ],
+        "platforms": [
+          "web"
+        ]
+      },
+      {
+        "id": "0.64.0-shared-size",
+        "category": "fixed",
+        "apps": [
+          "notes",
+          "task"
+        ],
+        "platforms": "all"
+      },
+      {
+        "id": "0.64.0-sync-paused-local",
+        "category": "fixed",
+        "apps": [
+          "notes",
+          "task"
+        ],
+        "platforms": [
+          "android",
+          "ios",
+          "macos"
+        ]
+      },
+      {
+        "id": "0.64.0-today-evening",
+        "category": "fixed",
+        "apps": [
+          "task"
+        ],
+        "platforms": "all"
+      },
+      {
+        "id": "0.64.0-note-links-new-tab",
+        "category": "fixed",
+        "apps": [
+          "notes"
+        ],
+        "platforms": "all"
+      }
+    ]
+  },
+  {
     "version": "0.63.0",
     "date": "2026-12-05",
     "items": [
