@@ -1,0 +1,1 @@
+- Na tablecie przypięte panele „Konspekt” i „Powiązane notatki” nie chowają już tytułu i przycisku odpinania pod paskiem stanu
