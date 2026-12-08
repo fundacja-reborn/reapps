@@ -18,6 +18,11 @@ describe('resolveDayTap (phone date drawer)', () => {
 		expect(resolveDayTap(d(8), d(8))).toEqual({ kind: 'close' });
 	});
 
+	it('stays open on "no day" when no day was set (bits-ui writes value = undefined on mount)', () => {
+		// Regression: a task with no date closed the drawer as it opened.
+		expect(resolveDayTap(undefined, undefined)).toEqual({ kind: 'ignore' });
+	});
+
 	it('ignores a day before minValue or after maxValue', () => {
 		const bounds = { minValue: d(8), maxValue: d(20) };
 		expect(resolveDayTap(undefined, d(7), bounds)).toEqual({ kind: 'ignore' });
