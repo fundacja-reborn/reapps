@@ -1,0 +1,1 @@
+- On a tablet, the pinned Outline and Linked notes panels no longer hide their title and the unpin button under the status bar
