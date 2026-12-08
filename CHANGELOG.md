@@ -1,3 +1,21 @@
+## 0.64.0 (2026-12-08)
+
+### 🚀 Features
+
+- **notes:** pin the linked notes panel beside the editor ([#729](https://github.com/fundacja-reborn/reapps/pull/729))
+- **platform:** harden the native update gate against the server ([#722](https://github.com/fundacja-reborn/reapps/pull/722), [#695](https://github.com/fundacja-reborn/reapps/issues/695))
+
+### 🩹 Fixes
+
+- **native:** hide the "sync paused" banner in local mode ([#724](https://github.com/fundacja-reborn/reapps/pull/724))
+- **native:** clear shown reminders and exported files on sign-out ([#734](https://github.com/fundacja-reborn/reapps/pull/734))
+- **notes:** gate raw HTML images and check shared saves ([#731](https://github.com/fundacja-reborn/reapps/pull/731))
+- **notes,task:** stop Safari on iPhone from zooming the apps in ([#736](https://github.com/fundacja-reborn/reapps/pull/736))
+- **platform:** time limit and retry pacing for the native update check ([#723](https://github.com/fundacja-reborn/reapps/pull/723), [#722](https://github.com/fundacja-reborn/reapps/issues/722))
+- **task:** What's new by platform, Mac version 1.1.0 ([#720](https://github.com/fundacja-reborn/reapps/pull/720))
+- **task:** limit push endpoints to push services and bound delivery ([#730](https://github.com/fundacja-reborn/reapps/pull/730))
+- **task:** open the due date picker on iPhone ([#735](https://github.com/fundacja-reborn/reapps/pull/735))
+
 ## 0.63.0 (2026-12-05)
 
 ### 🚀 Features
