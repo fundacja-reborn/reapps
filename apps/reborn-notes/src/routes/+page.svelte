@@ -3507,7 +3507,14 @@
         class="my-2 me-2 flex w-(--rn-dock-panel-w) shrink-0 flex-col overflow-hidden rounded-xl border bg-background shadow-sm"
         aria-label={dockTitle}
       >
-        <div class="flex shrink-0 items-center gap-2 border-b px-4 py-3">
+        <!-- The dock is a card beside the editor that starts at the top of the
+             screen like <main>; in the edge-to-edge native apps that is under the
+             status bar. Its header pads the top safe-area inset like the
+             editor's, so the title and the unpin button stay visible
+             (re/notes 1.2.1 on iPad, 2026-12-08). 0 on the web. -->
+        <div
+          class="flex shrink-0 items-center gap-2 border-b px-4 pb-3 pt-[calc(0.75rem+var(--rn-safe-top))]"
+        >
           {#if tocDocked}
             <ListTree class="h-4 w-4 text-muted-foreground" />
           {:else}
