@@ -1,0 +1,1 @@
+- The Outline, Linked notes and Version history panels no longer hide the top of their header, with the pin and the close button, under the status bar

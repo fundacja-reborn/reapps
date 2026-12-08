@@ -1,0 +1,1 @@
+- Panele „Konspekt”, „Powiązane notatki” i „Historia wersji” nie chowają już górnej części nagłówka, z przypinką i przyciskiem zamknięcia, pod paskiem stanu
