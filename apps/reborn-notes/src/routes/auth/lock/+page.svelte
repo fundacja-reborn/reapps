@@ -21,6 +21,7 @@
   import { t } from '$lib/stores/i18n.store';
   import { cryptoManager, LocalPasscodeThrottledError } from '@reborn/crypto';
   import { authStore, LOCAL_MODE_KEY, LOCAL_USER_ID_KEY } from '$lib/stores/auth.store';
+  import { purgeNativeExports } from '$lib/utils/native-file-export';
   import { createLogger } from '@reborn/utils';
 
   const logger = createLogger('LockRoute');
@@ -120,6 +121,9 @@
     } catch (err: unknown) {
       logger.error('Failed to clear auto-backup state on passcode reset:', err);
     }
+    // Native: files exported through the share sheet are plaintext copies of
+    // the wiped notes. No-op on web; never throws.
+    await purgeNativeExports();
     localStorage.removeItem(LOCAL_MODE_KEY);
     localStorage.removeItem(LOCAL_USER_ID_KEY);
     // Hard redirect guarantees all in-memory state is dropped.

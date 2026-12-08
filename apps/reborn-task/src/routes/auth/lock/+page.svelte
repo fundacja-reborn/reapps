@@ -21,7 +21,7 @@
 	import { t } from '$lib/stores/i18n.store';
 	import { cryptoManager, LocalPasscodeThrottledError } from '@reborn/crypto';
 	import { authOperationsService } from '$lib/services/auth-operations.service';
-	import { cancelNativeReminders } from '$lib/services/native-reminders';
+	import { clearNativeAccountTraces } from '$lib/services/native-account-cleanup';
 	import { pushNotificationService } from '$lib/services/push-notification.service';
 	import { createLogger } from '@reborn/utils';
 
@@ -110,8 +110,9 @@
 		// only way out. forget → clear data → clear markers → hard redirect.
 		cryptoManager.forgetLocalPasscode();
 		// Reminders planned from the wiped tasks would still fire (native: the
-		// device's plan; web: the service worker's).
-		await cancelNativeReminders();
+		// device's plan; web: the service worker's). Native: shown reminders and
+		// exported files go with the data too.
+		await clearNativeAccountTraces();
 		await pushNotificationService.cancelAllAndUnsubscribe();
 		try {
 			const { clearAllUserData } = await import('@reborn/storage');

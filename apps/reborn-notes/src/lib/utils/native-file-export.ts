@@ -11,11 +11,13 @@
  *
  * The Capacitor half (cache dir + share sheet, the FileProvider-scoped
  * `exports/` subdirectory) is `shareFileFromCache` in `@reborn/platform/native`.
+ * The file stays there for the app that received it; `purgeNativeExports`
+ * removes it at start-up and when the account leaves the device.
  * Gated behind `__REBORN_NATIVE__` - on the web build the whole module is
  * dead-code-eliminated (pattern: native-share.ts).
  */
 
-import { blobToBase64, shareFileFromCache } from '@reborn/platform/native';
+import { blobToBase64, purgeExportCache, shareFileFromCache } from '@reborn/platform/native';
 
 /**
  * Export `blob` as `filename`: the system share sheet on the phones, "Save
@@ -39,4 +41,18 @@ export async function exportFileNative(blob: Blob, filename: string): Promise<vo
 async function saveDesktop(filename: string, data: string): Promise<void> {
   const { saveFileDesktop } = await import('@reborn/platform/desktop');
   await saveFileDesktop(filename, data);
+}
+
+/**
+ * Remove the files the phones exported through the share sheet (plaintext
+ * notes, recovery codes, 2FA backup codes) from the app cache - audit 015 N4,
+ * `purgeExportCache` in `@reborn/platform/native`. Called at start-up
+ * (`earlierRunsOnly`) and when the account's data leaves the device: logout
+ * (which also covers logout everywhere and account deletion), passcode reset,
+ * another account's login. The web keeps nothing and neither does the desktop
+ * shell ("Save as..."), so both resolve at once. Never throws.
+ */
+export function purgeNativeExports(options: { earlierRunsOnly?: boolean } = {}): Promise<void> {
+  if (!__REBORN_NATIVE__) return Promise.resolve();
+  return __REBORN_DESKTOP__ ? Promise.resolve() : purgeExportCache(options);
 }

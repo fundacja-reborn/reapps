@@ -44,6 +44,7 @@
   import UpdatePausedBanner from '$lib/components/layout/UpdatePausedBanner.svelte';
   import { appUpdateStore } from '$lib/stores/app-update.store';
   import { checkNativeUpdateGate } from '$lib/utils/native-app-update';
+  import { purgeNativeExports } from '$lib/utils/native-file-export';
   import {
     canOpenSettingsFrom,
     localizeDesktopMenu,
@@ -557,7 +558,7 @@
     let offMenuSettings: (() => void) | undefined;
     let offMenuNewNote: (() => void) | undefined;
     let offMenuBackupNow: (() => void) | undefined;
-    let updateGateTimer: ReturnType<typeof setTimeout> | undefined;
+    let deferredBootTimer: ReturnType<typeof setTimeout> | undefined;
     if (__REBORN_NATIVE__) {
       // App Lock: start tracking background time so a resume after the idle
       // timeout re-locks (wires platform.lifecycle.onPause once).
@@ -639,10 +640,15 @@
         });
       }
 
-      // Min-version gate (Faza 5, plan D5): the first check is deferred a few
-      // seconds so it never competes with the boot path (guideline 61 rule);
-      // later checks ride the resume handler above.
-      updateGateTimer = setTimeout(() => void checkNativeUpdateGate(), 3000);
+      // Deferred a few seconds so neither competes with the boot path
+      // (guideline 61 rule): the first check of the min-version gate (Faza 5,
+      // plan D5; later checks ride the resume handler above) and the sweep of
+      // files earlier runs exported through the share sheet (audit 015 N4; an
+      // export this run already made stays).
+      deferredBootTimer = setTimeout(() => {
+        void checkNativeUpdateGate();
+        void purgeNativeExports({ earlierRunsOnly: true });
+      }, 3000);
     }
 
     return () => {
@@ -650,7 +656,7 @@
       clearInterval(syncInterval);
       offForegroundSync?.();
       document.removeEventListener('pointerdown', onPointerActivity, { capture: true });
-      if (updateGateTimer) clearTimeout(updateGateTimer);
+      if (deferredBootTimer) clearTimeout(deferredBootTimer);
       unsubscribeNetwork();
       cleanupFolderSync();
       offResume?.();
