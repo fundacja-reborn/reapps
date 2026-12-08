@@ -1,0 +1,4 @@
+- Pin the Linked notes panel beside the editor on a wide screen, as with the Outline
+- Unless Image loading is set to "Always load automatically", images and other content from other sites in a note's HTML now wait behind a placeholder, also in shared notes
+- "Save to my notes" now says when a shared note is too large, instead of failing to sync it later
+- Files left after sharing an export or recovery codes are removed at start-up and on sign-out

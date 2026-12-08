@@ -1,0 +1,4 @@
+- Panel „Powiązane notatki” można przypiąć obok edytora na szerokim ekranie, jak „Konspekt”
+- Jeśli „Ładowanie obrazów” nie jest ustawione na „Zawsze ładuj automatycznie”, obrazy i inne treści z innych stron w HTML-u notatki czekają za zastępnikiem, także w udostępnionych notatkach
+- „Zapisz w moich notatkach” mówi, gdy udostępniona notatka jest za duża, zamiast potem nie móc jej zsynchronizować
+- Pliki po udostępnieniu eksportu lub kodów odzyskiwania znikają przy uruchomieniu i wylogowaniu

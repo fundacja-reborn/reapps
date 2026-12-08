@@ -1,0 +1,4 @@
+- The due date field opens a calendar that slides up from the bottom instead of the system dialog; a tap on a day keeps a time already set
+- Today can be picked as a due date in the evening in time zones west of UTC, such as in the Americas
+- Signing out or deleting the account removes reminders already shown in the notification centre, and files left from sharing an export or recovery codes
+- "Save to my tasks" now says when a shared task is too large, instead of failing to sync it later
