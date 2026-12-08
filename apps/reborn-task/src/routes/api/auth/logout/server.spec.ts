@@ -95,6 +95,41 @@ describe('POST /api/auth/logout - ends only this browser (reborn-task)', () => {
 		expect(event.cookies.delete).toHaveBeenCalledWith('session_id', { path: '/' });
 	});
 
+	it('the session_id cookie alone never names the user (audit 015 O68)', async () => {
+		verifyToken.mockResolvedValue(null);
+
+		const { status, event } = await callLogout({ session_id: 'session-of-someone' });
+
+		expect(status).toBe(200);
+		expect(mockPrisma.userSession.findUnique).not.toHaveBeenCalled();
+		expect(mockPrisma.refreshToken.deleteMany).not.toHaveBeenCalled();
+		expect(mockPrisma.userSession.updateMany).not.toHaveBeenCalled();
+		expect(event.cookies.delete).toHaveBeenCalledWith('session_id', { path: '/' });
+	});
+
+	it('an expired access token still logs out with the refresh cookie', async () => {
+		verifyToken.mockResolvedValue(null);
+		mockPrisma.refreshToken.findUnique.mockResolvedValue({
+			user_id: 'user-1',
+			family_id: 'family-web',
+			session_id: 'session-web'
+		});
+
+		const { status } = await callLogout({ refresh_token: 'web-refresh-token' });
+
+		expect(status).toBe(200);
+		expect(mockPrisma.refreshToken.deleteMany).toHaveBeenCalledWith({
+			where: {
+				user_id: 'user-1',
+				OR: [{ family_id: 'family-web' }, { session_id: { in: ['session-web'] } }]
+			}
+		});
+		expect(mockPrisma.userSession.updateMany).toHaveBeenCalledWith({
+			where: { id: { in: ['session-web'] }, user_id: 'user-1' },
+			data: { is_active: false }
+		});
+	});
+
 	it('never revokes all of the user when no cookie names the browser', async () => {
 		const { status } = await callLogout({});
 

@@ -26,7 +26,17 @@ const mockChallenge = {
 	consumeSingleUseToken: vi.fn()
 };
 
+// Device sessions (audit 015 N2): the route starts a new session and ends the
+// one this device still holds - both from @reborn/auth, spied on here.
+const mockSessions = {
+	start: vi.fn(),
+	end: vi.fn()
+};
+
 vi.mock('@reborn/auth/server', () => ({
+	startDeviceSession: (...args: unknown[]) => mockSessions.start(...args),
+	endDeviceSession: (...args: unknown[]) => mockSessions.end(...args),
+	NATIVE_SESSION_HEADER: 'x-reborn-session-id',
 	generateTokens: vi.fn().mockResolvedValue({
 		accessToken: 'mock-access',
 		refreshToken: 'mock-refresh'
@@ -85,12 +95,16 @@ function expectedHash(code: string): string {
 	return createHash('sha256').update(normalized).digest('hex');
 }
 
-function createMockEvent(body: unknown) {
-	const cookieStore = new Map<string, string>();
+function createMockEvent(
+	body: unknown,
+	extraHeaders?: Record<string, string>,
+	initialCookies: Record<string, string> = {}
+) {
+	const cookieStore = new Map<string, string>(Object.entries(initialCookies));
 	return {
 		request: new Request('http://localhost/api/auth/2fa/verify', {
 			method: 'POST',
-			headers: { 'Content-Type': 'application/json' },
+			headers: { 'Content-Type': 'application/json', ...extraHeaders },
 			body: JSON.stringify(body)
 		}),
 		cookies: {
@@ -101,12 +115,16 @@ function createMockEvent(body: unknown) {
 	};
 }
 
-async function callEndpoint(body: unknown) {
+async function callEndpoint(
+	body: unknown,
+	extraHeaders?: Record<string, string>,
+	initialCookies?: Record<string, string>
+) {
 	const { POST } = await import('./+server');
-	const event = createMockEvent(body);
+	const event = createMockEvent(body, extraHeaders, initialCookies);
 	const response = await (POST as unknown as (event: unknown) => Promise<Response>)(event);
 	const data = await response.json();
-	return { response, data, status: response.status };
+	return { response, data, status: response.status, event };
 }
 
 // ── Setup ────────────────────────────────────────────────────────
@@ -120,6 +138,8 @@ beforeEach(() => {
 	mockPrisma.refreshToken.create.mockResolvedValue({});
 	mockPrisma.refreshToken.updateMany.mockResolvedValue({});
 	mockPrisma.userSession.create.mockResolvedValue({ id: 'session-1' });
+	mockSessions.start.mockResolvedValue('session-new');
+	mockSessions.end.mockResolvedValue(null);
 
 	mockLockout.isLocked.mockReturnValue(false);
 	mockLockout.retryAfter.mockReturnValue(0);
@@ -334,5 +354,68 @@ describe('POST /api/auth/2fa/verify (reborn-task)', () => {
 		expect(status).toBe(400);
 		expect(mockChallenge.consumeSingleUseToken).not.toHaveBeenCalled();
 		expect(mockLockout.recordFailure).toHaveBeenCalledWith(MOCK_USER_ID);
+	});
+});
+
+describe(`POST /api/auth/2fa/verify - device session (reborn-task)`, () => {
+	it('starts a session for the new token and names it in the cookie', async () => {
+		const { status, event } = await callEndpoint({ challengeToken: CHALLENGE, code: '123456' });
+
+		expect(status).toBe(200);
+		expect(mockSessions.start).toHaveBeenCalledWith(mockPrisma, MOCK_USER_ID, 'mock-refresh');
+		expect(event.cookies.set).toHaveBeenCalledWith(
+			'session_id',
+			'session-new',
+			expect.objectContaining({ httpOnly: true, path: '/' })
+		);
+	});
+
+	it('web: replaces the session named by the cookies it held before this login', async () => {
+		const { status } = await callEndpoint(
+			{ challengeToken: CHALLENGE, code: '123456' },
+			undefined,
+			{
+				refresh_token: 'old-refresh',
+				session_id: 'old-session'
+			}
+		);
+
+		expect(status).toBe(200);
+		// Read before the new cookies overwrite them, scoped to the signed-in user.
+		expect(mockSessions.end).toHaveBeenCalledWith(expect.anything(), MOCK_USER_ID, {
+			refreshToken: 'old-refresh',
+			sessionId: 'old-session'
+		});
+	});
+
+	it('native: replaces the session named by the header and returns the new one', async () => {
+		const { status, data } = await callEndpoint(
+			{ challengeToken: CHALLENGE, code: '123456' },
+			{ 'x-reborn-client': 'native', 'x-reborn-session-id': 'old-native-session' }
+		);
+
+		expect(status).toBe(200);
+		expect(mockSessions.end).toHaveBeenCalledWith(expect.anything(), MOCK_USER_ID, {
+			refreshToken: undefined,
+			sessionId: 'old-native-session'
+		});
+		expect(data.data.session_id).toBe('session-new');
+	});
+
+	it('does not end any session before the second factor is verified', async () => {
+		await callEndpoint({ challengeToken: CHALLENGE, code: '654321' }, undefined, {
+			refresh_token: 'old-refresh'
+		});
+
+		expect(mockSessions.end).not.toHaveBeenCalled();
+	});
+
+	it('still signs in when ending the previous session fails', async () => {
+		mockSessions.end.mockRejectedValue(new Error('db hiccup'));
+
+		const { status, data } = await callEndpoint({ challengeToken: CHALLENGE, code: '123456' });
+
+		expect(status).toBe(200);
+		expect(data.success).toBe(true);
 	});
 });

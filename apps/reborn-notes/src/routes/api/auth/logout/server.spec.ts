@@ -177,6 +177,22 @@ describe('POST /api/auth/logout - ends only this device (reborn-notes)', () => {
     expect(mockPrisma.refreshToken.deleteMany).not.toHaveBeenCalled();
   });
 
+  it('the session_id cookie alone never names the user either (audit 015 O68)', async () => {
+    verifyToken.mockResolvedValue(null);
+
+    const { status, event } = await callLogout({
+      bearer: 'expired-access',
+      cookies: { session_id: 'session-of-someone' }
+    });
+
+    expect(status).toBe(200);
+    expect(mockPrisma.userSession.findUnique).not.toHaveBeenCalled();
+    expect(mockPrisma.refreshToken.deleteMany).not.toHaveBeenCalled();
+    expect(mockPrisma.userSession.updateMany).not.toHaveBeenCalled();
+    // The browser's own cookies are still cleared.
+    expect(event.cookies.delete).toHaveBeenCalledWith('session_id', { path: '/' });
+  });
+
   it('a malformed body does not fail the logout', async () => {
     const { status } = await callLogout({ bearer: 'access', body: 'not-json' });
 

@@ -2,6 +2,7 @@ import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { createLogger } from '@reborn/utils';
 import { prisma } from '@reborn/database';
+import { activeSessionsWhere, staleSessionsWhere } from '@reborn/auth/server';
 import { getTokenInfo } from '$lib/server/auth';
 
 const logger = createLogger('Notes-Sessions');
@@ -19,23 +20,19 @@ export const GET: RequestHandler = async ({ request, cookies }) => {
     const currentSessionId =
       cookies.get('session_id') ?? request.headers.get('x-reborn-session-id') ?? null;
 
+    // The devices that can still reach the account: active sessions that hold a
+    // usable refresh token (audit 015 N2).
     const now = new Date();
     const sessions = await prisma.userSession.findMany({
-      where: { user_id: info.userId, is_active: true, expires_at: { gt: now } },
+      where: activeSessionsWhere(info.userId, now),
       orderBy: { login_at: 'desc' },
       select: { id: true, login_at: true, expires_at: true, device_info_encrypted: true }
     });
 
-    // Piggyback cleanup: remove expired/inactive sessions (non-blocking)
-    const thirtyDaysAgo = new Date();
-    thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+    // Piggyback cleanup: remove stale sessions (non-blocking). Never one that
+    // still holds a usable refresh token.
     prisma.userSession
-      .deleteMany({
-        where: {
-          user_id: info.userId,
-          OR: [{ is_active: false, expires_at: { lt: now } }, { expires_at: { lt: thirtyDaysAgo } }]
-        }
-      })
+      .deleteMany({ where: staleSessionsWhere(info.userId, now) })
       .then((result) => {
         if (result.count > 0)
           logger.info(`Cleaned up ${result.count} expired sessions for user ${info.userId}`);

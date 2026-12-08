@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { handleLogout, handleRefreshToken } from './handlers';
+import { REFRESH_TOKEN_REUSE_GRACE_SECONDS } from '../config/token-ttl';
 
 /**
  * Regression coverage for the "false 'Session expired' banner after local
@@ -23,6 +24,7 @@ function makeStoredToken(overrides: Partial<Record<string, unknown>> = {}) {
     family_id: 'family-1',
     is_revoked: false,
     expires_at: future,
+    created_at: new Date(now.getTime() - 20 * 60 * 1000),
     session_id: null,
     user: {
       id: 'user-1',
@@ -36,11 +38,15 @@ function makeStoredToken(overrides: Partial<Record<string, unknown>> = {}) {
   };
 }
 
+type Mock = (args: unknown) => Promise<unknown>;
+
 function makeDbClient(overrides: Partial<{
-  findUnique: (args: unknown) => Promise<unknown>;
-  deleteMany: (args: unknown) => Promise<unknown>;
-  updateMany: (args: unknown) => Promise<unknown>;
-  create: (args: unknown) => Promise<unknown>;
+  findUnique: Mock;
+  findFirst: Mock;
+  deleteMany: Mock;
+  updateMany: Mock;
+  create: Mock;
+  userSession: { create: Mock; updateMany: Mock };
 }> = {}) {
   return {
     user: {
@@ -50,14 +56,35 @@ function makeDbClient(overrides: Partial<{
     },
     refreshToken: {
       findUnique: overrides.findUnique ?? vi.fn(),
+      findFirst: overrides.findFirst ?? vi.fn().mockResolvedValue(null),
       findMany: vi.fn().mockResolvedValue([]),
       create: overrides.create ?? vi.fn().mockResolvedValue({}),
       delete: vi.fn(),
       deleteMany: overrides.deleteMany ?? vi.fn().mockResolvedValue({ count: 0 }),
       updateMany: overrides.updateMany ?? vi.fn().mockResolvedValue({ count: 1 })
-    }
+    },
+    ...(overrides.userSession ? { userSession: overrides.userSession } : {})
   } as never;
 }
+
+/** The token that replaced the presented one in its family. */
+function makeSuccessor(overrides: Partial<Record<string, unknown>> = {}) {
+  const now = Date.now();
+  return {
+    id: 'token-row-2',
+    token: 'current-refresh-token',
+    user_id: 'user-1',
+    family_id: 'family-1',
+    is_revoked: false,
+    expires_at: new Date(now + 24 * 60 * 60 * 1000),
+    created_at: new Date(now - 5_000),
+    session_id: 'session-1',
+    ...overrides
+  };
+}
+
+const tokens = () =>
+  vi.fn().mockResolvedValue({ accessToken: 'new-access', refreshToken: 'new-refresh' });
 
 describe('handleRefreshToken - auth vs infrastructure failure classification', () => {
   it('returns { success: false } when the token is not in the database (definitive 401)', async () => {
@@ -78,6 +105,10 @@ describe('handleRefreshToken - auth vs infrastructure failure classification', (
     const deleteMany = vi.fn().mockResolvedValue({ count: 2 });
     const dbClient = makeDbClient({
       findUnique: vi.fn().mockResolvedValue(makeStoredToken({ is_revoked: true })),
+      // The successor is long past the grace window: this is a replay.
+      findFirst: vi.fn().mockResolvedValue(
+        makeSuccessor({ created_at: new Date(Date.now() - 10 * 60 * 1000) })
+      ),
       deleteMany
     });
 
@@ -155,8 +186,9 @@ describe('handleRefreshToken - auth vs infrastructure failure classification', (
     expect(result.success).toBe(true);
     expect(result.data?.accessToken).toBe('new-access');
     expect(result.data?.refreshToken).toBe('new-refresh');
+    // Conditional: only an unrevoked token is rotated (audit 015 O69).
     expect(updateMany).toHaveBeenCalledWith({
-      where: { id: 'token-row-1' },
+      where: { id: 'token-row-1', is_revoked: false },
       data: { is_revoked: true }
     });
     expect(create).toHaveBeenCalledWith({
@@ -166,6 +198,273 @@ describe('handleRefreshToken - auth vs infrastructure failure classification', (
         user_id: 'user-1'
       })
     });
+    // The successor is stored before the presented token is revoked.
+    expect(create.mock.invocationCallOrder[0]).toBeLessThan(
+      updateMany.mock.invocationCallOrder[0]
+    );
+  });
+
+  it('propagates a failed revoke instead of keeping two live tokens', async () => {
+    const dbClient = makeDbClient({
+      findUnique: vi.fn().mockResolvedValue(makeStoredToken()),
+      updateMany: vi.fn().mockRejectedValue(new Error('connection reset'))
+    });
+
+    await expect(
+      handleRefreshToken(
+        { refresh_token: 'valid-refresh-token' },
+        { dbClient, generateTokens: tokens() }
+      )
+    ).rejects.toThrow('connection reset');
+  });
+});
+
+/**
+ * Audit 015 O69: of two requests with the same token only one may rotate it, and
+ * a repeat shortly after the rotation (a race, a lost response after the client's
+ * 15-second timeout) must not end the family. Later repeats are still reuse.
+ */
+describe('handleRefreshToken - conditional rotation and reuse grace window', () => {
+  it('gives the loser of a race the family current token, without revoking the family', async () => {
+    const deleteMany = vi.fn().mockResolvedValue({ count: 1 });
+    const findFirst = vi.fn().mockResolvedValue(makeSuccessor());
+    const dbClient = makeDbClient({
+      findUnique: vi.fn().mockResolvedValue(makeStoredToken()),
+      // Another request revoked the token between our read and our update.
+      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+      findFirst,
+      deleteMany
+    });
+
+    const result = await handleRefreshToken(
+      { refresh_token: 'valid-refresh-token' },
+      { dbClient, generateTokens: tokens() }
+    );
+
+    expect(result.success).toBe(true);
+    expect(result.data?.refreshToken).toBe('current-refresh-token');
+    expect(result.data?.accessToken).toBe('new-access');
+    expect(result.sessionId).toBe('session-1');
+    // Only our own successor goes, never the family.
+    expect(deleteMany).toHaveBeenCalledTimes(1);
+    expect(deleteMany).toHaveBeenCalledWith({ where: { token: 'new-refresh' } });
+    expect(findFirst).toHaveBeenCalledWith({
+      where: { family_id: 'family-1', created_at: { gt: expect.any(Date) } },
+      orderBy: { created_at: 'asc' }
+    });
+  });
+
+  it('treats a lost race as reuse when no current token is within the window', async () => {
+    const deleteMany = vi.fn().mockResolvedValue({ count: 1 });
+    const dbClient = makeDbClient({
+      findUnique: vi.fn().mockResolvedValue(makeStoredToken()),
+      updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+      findFirst: vi.fn().mockResolvedValue(null),
+      deleteMany
+    });
+
+    const result = await handleRefreshToken(
+      { refresh_token: 'valid-refresh-token' },
+      { dbClient, generateTokens: tokens() }
+    );
+
+    expect(result.success).toBe(false);
+    expect(result.error).toBe('Token reuse detected. Please log in again.');
+    expect(deleteMany).toHaveBeenCalledWith({ where: { family_id: 'family-1' } });
+  });
+
+  it('answers a repeat of a just-rotated token with the current token (lost response)', async () => {
+    const deleteMany = vi.fn();
+    const create = vi.fn();
+    const dbClient = makeDbClient({
+      findUnique: vi.fn().mockResolvedValue(makeStoredToken({ is_revoked: true })),
+      findFirst: vi.fn().mockResolvedValue(
+        makeSuccessor({
+          created_at: new Date(Date.now() - (REFRESH_TOKEN_REUSE_GRACE_SECONDS - 10) * 1000)
+        })
+      ),
+      deleteMany,
+      create
+    });
+
+    const result = await handleRefreshToken(
+      { refresh_token: 'valid-refresh-token' },
+      { dbClient, generateTokens: tokens() }
+    );
+
+    expect(result.success).toBe(true);
+    expect(result.data?.refreshToken).toBe('current-refresh-token');
+    expect(deleteMany).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('keeps the window above the 15-second client refresh timeout', () => {
+    expect(REFRESH_TOKEN_REUSE_GRACE_SECONDS).toBeGreaterThan(15);
+  });
+
+  it('treats a repeat outside the window as reuse', async () => {
+    const deleteMany = vi.fn().mockResolvedValue({ count: 2 });
+    const dbClient = makeDbClient({
+      findUnique: vi.fn().mockResolvedValue(makeStoredToken({ is_revoked: true })),
+      findFirst: vi.fn().mockResolvedValue(
+        makeSuccessor({
+          created_at: new Date(Date.now() - (REFRESH_TOKEN_REUSE_GRACE_SECONDS + 5) * 1000)
+        })
+      ),
+      deleteMany
+    });
+
+    const result = await handleRefreshToken(
+      { refresh_token: 'valid-refresh-token' },
+      { dbClient, generateTokens: tokens() }
+    );
+
+    expect(result.success).toBe(false);
+    expect(deleteMany).toHaveBeenCalledWith({ where: { family_id: 'family-1' } });
+  });
+
+  it('treats a repeat as reuse once the successor itself was rotated', async () => {
+    const deleteMany = vi.fn().mockResolvedValue({ count: 3 });
+    const dbClient = makeDbClient({
+      findUnique: vi.fn().mockResolvedValue(makeStoredToken({ is_revoked: true })),
+      findFirst: vi.fn().mockResolvedValue(makeSuccessor({ is_revoked: true })),
+      deleteMany
+    });
+
+    const result = await handleRefreshToken(
+      { refresh_token: 'valid-refresh-token' },
+      { dbClient, generateTokens: tokens() }
+    );
+
+    expect(result.success).toBe(false);
+    expect(deleteMany).toHaveBeenCalledWith({ where: { family_id: 'family-1' } });
+  });
+
+  it('has no grace without findFirst on the database client', async () => {
+    const deleteMany = vi.fn().mockResolvedValue({ count: 2 });
+    const dbClient = makeDbClient({
+      findUnique: vi.fn().mockResolvedValue(makeStoredToken({ is_revoked: true })),
+      deleteMany
+    });
+    (dbClient as { refreshToken: { findFirst?: unknown } }).refreshToken.findFirst = undefined;
+
+    const result = await handleRefreshToken(
+      { refresh_token: 'valid-refresh-token' },
+      { dbClient, generateTokens: tokens() }
+    );
+
+    expect(result.success).toBe(false);
+    expect(deleteMany).toHaveBeenCalledWith({ where: { family_id: 'family-1' } });
+  });
+});
+
+/**
+ * Audit 015 N2: the device's session follows its refresh token, so a device in
+ * daily use stays in Settings -> Sessions and can be revoked on its own.
+ */
+describe('handleRefreshToken - device session', () => {
+  function sessions(updateCount = 1) {
+    return {
+      create: vi.fn().mockResolvedValue({ id: 'session-new' }),
+      updateMany: vi.fn().mockResolvedValue({ count: updateCount })
+    };
+  }
+
+  it('slides the session expiry with the token and returns the session id', async () => {
+    const userSession = sessions();
+    const create = vi.fn().mockResolvedValue({});
+    const dbClient = makeDbClient({
+      findUnique: vi.fn().mockResolvedValue(makeStoredToken({ session_id: 'session-1' })),
+      create,
+      userSession
+    });
+
+    const result = await handleRefreshToken(
+      { refresh_token: 'valid-refresh-token' },
+      { dbClient, generateTokens: tokens() }
+    );
+
+    expect(result.success).toBe(true);
+    expect(result.sessionId).toBe('session-1');
+    expect(userSession.updateMany).toHaveBeenCalledWith({
+      where: { id: 'session-1', user_id: 'user-1', is_active: true },
+      data: { expires_at: expect.any(Date) }
+    });
+    const slidTo = userSession.updateMany.mock.calls[0][0].data.expires_at as Date;
+    const tokenExpiry = create.mock.calls[0][0].data.expires_at as Date;
+    expect(slidTo.getTime()).toBe(tokenExpiry.getTime());
+    expect(create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ session_id: 'session-1' })
+    });
+    expect(userSession.create).not.toHaveBeenCalled();
+    // The session id stays out of `data`, which routes spread into the body.
+    expect(result.data).not.toHaveProperty('sessionId');
+  });
+
+  it('refuses a token whose session has ended, and drops its family', async () => {
+    const userSession = sessions(0);
+    const deleteMany = vi.fn().mockResolvedValue({ count: 1 });
+    const generateTokens = tokens();
+    const dbClient = makeDbClient({
+      findUnique: vi.fn().mockResolvedValue(makeStoredToken({ session_id: 'session-revoked' })),
+      deleteMany,
+      userSession
+    });
+
+    const result = await handleRefreshToken(
+      { refresh_token: 'valid-refresh-token' },
+      { dbClient, generateTokens }
+    );
+
+    expect(result.success).toBe(false);
+    expect(result.error).toBe('Invalid or expired refresh token');
+    expect(deleteMany).toHaveBeenCalledWith({ where: { family_id: 'family-1' } });
+    expect(generateTokens).not.toHaveBeenCalled();
+  });
+
+  it('gives a token without a session one, linked to the new token', async () => {
+    const userSession = sessions();
+    const updateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const dbClient = makeDbClient({
+      findUnique: vi.fn().mockResolvedValue(makeStoredToken({ session_id: null })),
+      updateMany,
+      userSession
+    });
+
+    const result = await handleRefreshToken(
+      { refresh_token: 'valid-refresh-token' },
+      { dbClient, generateTokens: tokens() }
+    );
+
+    expect(result.success).toBe(true);
+    expect(result.sessionId).toBe('session-new');
+    expect(userSession.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ user_id: 'user-1', is_active: true })
+    });
+    expect(updateMany).toHaveBeenCalledWith({
+      where: { token: 'new-refresh', user_id: 'user-1' },
+      data: { session_id: 'session-new' }
+    });
+  });
+
+  it('still refreshes when starting the missing session fails', async () => {
+    const userSession = {
+      create: vi.fn().mockRejectedValue(new Error('db hiccup')),
+      updateMany: vi.fn()
+    };
+    const dbClient = makeDbClient({
+      findUnique: vi.fn().mockResolvedValue(makeStoredToken({ session_id: null })),
+      userSession
+    });
+
+    const result = await handleRefreshToken(
+      { refresh_token: 'valid-refresh-token' },
+      { dbClient, generateTokens: tokens() }
+    );
+
+    expect(result.success).toBe(true);
+    expect(result.data?.refreshToken).toBe('new-refresh');
+    expect(result.sessionId).toBeUndefined();
   });
 });
 
@@ -258,6 +557,27 @@ describe('handleLogout - ends only the current device', () => {
     expect(result.data).toEqual({ userId: 'user-1', sessionIds: [] });
     expect(deleteMany).toHaveBeenCalledWith({
       where: { user_id: 'user-1', OR: [{ family_id: 'family-1' }] }
+    });
+  });
+
+  it('deactivates the named sessions of the user when the client has userSession', async () => {
+    const findUnique = vi
+      .fn()
+      .mockResolvedValue({ user_id: 'user-1', family_id: 'family-1', session_id: 'session-1' });
+    const userSession = {
+      create: vi.fn(),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 })
+    };
+    const dbClient = makeDbClient({ findUnique, userSession });
+
+    const result = await handleLogout('user-1', { dbClient }, undefined, {
+      refreshToken: 'device-refresh-token'
+    });
+
+    expect(result.success).toBe(true);
+    expect(userSession.updateMany).toHaveBeenCalledWith({
+      where: { id: { in: ['session-1'] }, user_id: 'user-1' },
+      data: { is_active: false }
     });
   });
 

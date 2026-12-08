@@ -47,26 +47,11 @@ export const POST: RequestHandler = async ({ request, cookies }) => {
       }
     }
 
-    // Fallback: if token verification failed, try to identify user via session_id cookie.
-    // Only the httpOnly cookie may name the user here: the native session-id header
-    // is not a secret (see native-session.ts) and only narrows an authorised logout.
-    const cookieSessionId = cookies.get('session_id');
-    if (!userId && cookieSessionId) {
-      try {
-        const session = await prisma.userSession.findUnique({
-          where: { id: cookieSessionId },
-          select: { user_id: true }
-        });
-        if (session) {
-          userId = session.user_id;
-          logger.info('User identified via session_id cookie fallback');
-        }
-      } catch {
-        logger.warn('Failed to look up session by cookie:', cookieSessionId);
-      }
-    }
-
-    const sessionId = cookieSessionId ?? request.headers.get(NATIVE_SESSION_HEADER) ?? undefined;
+    // A session id never names the user, not even the httpOnly cookie: it is not
+    // a secret (see native-session.ts, audit 015 O68), so it only narrows an
+    // otherwise authorised logout.
+    const sessionId =
+      cookies.get('session_id') ?? request.headers.get(NATIVE_SESSION_HEADER) ?? undefined;
     const refreshToken = cookies.get('refresh_token') ?? (await readBodyRefreshToken(request));
 
     // With an expired access token the refresh token alone still names the user.
@@ -75,23 +60,16 @@ export const POST: RequestHandler = async ({ request, cookies }) => {
         userId,
         createDefaultHandlerOptions({
           user: prisma.user,
-          refreshToken: prisma.refreshToken
+          refreshToken: prisma.refreshToken,
+          // The handler deactivates the device's UserSession too
+          userSession: prisma.userSession
         }),
         token,
         { refreshToken, sessionId }
       );
 
-      if (!result.success || !result.data) {
+      if (!result.success) {
         logger.warn('Logout handler failed:', result.error);
-      } else if (result.data.sessionIds.length > 0) {
-        try {
-          await prisma.userSession.updateMany({
-            where: { id: { in: result.data.sessionIds }, user_id: result.data.userId },
-            data: { is_active: false }
-          });
-        } catch {
-          /* non-critical */
-        }
       }
     }
 

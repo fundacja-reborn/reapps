@@ -6,9 +6,10 @@
  *   1. the `refresh_token` cookie `maxAge` (if the browser drops it, the next
  *      refresh has no cookie -> 401 "No refresh token provided"),
  *   2. the DB `RefreshToken.expires_at` (checked in `handleRefreshToken`),
- *   3. the `UserSession.expires_at` (gates the "active devices" list + cleanup;
- *      not a refresh gate itself, but kept consistent so a device does not vanish
- *      from the list while its refresh token is still valid).
+ *   3. the `UserSession.expires_at` (shown in the "active devices" list and used
+ *      by the cleanup; not a refresh gate itself, but slid forward on every
+ *      refresh so a device does not vanish from the list while its refresh token
+ *      is still valid - audit 015 N2).
  *
  * The refresh JWT's own `exp` claim is NOT a gate: `handleRefreshToken` treats the
  * refresh token as an opaque DB key and never verifies it as a JWT. We still keep
@@ -34,3 +35,17 @@ export const REFRESH_TOKEN_TTL_TIMESPAN = `${REFRESH_TOKEN_TTL_DAYS}d`;
 export function refreshTokenExpiryDate(from: Date = new Date()): Date {
   return new Date(from.getTime() + REFRESH_TOKEN_TTL_SECONDS * 1000);
 }
+
+/**
+ * How long after a rotation the token it replaced may be presented again
+ * without counting as reuse (audit 015 O69).
+ *
+ * Within this window `handleRefreshToken` answers a repeat of the old token with
+ * the family's current token instead of revoking the family. Two cases need it:
+ * two requests that raced with the same token (the loser of the conditional
+ * revoke), and a client whose refresh response was lost (the client aborts a
+ * refresh after 15 s, see `auth-fetch.ts`, and tries again on its next request).
+ * Outside the window, a revoked token is reuse and ends the whole family.
+ * Must stay well above the client's 15-second refresh timeout.
+ */
+export const REFRESH_TOKEN_REUSE_GRACE_SECONDS = 60;

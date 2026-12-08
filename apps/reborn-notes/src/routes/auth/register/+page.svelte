@@ -134,7 +134,10 @@
         // handing it to finishLocalUpgrade (which reads user / access_token).
         await finishLocalUpgrade(body.data, encryptedMasterKey, masterKeySalt);
       } else {
-        // 6. Auto-login after successful registration (reuses notes-auth.service)
+        // 6. Auto-login after successful registration (reuses notes-auth.service).
+        //    Native: keep the id of the session registration started, so the
+        //    login names it and replaces it (no-op on web, the cookie names it).
+        persistNativeSessionId(body.data?.session_id);
         const loginResult = await loginInNotes(detail.username, detail.password);
         if (loginResult.success) {
           await goto(returnTo);
@@ -201,8 +204,8 @@
     // persistence loginInNotes does - without it the native refresh path finds no
     // token and the session dies at the 15-min access-token TTL. No-op on web,
     // where the refresh token rides the httpOnly cookie set by the register
-    // endpoint. session_id is currently absent here (register creates no
-    // UserSession), so persistNativeSessionId is a no-op until that changes.
+    // endpoint. Native also keeps the id of the session registration started
+    // (device info, logout of this device).
     await persistNativeRefreshToken(data.refresh_token);
     persistNativeSessionId(data.session_id);
 

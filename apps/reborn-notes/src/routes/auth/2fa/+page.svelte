@@ -2,7 +2,7 @@
 	import { API_BASE } from '$lib/utils/api-base';
 	import { nativeAuthHeaders } from '$lib/utils/native-client';
 	import { persistNativeRefreshToken } from '$lib/utils/native-auth-storage';
-	import { persistNativeSessionId } from '$lib/utils/native-session';
+	import { nativeSessionHeader, persistNativeSessionId } from '$lib/utils/native-session';
 	import { browser } from '$app/environment';
 	import { resolve } from '$app/paths';
 	import { goto } from '$lib/utils/navigation';
@@ -72,7 +72,12 @@
 		try {
 			const res = await fetch(`${API_BASE}/auth/2fa/verify`, {
 				method: 'POST',
-				headers: { 'Content-Type': 'application/json', ...nativeAuthHeaders() },
+				// Native also names the session it still holds, which this login replaces.
+				headers: {
+					'Content-Type': 'application/json',
+					...nativeAuthHeaders(),
+					...nativeSessionHeader()
+				},
 				body: JSON.stringify({ challengeToken, code: codeToVerify })
 			});
 			const body = await res.json();

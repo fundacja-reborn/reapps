@@ -25,8 +25,12 @@ export class AuthApiAdapter implements IAuthApiClient {
 				method: 'POST',
 				headers: {
 					'Content-Type': 'application/json',
-					// Native shell: ask for the refresh token in the body (no-op on web).
-					...nativeAuthHeaders()
+					// Native shell: ask for the refresh token in the body, and name the
+					// session this device still holds (e.g. the one registration just
+					// started) so the new login replaces it. Both no-ops on web, where
+					// the cookies name it.
+					...nativeAuthHeaders(),
+					...nativeSessionHeader()
 				},
 				body: JSON.stringify({ username, password })
 			});

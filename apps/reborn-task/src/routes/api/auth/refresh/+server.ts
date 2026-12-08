@@ -36,7 +36,9 @@ export const POST: RequestHandler = async ({ cookies }) => {
 			{ refresh_token: refreshToken },
 			createDefaultHandlerOptions({
 				user: prisma.user,
-				refreshToken: prisma.refreshToken
+				refreshToken: prisma.refreshToken,
+				// Slides the device's session with its token (audit 015 N2)
+				userSession: prisma.userSession
 			})
 		);
 
@@ -49,6 +51,19 @@ export const POST: RequestHandler = async ({ cookies }) => {
 				maxAge: REFRESH_TOKEN_TTL_SECONDS,
 				path: '/'
 			});
+
+			// Renew the session cookie with the token's session: it used to be set only
+			// at login and expired after 30 days while the refresh token lived on, and
+			// a token that just got its first session needs it named.
+			if (result.sessionId) {
+				cookies.set('session_id', result.sessionId, {
+					httpOnly: true,
+					secure: process.env.NODE_ENV === 'production',
+					sameSite: 'lax',
+					maxAge: REFRESH_TOKEN_TTL_SECONDS,
+					path: '/'
+				});
+			}
 
 			// Convert field names for frontend compatibility
 			const { refreshToken: newRefreshToken, accessToken, ...responseData } = result.data;

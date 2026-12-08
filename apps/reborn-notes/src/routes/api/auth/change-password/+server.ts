@@ -6,10 +6,12 @@ import { prisma } from '@reborn/database';
 import {
   verifyToken,
   blacklistAccessToken,
+  findDeviceSession,
   generateTokens,
   REFRESH_TOKEN_TTL_SECONDS,
   refreshTokenExpiryDate,
-  isNativeClient
+  isNativeClient,
+  NATIVE_SESSION_HEADER
 } from '@reborn/auth/server';
 import { changePasswordLockout } from '$lib/server/rate-limit';
 
@@ -78,8 +80,26 @@ export const POST: RequestHandler = async ({ request, cookies }) => {
       }
     });
 
-    // Invalidate all refresh tokens — force re-login on all devices
+    // This device keeps its session (it gets the new token below); every other
+    // device is signed out. Name the session before its tokens go.
+    const currentSessionId = await findDeviceSession(prisma, userId, {
+      refreshToken: cookies.get('refresh_token'),
+      sessionId:
+        cookies.get('session_id') ?? request.headers.get(NATIVE_SESSION_HEADER) ?? undefined
+    });
+
+    // Invalidate all refresh tokens - force re-login on all other devices
     await prisma.refreshToken.deleteMany({ where: { user_id: userId } });
+
+    // ...and end their sessions, so the list shows only this device
+    await prisma.userSession.updateMany({
+      where: {
+        user_id: userId,
+        is_active: true,
+        ...(currentSessionId ? { NOT: { id: currentSessionId } } : {})
+      },
+      data: { is_active: false }
+    });
 
     // Blacklist the current access token so it cannot be reused
     await blacklistAccessToken(token);
@@ -96,15 +116,38 @@ export const POST: RequestHandler = async ({ request, cookies }) => {
       path: '/'
     });
 
-    // Store the new refresh token in DB with a new token family
+    // Store the new refresh token in DB with a new token family, in this
+    // device's session (audit 015 N2). A device that named no session (a native
+    // shell without the native header never receives this token) gets none here:
+    // if the token is used at all, its first refresh links a session.
+    const expiresAt = refreshTokenExpiryDate();
     await prisma.refreshToken.create({
       data: {
         token: newTokens.refreshToken,
         user_id: userId,
         family_id: crypto.randomUUID(),
-        expires_at: refreshTokenExpiryDate()
+        expires_at: expiresAt,
+        session_id: currentSessionId ?? undefined
       }
     });
+    if (currentSessionId) {
+      try {
+        await prisma.userSession.updateMany({
+          where: { id: currentSessionId, user_id: userId },
+          data: { expires_at: expiresAt }
+        });
+        cookies.set('session_id', currentSessionId, {
+          httpOnly: true,
+          secure: process.env.NODE_ENV === 'production',
+          sameSite: 'lax',
+          maxAge: REFRESH_TOKEN_TTL_SECONDS,
+          path: '/'
+        });
+      } catch (err: unknown) {
+        // Non-critical: the password is changed and the token is in the session.
+        logger.warn('Failed to renew the session of this device:', err);
+      }
+    }
 
     logger.info(`Password changed for user ${userId}`);
     const responseBody: Record<string, unknown> = { access_token: newTokens.accessToken };
@@ -114,6 +157,7 @@ export const POST: RequestHandler = async ({ request, cookies }) => {
     // Gated by the native header -> web stays byte-identical (cookie only).
     if (isNativeClient(request)) {
       responseBody.refresh_token = newTokens.refreshToken;
+      if (currentSessionId) responseBody.session_id = currentSessionId;
     }
     return json({ success: true, data: responseBody });
   } catch (error: unknown) {

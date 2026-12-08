@@ -30,7 +30,11 @@ const RATE_LIMITED_REFRESH = new Set([
   `${BASE}/api/auth/refresh`,
   // Native (Capacitor) refresh takes the token in the body instead of the
   // cookie but is the same unauthenticated DB-hitting operation (audit 012 N1).
-  `${BASE}/api/auth/refresh-native`
+  `${BASE}/api/auth/refresh-native`,
+  // Logout looks up the refresh token it is given without any other proof
+  // (an expired access token must not block it), so it shares the budget
+  // (audit 015 O71).
+  `${BASE}/api/auth/logout`
 ]);
 const RATE_LIMITED_REGISTER = new Set([`${BASE}/api/auth/register`]);
 const RATE_LIMITED_POW = new Set([`${BASE}/api/auth/pow`]);
