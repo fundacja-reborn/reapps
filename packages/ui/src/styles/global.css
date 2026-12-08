@@ -142,6 +142,17 @@
     @apply border-border outline-ring/50;
   }
 
+  /*
+   * No double-tap zoom. Safari on iPhone zoomed the whole app in when the user
+   * tapped twice on a header or a field (seen 2026-12-08). `manipulation` keeps
+   * panning and pinch zoom and drops only double-tap zoom. On the root element
+   * it reaches every element: browsers combine an element's touch-action with
+   * its ancestors', so `touch-action: none` and the like still win where set.
+   */
+  html {
+    touch-action: manipulation;
+  }
+
   body {
     @apply bg-background text-foreground;
   }
