@@ -22,6 +22,9 @@ export * from './search-text';
 // DOM helpers (browser only)
 export * from './dom';
 
+// Safari on iOS: no zoom into a focused small-font field
+export * from './focus-zoom';
+
 // A promise that gives up when its abort signal fires
 export * from './abort';
 
