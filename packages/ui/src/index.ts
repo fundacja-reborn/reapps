@@ -383,3 +383,6 @@ export { TimeFieldInput } from './components/time-field';
 
 // Mobile Time Picker
 export { MobileTimePicker } from './components/mobile-time-picker';
+
+// Mobile Date Picker (phone widths: the calendar in a drawer, not showPicker())
+export { MobileDatePicker } from './components/mobile-date-picker';

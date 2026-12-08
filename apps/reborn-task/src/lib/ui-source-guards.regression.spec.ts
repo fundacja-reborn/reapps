@@ -267,4 +267,26 @@ describe('UI source guards (apps/reborn-task/src)', () => {
       );
     expect(hits).toEqual([]);
   });
+
+  it('never calls showPicker() (it opens nothing on iOS, webkit.org/b/261703)', () => {
+    // WebKit on iOS (Safari, Chrome, the iOS apps' WKWebView) never implemented
+    // showPicker() for date, time or colour inputs: the call returns without an
+    // error and nothing opens. The due date field in re/task opened nothing on
+    // an iPhone that way (2026-12-08). Phone widths use the drawers from
+    // @reborn/ui (MobileDatePicker, MobileTimePicker; guideline 53); a file
+    // input opens with .click().
+    const SHOW_PICKER = /\.showPicker\s*\(/;
+    const hits = listSourceFiles([ROOT])
+      .filter((file) => /\.(svelte|ts)$/.test(file) && !/\.(spec|test)\.ts$/.test(file))
+      .flatMap((file) =>
+        readFileSync(file, 'utf-8')
+          .split('\n')
+          .flatMap((line, i) =>
+            SHOW_PICKER.test(line) && !/^\s*(\/\/|\*|\/\*)/.test(line)
+              ? [`${repoRelative(file)}:${i + 1}`]
+              : []
+          )
+      );
+    expect(hits).toEqual([]);
+  });
 });

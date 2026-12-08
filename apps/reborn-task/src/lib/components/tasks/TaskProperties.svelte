@@ -13,6 +13,7 @@
 	import { isolateInDirection, textDirection } from '@reborn/i18n';
 	import { dateFormat } from '$lib/stores/app-settings.store';
 	import { DateTimePicker, RecurrenceDialog, TaskPropertyItem } from '$lib/components/tasks';
+	import { earliestDueDate } from '$lib/utils/earliest-due-date';
 	import { createLogger, formatDateWithSetting } from '@reborn/utils';
 
 	const logger = createLogger('TaskProperties');
@@ -155,7 +156,7 @@
 		<DateTimePicker
 			bind:value={dueDate}
 			bind:hasTime
-			minDate={new Date().toISOString().split('T')[0]}
+			minDate={earliestDueDate()}
 			onChange={handleDateChange}
 			disabled={isSaving}
 			placeholder={$t('task.placeholders.due_date')}
