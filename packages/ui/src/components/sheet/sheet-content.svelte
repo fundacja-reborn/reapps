@@ -7,6 +7,14 @@
 			// compatibility): `left` is the inline-start side and `right` the
 			// inline-end side, so in RTL the panels mirror - a `right` sheet
 			// (outline, version history) opens from the left edge.
+			//
+			// Side sheets start below the top safe-area inset. The native shells
+			// draw edge to edge, so a sheet from the top of the screen put its
+			// header, and the close button pinned there, under the status bar and
+			// the brand strip that covers it (re/notes 1.2.0 on iPad, 2026-12-08).
+			// `--rn-safe-top` is 0 on the web, so nothing moves there. A sheet
+			// whose content pads the inset itself (the mobile sidebar) passes
+			// `top-0` to keep the old geometry.
 			side: {
 				top: "data-[state=closed]:slide-out-to-top data-[state=open]:slide-in-from-top inset-x-0 top-0 border-b",
 				bottom: "data-[state=closed]:slide-out-to-bottom data-[state=open]:slide-in-from-bottom inset-x-0 bottom-0 border-t",
@@ -14,8 +22,8 @@
 				// `slide-in-from-start`: its `:dir()` selector is rewritten to a
 				// `:lang()` list in the production CSS, which misses the
 				// `?dir=rtl` smoke-test mode (`lang="en"`, `dir="rtl"`).
-				left: "data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left rtl:data-[state=closed]:slide-out-to-right rtl:data-[state=open]:slide-in-from-right inset-y-0 inset-s-0 h-full w-3/4 border-e sm:max-w-sm",
-				right: "data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right rtl:data-[state=closed]:slide-out-to-left rtl:data-[state=open]:slide-in-from-left inset-y-0 inset-e-0 h-full w-3/4 border-s sm:max-w-sm",
+				left: "data-[state=closed]:slide-out-to-left data-[state=open]:slide-in-from-left rtl:data-[state=closed]:slide-out-to-right rtl:data-[state=open]:slide-in-from-right top-(--rn-safe-top) bottom-0 inset-s-0 w-3/4 border-e sm:max-w-sm",
+				right: "data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right rtl:data-[state=closed]:slide-out-to-left rtl:data-[state=open]:slide-in-from-left top-(--rn-safe-top) bottom-0 inset-e-0 w-3/4 border-s sm:max-w-sm",
 			},
 		},
 		defaultVariants: {
