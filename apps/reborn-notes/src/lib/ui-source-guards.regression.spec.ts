@@ -28,6 +28,15 @@ describe('UI source guards (apps/reborn-notes/src)', () => {
     expect(formatViolations(scanPaths([ROOT]))).toBe('');
   });
 
+  it('keeps Safari on iOS from zooming into a focused field (hooks.client)', () => {
+    // Safari on iPhone zoomed the app into the sidebar search (12 px text) and
+    // left it zoomed (2026-12-08). preventSafariFocusZoom() in hooks.client.ts
+    // adds maximum-scale=1 there, in Safari only (@reborn/utils focus-zoom.ts).
+    // Double-tap zoom is off through `touch-action` in @reborn/ui global.css.
+    const source = readFileSync(resolve(__dirname, '../hooks.client.ts'), 'utf-8');
+    expect(source).toMatch(/^preventSafariFocusZoom\(\);$/m);
+  });
+
   it('names only colours the theme defines (no silent no-op colour classes)', () => {
     // A colour utility or var(--...) naming a theme colour nobody defines
     // compiles to nothing and the element inherits its colour: the swipe-delete
@@ -224,14 +233,5 @@ describe('UI source guards (apps/reborn-notes/src)', () => {
           )
       );
     expect(hits).toEqual([]);
-  });
-
-  it('keeps Safari on iOS from zooming into a focused field (hooks.client)', () => {
-    // Safari on iPhone zoomed the app into the sidebar search (12 px text) and
-    // left it zoomed (2026-12-08). preventSafariFocusZoom() in hooks.client.ts
-    // adds maximum-scale=1 there, in Safari only (@reborn/utils focus-zoom.ts).
-    // Double-tap zoom is off through `touch-action` in @reborn/ui global.css.
-    const source = readFileSync(resolve(__dirname, '../hooks.client.ts'), 'utf-8');
-    expect(source).toMatch(/^preventSafariFocusZoom\(\);$/m);
   });
 });
