@@ -4,7 +4,7 @@ import '$lib/platform/desktop-transport';
 // Then the update pause, which wraps it (see the module).
 import '$lib/platform/update-pause-transport';
 import type { HandleClientError } from '@sveltejs/kit';
-import { createLogger, LoggerGlobal, LOG_LEVELS } from '@reborn/utils';
+import { createLogger, LoggerGlobal, LOG_LEVELS, preventSafariFocusZoom } from '@reborn/utils';
 import { initializeStorage } from '@reborn/storage';
 
 // Enable debug logs only in Vite dev server (import.meta.hot is stripped in production builds).
@@ -35,6 +35,13 @@ const logger = createLogger('hooks.client');
 const isPublicShareRoute =
 	typeof window !== 'undefined' &&
 	window.location.pathname.startsWith(`${base}/s/`);
+
+// Safari on iPhone / iPad zooms into a focused field whose text is under 16 px
+// (the sidebar search, "Add task") and stays zoomed. This adds maximum-scale=1
+// to the viewport in Safari only, where pinch zoom still works; other iOS
+// browsers would lose pinch zoom with it (see the function). No-op elsewhere,
+// and in the native shells, whose template has the limit already.
+preventSafariFocusZoom();
 
 // Native (Capacitor): persist the master key through the device vault (Android
 // Keystore / iOS Keychain-wrapped) instead of an extractable CryptoKey in

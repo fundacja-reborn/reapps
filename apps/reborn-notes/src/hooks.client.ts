@@ -4,7 +4,7 @@ import '$lib/platform/desktop-transport';
 // Then the update pause, which wraps it (see the module).
 import '$lib/platform/update-pause-transport';
 import type { HandleClientError } from '@sveltejs/kit';
-import { LoggerGlobal, LOG_LEVELS } from '@reborn/utils';
+import { LoggerGlobal, LOG_LEVELS, preventSafariFocusZoom } from '@reborn/utils';
 import { initializeStorage } from '@reborn/storage';
 import { cryptoManager } from '@reborn/crypto';
 import { base } from '$app/paths';
@@ -25,6 +25,13 @@ import { applyNativeStatusBarStyle } from '$lib/utils/native-system-bars';
 const isPublicShareRoute =
   typeof window !== 'undefined' &&
   window.location.pathname.startsWith(`${base}/s/`);
+
+// Safari on iPhone / iPad zooms into a focused field whose text is under 16 px
+// (seen in re/task: its sidebar search) and stays zoomed. This adds maximum-scale=1
+// to the viewport in Safari only, where pinch zoom still works; other iOS
+// browsers would lose pinch zoom with it (see the function). No-op elsewhere,
+// and in the native shells, whose template has the limit already.
+preventSafariFocusZoom();
 
 // Native: persist the master key through the device vault (Android
 // Keystore / iOS Keychain-wrapped) instead of an extractable CryptoKey in
