@@ -36,7 +36,7 @@
   <a href="https://play.google.com/store/apps/details?id=eu.reapps.notes"><img src="docs/assets/badges/google-play.png" alt="Get re/notes on Google Play" height="40"></a>&nbsp;
   <a href="https://apps.apple.com/app/id6781237599"><img src="docs/assets/badges/app-store.svg" alt="Download re/notes on the App Store" height="40"></a>&nbsp;
   <a href="https://apps.apple.com/app/id6781237599?platform=mac"><img src="docs/assets/badges/mac-app-store.svg" alt="Download re/notes on the Mac App Store" height="40"></a><br>
-  <sub>Android without Google Play: <a href="https://github.com/fundacja-reborn/reapps/releases/tag/notes-android-1.2.1">APK on GitHub</a></sub>
+  <sub>Android without Google Play: <a href="https://github.com/fundacja-reborn/reapps/releases/tag/notes-android-1.2.2">APK on GitHub</a></sub>
 </p>
 
 > 📱 **re/task and re/notes are in the app stores** - for Android, iPhone, iPad and Mac, built from this same open-source code. On phones and tablets we recommend the store apps: their code ships inside the app, so it cannot be changed from our server ([threat model, CORE-12](docs/security/threat-model.md)). On Android without Google Play, install the APK attached to each Android release on GitHub, signed with our own key. Both apps also keep working in the browser at [reapps.eu](https://reapps.eu). Track what's next on the [changelog and roadmap](https://reapps.eu/changelog/).
@@ -136,7 +136,7 @@ A free public instance is available at **[reapps.eu](https://reapps.eu)**, maint
 | App | URL |
 |---|---|
 | re/notes | [reapps.eu/notes](https://reapps.eu/notes) |
-| re/notes apps | [Google Play](https://play.google.com/store/apps/details?id=eu.reapps.notes) (Android) · [App Store](https://apps.apple.com/app/id6781237599) (iPhone, iPad) · [Mac App Store](https://apps.apple.com/app/id6781237599?platform=mac) (Mac) · [APK](https://github.com/fundacja-reborn/reapps/releases/tag/notes-android-1.2.1) (Android, without Google Play) |
+| re/notes apps | [Google Play](https://play.google.com/store/apps/details?id=eu.reapps.notes) (Android) · [App Store](https://apps.apple.com/app/id6781237599) (iPhone, iPad) · [Mac App Store](https://apps.apple.com/app/id6781237599?platform=mac) (Mac) · [APK](https://github.com/fundacja-reborn/reapps/releases/tag/notes-android-1.2.2) (Android, without Google Play) |
 | re/task | [reapps.eu/task](https://reapps.eu/task) |
 | re/task apps | [Google Play](https://play.google.com/store/apps/details?id=eu.reapps.task) (Android) · [App Store](https://apps.apple.com/app/id6840377160) (iPhone, iPad) · [Mac App Store](https://apps.apple.com/app/id6840377160?platform=mac) (Mac) · [APK](https://github.com/fundacja-reborn/reapps/releases/tag/task-android-1.1.2) (Android, without Google Play) |
 
