@@ -86,6 +86,10 @@ export async function refreshDecryptedLists() {
 						const metadata = (await cryptoManager.decryptObject(
 							list.metadata_encrypted
 						)) as ListMetadata;
+						// No UI renders a list color today. Before one does, check it
+						// against an allowlist: a backup or another client may have
+						// written any string here, and a raw value in a `style` can
+						// add declarations (re/notes tags: tag-color.ts, audit 015 N7).
 						decrypted.color = metadata.color;
 						decrypted.icon = metadata.icon;
 					}
