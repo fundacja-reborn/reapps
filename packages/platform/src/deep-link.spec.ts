@@ -2,44 +2,81 @@ import { describe, expect, it } from 'vitest';
 import { shareDeepLinkToRoute, shareViewExit } from './deep-link';
 
 describe('shareDeepLinkToRoute', () => {
+  const NOTES = 'https://reapps.eu/notes';
+
   it('maps a prod share link to the in-app route, keeping the key fragment', () => {
-    expect(shareDeepLinkToRoute('https://reapps.eu/notes/s/AbCd1234EfGh5678#k=KEY&v=1')).toBe(
+    expect(shareDeepLinkToRoute('https://reapps.eu/notes/s/AbCd1234EfGh5678#k=KEY&v=1', NOTES)).toBe(
       '/s/AbCd1234EfGh5678#k=KEY&v=1'
     );
   });
 
-  it('handles the staging host', () => {
-    expect(shareDeepLinkToRoute('https://staging.reapps.eu/notes/s/XyZ#k=K')).toBe('/s/XyZ#k=K');
+  it('maps a re/task link under the re/task base', () => {
+    expect(shareDeepLinkToRoute('https://reapps.eu/task/s/Ab-_9#k=K', 'https://reapps.eu/task')).toBe(
+      '/s/Ab-_9#k=K'
+    );
   });
 
-  it('handles the local-emulator host', () => {
-    expect(shareDeepLinkToRoute('http://10.0.2.2/notes/s/SLUG#k=K&v=1')).toBe('/s/SLUG#k=K&v=1');
+  it('handles the staging host when the build points there', () => {
+    expect(
+      shareDeepLinkToRoute('https://staging.reapps.eu/notes/s/XyZ#k=K', 'https://staging.reapps.eu/notes')
+    ).toBe('/s/XyZ#k=K');
+  });
+
+  it('handles the local-emulator host when the build points there', () => {
+    expect(shareDeepLinkToRoute('http://10.0.2.2/notes/s/SLUG#k=K&v=1', 'http://10.0.2.2/notes')).toBe(
+      '/s/SLUG#k=K&v=1'
+    );
+  });
+
+  it('accepts a share base with a trailing slash', () => {
+    expect(shareDeepLinkToRoute('https://reapps.eu/notes/s/ABC', `${NOTES}/`)).toBe('/s/ABC');
   });
 
   it('tolerates a trailing slash on the slug', () => {
-    expect(shareDeepLinkToRoute('https://reapps.eu/notes/s/ABC/')).toBe('/s/ABC');
+    expect(shareDeepLinkToRoute('https://reapps.eu/notes/s/ABC/', NOTES)).toBe('/s/ABC');
   });
 
   it('returns a fragment-less route when the link carries no key (page shows missing-key)', () => {
-    expect(shareDeepLinkToRoute('https://reapps.eu/notes/s/ABC')).toBe('/s/ABC');
+    expect(shareDeepLinkToRoute('https://reapps.eu/notes/s/ABC', NOTES)).toBe('/s/ABC');
+  });
+
+  it('returns null for a link on another host, scheme or port', () => {
+    expect(shareDeepLinkToRoute('https://evil.example/notes/s/ABC#k=K', NOTES)).toBeNull();
+    expect(shareDeepLinkToRoute('https://staging.reapps.eu/notes/s/ABC', NOTES)).toBeNull();
+    expect(shareDeepLinkToRoute('http://reapps.eu/notes/s/ABC', NOTES)).toBeNull();
+    expect(shareDeepLinkToRoute('https://reapps.eu:8443/notes/s/ABC', NOTES)).toBeNull();
+    expect(shareDeepLinkToRoute('myapp://reapps.eu/notes/s/ABC', NOTES)).toBeNull();
+  });
+
+  it('returns null for a share path outside the share base', () => {
+    expect(shareDeepLinkToRoute('https://reapps.eu/task/s/ABC', NOTES)).toBeNull();
+    expect(shareDeepLinkToRoute('https://reapps.eu/s/ABC', NOTES)).toBeNull();
+    expect(shareDeepLinkToRoute('https://reapps.eu/other/notes/s/ABC', NOTES)).toBeNull();
+  });
+
+  it('returns null for a slug outside the base64url alphabet', () => {
+    expect(shareDeepLinkToRoute('https://reapps.eu/notes/s/AB%2F..%2Fapi', NOTES)).toBeNull();
+    expect(shareDeepLinkToRoute('https://reapps.eu/notes/s/AB%3Fx=1', NOTES)).toBeNull();
+    expect(shareDeepLinkToRoute('https://reapps.eu/notes/s/AB.C', NOTES)).toBeNull();
   });
 
   it('returns null for a non-share path', () => {
-    expect(shareDeepLinkToRoute('https://reapps.eu/notes/')).toBeNull();
-    expect(shareDeepLinkToRoute('https://reapps.eu/notes/settings')).toBeNull();
+    expect(shareDeepLinkToRoute('https://reapps.eu/notes/', NOTES)).toBeNull();
+    expect(shareDeepLinkToRoute('https://reapps.eu/notes/settings', NOTES)).toBeNull();
   });
 
   it('returns null for a share path with no slug', () => {
-    expect(shareDeepLinkToRoute('https://reapps.eu/notes/s/')).toBeNull();
+    expect(shareDeepLinkToRoute('https://reapps.eu/notes/s/', NOTES)).toBeNull();
   });
 
   it('returns null for a nested path beyond the slug', () => {
-    expect(shareDeepLinkToRoute('https://reapps.eu/notes/s/ABC/extra')).toBeNull();
+    expect(shareDeepLinkToRoute('https://reapps.eu/notes/s/ABC/extra', NOTES)).toBeNull();
   });
 
-  it('returns null for a malformed URL', () => {
-    expect(shareDeepLinkToRoute('not a url')).toBeNull();
-    expect(shareDeepLinkToRoute('')).toBeNull();
+  it('returns null for a malformed URL or share base', () => {
+    expect(shareDeepLinkToRoute('not a url', NOTES)).toBeNull();
+    expect(shareDeepLinkToRoute('', NOTES)).toBeNull();
+    expect(shareDeepLinkToRoute('https://reapps.eu/notes/s/ABC', '')).toBeNull();
   });
 });
 

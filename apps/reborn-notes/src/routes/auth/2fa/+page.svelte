@@ -24,7 +24,12 @@
 		AlertDescription
 	} from '@reborn/ui';
 	import { Shield, RefreshCw, KeyRound } from '@lucide/svelte';
-	import { untrack } from 'svelte';
+	import { onMount, untrack } from 'svelte';
+	import {
+		clearPending2faPassword,
+		pending2faPasswordExpiresIn,
+		readPending2faPassword
+	} from '$lib/utils/pending-2fa-password';
 
 	let challengeToken = $state('');
 	let encryptedMasterKey = $state('');
@@ -53,9 +58,24 @@
 		}
 	});
 
+	// The password from the login page lives no longer than this step: it is
+	// dropped when it expires with the challenge while the page is open and
+	// whenever the page is left (after a success it is already gone).
+	onMount(() => {
+		const left = pending2faPasswordExpiresIn();
+		const timer = left === null ? undefined : setTimeout(clearPending2faPassword, left);
+		return () => {
+			clearTimeout(timer);
+			clearPending2faPassword();
+		};
+	});
+
 	async function handleVerify() {
 		const codeToVerify = showRecoveryInput ? recoveryCode.trim() : code.trim();
 		error = null;
+		// Read before the request, so the expiry timer cannot drop it in between.
+		// Missing (the page was reloaded): the unlock page asks for it below.
+		const savedPassword = readPending2faPassword();
 
 		if (!codeToVerify) {
 			error = $t('auth.two_factor.code_required');
@@ -88,6 +108,7 @@
 					// must restart from the password step. The back-to-login link is
 					// right below the form.
 					sessionStorage.removeItem('2fa_challenge_token');
+					clearPending2faPassword();
 					error = $t('auth.two_factor.challenge_expired');
 				} else {
 					// The server's `error` is English text for logs: map it, never show it.
@@ -120,10 +141,9 @@
 			// session_id arrives in this response - stash it for device-info + list highlight.
 			persistNativeSessionId(data.session_id);
 
-			// Unlock E2E - use password saved by login page before redirect
-			const savedPassword = sessionStorage.getItem('2fa_pending_password');
+			// Unlock E2E with the password from the login page (pending-2fa-password.ts)
 			if (savedPassword) {
-				sessionStorage.removeItem('2fa_pending_password');
+				clearPending2faPassword();
 				// Replace any previous (local-only or other-account) on-device data
 				// before the new session's key + pull. Mirrors loginInNotes, which 2FA
 				// users skip: login() returns early at the twoFactorRequired branch,

@@ -224,7 +224,7 @@
     if (passwordValue) headers['X-Share-Password'] = passwordValue;
     // API_BASE: the remote API in the native shell, where a deep link opens
     // this page (same-origin `${base}/api` on web).
-    return fetch(`${API_BASE}/shares/${slug}`, {
+    return fetch(`${API_BASE}/shares/${encodeURIComponent(slug)}`, {
       method: 'GET',
       credentials: 'omit',
       headers

@@ -16,7 +16,7 @@ import {
   cleanupExpiredKeys,
   cleanupExpiredShares
 } from '@reborn/database';
-import { getShareOgStrings } from '$lib/server/share-og';
+import { escAttr, injectShareMeta } from '$lib/server/share-og';
 import { getAppLoadingStrings } from '$lib/server/app-loading-strings';
 // Dependency-free subpath (no svelte-i18n / translation bundles on the server).
 import { getTextDirection } from '@reborn/i18n/direction';
@@ -249,14 +249,6 @@ const shareCleanupHandle: Handle = async ({ event, resolve }) => {
 
 const SHARE_PATH_PREFIX = `${BASE}/s/`;
 
-function escAttr(s: string): string {
-  return s
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
 // Locale detection middleware. Also injects OG / description meta tags for
 // the public share page (/s/<slug>) so link-unfurl bots (Signal, Slack,
 // Discord, iMessage) show a localized "End-to-end encrypted snapshot of a
@@ -290,37 +282,21 @@ const localeHandle: Handle = async ({ event, resolve }) => {
 
   return resolve(event, {
     transformPageChunk: ({ html }) => {
+      // Replacements are functions, not strings: a `$` in a value would
+      // otherwise be read as a String.replace pattern.
       const out = html
-        .replace('%lang%', locale)
-        .replace('%dir%', getTextDirection(locale))
-        .replace('%init_loading_msg%', initLoadingMsg)
-        .replace('%stall_msg%', stallMsg)
-        .replace('%offline_msg%', offlineMsg);
+        .replace('%lang%', () => locale)
+        .replace('%dir%', () => getTextDirection(locale))
+        .replace('%init_loading_msg%', () => initLoadingMsg)
+        .replace('%stall_msg%', () => stallMsg)
+        .replace('%offline_msg%', () => offlineMsg);
       if (!isSharePage) return out;
 
-      const og = getShareOgStrings(locale);
-      const ogImage = `${event.url.origin}${BASE}/icons/icon-512.png`;
-      const pageUrl = `${event.url.origin}${event.url.pathname}`;
-      const title = escAttr(og.title);
-      const description = escAttr(og.description);
-      const tags = [
-        `<meta name="description" content="${description}" />`,
-        `<meta property="og:title" content="${title}" />`,
-        `<meta property="og:description" content="${description}" />`,
-        `<meta property="og:type" content="website" />`,
-        `<meta property="og:url" content="${escAttr(pageUrl)}" />`,
-        `<meta property="og:image" content="${escAttr(ogImage)}" />`,
-        `<meta name="twitter:card" content="summary" />`,
-        `<meta name="twitter:title" content="${title}" />`,
-        `<meta name="twitter:description" content="${description}" />`
-      ].join('\n\t\t');
-
-      // Replace the static <title> from app.html with a share-specific one
-      // and append the OG/Twitter tags so unfurlers see a coherent card.
-      return out.replace(
-        '<title>re/notes</title>',
-        `<title>${title}</title>\n\t\t${tags}`
-      );
+      return injectShareMeta(out, {
+        locale,
+        pageUrl: `${event.url.origin}${event.url.pathname}`,
+        ogImage: `${event.url.origin}${BASE}/icons/icon-512.png`
+      });
     }
   });
 };

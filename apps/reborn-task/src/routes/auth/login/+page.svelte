@@ -3,6 +3,10 @@
 	import { base } from '$app/paths';
 	import { onMount } from 'svelte';
 	import { goto } from '$lib/utils/navigation';
+	import {
+		clearPending2faPassword,
+		savePending2faPassword
+	} from '$lib/utils/pending-2fa-password';
 	import { page } from '$app/stores';
 	import { get } from 'svelte/store';
 	import { t } from '$lib/stores/i18n.store';
@@ -40,6 +44,8 @@
 	});
 
 	onMount(() => {
+		// A 2FA step left unfinished (back to the login page) leaves no password.
+		clearPending2faPassword();
 		// A local passcode wrap means there is locked local data on this origin -
 		// never show the login form (its "Use without account" would regenerate
 		// the master key and orphan the data). Send the user to unlock instead.
@@ -82,8 +88,9 @@
 					error = $t('auth.login.errors.server_error');
 					return;
 				}
-				// Save password temporarily for E2E decryption after 2FA verification
-				sessionStorage.setItem('2fa_pending_password', password);
+				// Needed again after the second step to unwrap the master key;
+				// expires with the challenge (pending-2fa-password.ts).
+				savePending2faPassword(password);
 				// The challenge token is a credential - keep it out of the URL
 				// (browser history); the 2FA page reads it from sessionStorage.
 				sessionStorage.setItem('2fa_challenge_token', result.challengeToken);

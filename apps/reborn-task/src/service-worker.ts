@@ -9,6 +9,7 @@ import { build, files, version } from '$service-worker';
 // without SW strings fails svelte-check.
 import { formatTimeOfDay, intlLocale, type SupportedLocale } from '@reborn/i18n/config';
 import { getTextDirection } from '@reborn/i18n/direction';
+import { reminderTaskId, sameOriginTarget } from '$lib/utils/sw-push';
 
 const sw = self as unknown as ServiceWorkerGlobalScope;
 
@@ -260,15 +261,22 @@ sw.addEventListener('fetch', (event) => {
 	// Ignore POST requests etc
 	if (event.request.method !== 'GET') return;
 
-	// Public read-only share routes (`${base}/s/<slug>`) and their API endpoint
-	// (`${base}/api/shares/<slug>`) are capability URLs that must always go to
-	// the network: max_access_count enforcement and revocation must reflect the
-	// server's current state on every open, so serving any cached response here
-	// would defeat the access-count gate and let revoked shares keep opening.
+	// Public read-only share routes (`${base}/s/<slug>`) are capability URLs
+	// that must always go to the network: max_access_count enforcement and
+	// revocation must reflect the server's current state on every open, so
+	// serving any cached response here would defeat the access-count gate and
+	// let revoked shares keep opening.
+	//
+	// The API (`${base}/api/`, share snapshots included) is never cached
+	// either. The app's data lives in IndexedDB, so offline needs no copy of
+	// an API answer; a cached one would outlive sign-out on a shared device
+	// (ids, timestamps, the session list), could answer an offline
+	// connectivity probe with a stale 200, and the catch-all below would cut
+	// API calls off after its 3 s timeout.
 	const sharePath = `${base}/s/`;
-	const shareApiPath = `${base}/api/shares/`;
+	const apiPath = `${base}/api/`;
 	const reqUrl = new URL(event.request.url);
-	if (reqUrl.pathname.startsWith(sharePath) || reqUrl.pathname.startsWith(shareApiPath)) {
+	if (reqUrl.pathname.startsWith(sharePath) || reqUrl.pathname.startsWith(apiPath)) {
 		return;
 	}
 
@@ -461,19 +469,19 @@ function checkNotifications(): void {
 /**
  * Push event - triggered by server-sent Web Push.
  *
- * Two payload shapes are handled:
+ * The server cron (apps/reborn-task/src/lib/server/push-cron.ts) sends one
+ * shape, `{type: 'task_reminder', task_id}`, and NEVER task content. We open
+ * local IndexedDB, decrypt the task with the master key (also in IDB after
+ * first unlock), and show the real title/body. If the master key is not
+ * available (user locked the app since the schedule was registered), fall
+ * back to a generic "open the app" notification - tap navigates to the
+ * task's URL so the user is prompted to unlock and lands directly on the
+ * right task.
  *
- * 1. `{type: 'task_reminder', task_id}` - the canonical wake-up sent by the
- *    server cron (apps/reborn-task/src/lib/server/push-cron.ts). The server
- *    NEVER includes task content. We open local IndexedDB, decrypt the task
- *    with the master key (also in IDB after first unlock), and show the real
- *    title/body. If the master key is not available (user locked the app
- *    since the schedule was registered), fall back to a generic "open the
- *    app" notification - tap navigates to the task's URL so the user is
- *    prompted to unlock and lands directly on the right task.
- *
- * 2. Legacy `{title, body, url}` payload - older clients / future direct
- *    pushes. Shown as-is.
+ * Any other payload (malformed, or not from the cron) gets the generic
+ * reminder that opens the app's start page. Text and links in a push are
+ * never shown or opened (`$lib/utils/sw-push.ts`); a notification is still
+ * shown because browsers expect one for every push (`userVisibleOnly`).
  *
  * Generic strings are inlined per supported locale (read from app settings
  * IDB). The SW intentionally does NOT import @reborn/i18n - bundle size and
@@ -486,33 +494,14 @@ sw.addEventListener('push', (event) => {
 		return;
 	}
 
-	let payload: unknown;
+	let payload: unknown = null;
 	try {
 		payload = event.data.json();
 	} catch {
-		payload = { title: 're/task', body: event.data.text() };
+		/* not JSON: generic reminder below */
 	}
 
-	if (
-		payload &&
-		typeof payload === 'object' &&
-		(payload as { type?: string }).type === 'task_reminder'
-	) {
-		event.waitUntil(handleTaskReminderPush(payload as { task_id?: string }));
-		return;
-	}
-
-	const legacy = payload as { title?: string; body?: string; url?: string };
-	const title = legacy?.title ?? 're/task';
-	const options: NotificationOptions = {
-		body: legacy?.body ?? '',
-		icon: `${base}/icons/icon-192.png`,
-		badge: `${base}/icons/icon-192.png`,
-		data: { url: legacy?.url ?? '/' },
-		tag: 'reborn-task-push'
-	};
-
-	event.waitUntil(sw.registration.showNotification(title, options));
+	event.waitUntil(handleTaskReminderPush(reminderTaskId(payload)));
 });
 
 // ── Task reminder push handler ───────────────────────────────
@@ -770,8 +759,7 @@ function formatBody(
 	return strings.bodyDate(date);
 }
 
-async function handleTaskReminderPush(payload: { task_id?: string }): Promise<void> {
-	const taskId = payload.task_id;
+async function handleTaskReminderPush(taskId: string | null): Promise<void> {
 	const url = taskId ? `${base}/tasks/${taskId}` : `${base}/`;
 
 	// English fallback when the IDB locale read fails - keeps notification copy
@@ -849,7 +837,13 @@ async function handleTaskReminderPush(payload: { task_id?: string }): Promise<vo
 sw.addEventListener('notificationclick', (event) => {
 	event.notification.close();
 
-	const url: string = (event.notification.data as { url?: string })?.url ?? '/';
+	// Only pages of this app: a notification's URL off this origin (it never
+	// should be) opens the start page instead.
+	const url = sameOriginTarget(
+		(event.notification.data as { url?: unknown } | null)?.url,
+		self.location.origin,
+		`${base}/`
+	);
 
 	event.waitUntil(
 		sw.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
