@@ -1,5 +1,12 @@
 name: Close External Pull Requests
 
+# pull_request_target, because closing a pull request from a fork needs a
+# write token, which a pull_request run from a fork never gets. The job does
+# not check out or run anything from the pull request: it only comments and
+# closes. GitHub blocks pull_request_target on public repositories by default
+# (since 2026-12-02), so this file runs only under an Actions event policy
+# (Settings > Actions > Policies) that allows pull_request_target for it alone.
+
 on:
   pull_request_target:
     types: [opened]
@@ -13,7 +20,7 @@ jobs:
     if: github.event.pull_request.head.repo.full_name != github.repository
     steps:
       - name: Close PR and leave comment
-        uses: actions/github-script@v9.0.0
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             const message = [
@@ -21,13 +28,13 @@ jobs:
               '',
               'Due to the security-sensitive nature of this project (E2E encryption, Zero Knowledge architecture), **we do not accept external pull requests**. Every code change undergoes internal security review to protect the integrity of the encryption layer.',
               '',
-              'We value your input — here's how you can contribute:',
+              'We value your input - here\'s how you can contribute:',
               '',
-              '- **Report a bug** — [open an Issue](https://github.com/fundacja-reborn/reapps/issues)',
-              '- **Suggest a feature or discuss an idea** — [start a Discussion](https://github.com/fundacja-reborn/reapps/discussions)',
-              '- **Report a security vulnerability** — see our [Security Policy](https://github.com/fundacja-reborn/reapps/blob/main/SECURITY.md)',
+              '- **Report a bug** - [open an Issue](https://github.com/fundacja-reborn/reapps/issues)',
+              '- **Suggest a feature or discuss an idea** - [start a Discussion](https://github.com/fundacja-reborn/reapps/discussions)',
+              '- **Report a security vulnerability** - see our [Security Policy](https://github.com/fundacja-reborn/reapps/blob/main/SECURITY.md)',
               '',
-              'If you\'ve found a bug and know the fix, please describe it in an Issue — we\'ll gladly credit you.',
+              'If you\'ve found a bug and know the fix, please describe it in an Issue - we\'ll gladly credit you.',
             ].join('\n');
 
             await github.rest.issues.createComment({

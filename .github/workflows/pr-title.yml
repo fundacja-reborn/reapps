@@ -2,16 +2,21 @@ name: Validate PR Title
 
 # Squash-merge takes the PR title as the commit message on `main`.
 # release.mjs auto-detects the version bump by parsing those commit
-# messages with /^(?<type>[a-z]+)(?:\([^)]+\))?(?<breaking>!)?:\s/ —
+# messages with /^(?<type>[a-z]+)(?:\([^)]+\))?(?<breaking>!)?:\s/ -
 # i.e. strict Conventional Commits. A non-conforming PR title (e.g. the
 # default branch-name title GitHub fills in: "Fix/notes-…") produces a
 # commit the script silently ignores, and the next `pnpm release:dry`
 # reports "nothing to release" until someone runs `pnpm release:patch`
 # manually. This check fails the PR before merge so the title gets
 # fixed up front.
+#
+# Trigger: pull_request, not pull_request_target. The check only reads the
+# title, so it needs neither secrets nor a write token, and GitHub has blocked
+# pull_request_target on public repositories by default since 2026-12-02
+# (every run of this workflow ended in startup_failure from then on).
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, edited, reopened, synchronize]
 
 permissions:
@@ -20,12 +25,12 @@ permissions:
 jobs:
   validate:
     runs-on: ubuntu-latest
-    # Skip for forks — close-external-prs.yml closes them anyway, no need
+    # Skip for forks - close-external-prs.yml closes them anyway, no need
     # to also surface a title-validation failure on top.
     if: github.event.pull_request.head.repo.full_name == github.repository
     steps:
       - name: Check Conventional Commits format
-        uses: amannn/action-semantic-pull-request@v6.1.2
+        uses: amannn/action-semantic-pull-request@2252a14e810aa9b85c2d560bd7070c802206ecf6 # v6.1.2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:

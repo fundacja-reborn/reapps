@@ -36,9 +36,9 @@ on:
         description: 'Log level'
         type: choice
         options:
-          - debug
           - info
-        default: debug
+          - debug
+        default: info
 
 # One run at a time; a run that is already going is left to finish.
 concurrency:
@@ -56,13 +56,36 @@ jobs:
     timeout-minutes: 45
     steps:
       # Scoped to this repository; expires after an hour and is revoked when
-      # the job ends.
+      # the job ends. The permissions below are what Renovate uses here; a
+      # permission added to the app later does not reach this token until it
+      # is listed. The app itself must hold every one of them, or the step
+      # fails.
+      #   administration: read  - repository info query (merge methods,
+      #                           whether vulnerability alerts are on)
+      #   checks: read          - CI results on update branches
+      #   contents: write       - update branches and commits
+      #   issues: write         - Dependency Dashboard, labels
+      #   pull-requests: write  - update PRs
+      #   statuses: write       - its own status (minimum release age)
+      #   vulnerability-alerts: read - security update PRs
+      #   workflows: write      - updates of the actions in .github/workflows
+      # Left out on purpose: checks write and organization members read
+      # (Renovate sets commit statuses, not check runs, and requests no team
+      # reviewers here).
       - name: Create a token for the Renovate app
         id: app-token
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         with:
           client-id: ${{ vars.RENOVATE_APP_CLIENT_ID }}
           private-key: ${{ secrets.RENOVATE_APP_PRIVATE_KEY }}
+          permission-administration: read
+          permission-checks: read
+          permission-contents: write
+          permission-issues: write
+          permission-pull-requests: write
+          permission-statuses: write
+          permission-vulnerability-alerts: read
+          permission-workflows: write
 
       - name: Dry run requested
         if: inputs.dryRun
@@ -72,8 +95,16 @@ jobs:
         uses: renovatebot/github-action@acdd6bda8b035c99ce59d5675816af2aa65a1774 # v46.3.14
         with:
           token: ${{ steps.app-token.outputs.token }}
+          # The Renovate image, by version and digest. Without it the action
+          # pulls the moving tag of its major line (44) on every run, while
+          # this job holds a token that can write to the repository. Renovate
+          # reads this input of its own action and bumps version and digest
+          # together, like any other dependency.
+          renovate-image: ghcr.io/renovatebot/renovate:44.264.1@sha256:35777dd4aa87beee05ba64c7728a2c5e3c70687fdb654909710bac93c697efd1
         env:
-          LOG_LEVEL: ${{ inputs.logLevel || 'debug' }}
+          # The logs of a public repository are public. info is enough for
+          # the scheduled runs; pick debug in "Run workflow" when needed.
+          LOG_LEVEL: ${{ inputs.logLevel || 'info' }}
           RENOVATE_REPOSITORIES: ${{ github.repository }}
           # Commit through the GitHub API, so commits are signed as the app.
           RENOVATE_PLATFORM_COMMIT: 'enabled'

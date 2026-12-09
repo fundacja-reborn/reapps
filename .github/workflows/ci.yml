@@ -15,37 +15,48 @@ jobs:
     runs-on: ubuntu-latest
     env:
       # Dummy DATABASE_URL for prisma generate during postinstall
-      # (no actual DB connection needed — only schema parsing)
+      # (no actual DB connection needed - only schema parsing)
       DATABASE_URL: 'postgresql://ci:ci@localhost:5432/ci'
       # Public env vars needed by SvelteKit $env/static/public
-      # (not secrets — deployment base path and site URL)
+      # (not secrets - deployment base path and site URL)
       PUBLIC_BASE_PATH: ''
       PUBLIC_SITE_URL: 'http://localhost:4300'
+    # Every action is pinned to a full commit SHA, with the release in the
+    # comment, so a moved tag cannot change what runs here. Renovate updates
+    # both (.github/renovate.json, rule for the github-actions manager).
     steps:
-      - uses: actions/checkout@v6.0.3
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
           filter: tree:0
           fetch-depth: 0
+          # Nothing in this job pushes, so the token stays out of .git/config.
+          # Objects missing from the partial clone are fetched without it
+          # (public repository).
+          persist-credentials: false
 
       # Setup pnpm
-      - uses: pnpm/action-setup@v6.0.8
+      - uses: pnpm/action-setup@0e279bb959325dab635dd2c09392533439d90093 # v6.0.8
         with:
           version: 11.1.2
           run_install: false
 
       # Setup Node.js with pnpm cache
-      - uses: actions/setup-node@v6.4.0
+      # Same Node as the production image (Dockerfile) and .nvmrc.
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
         with:
-          node-version: 24.15.0
+          node-version: 24.22.3
           cache: 'pnpm'
 
       # Install dependencies
       - run: pnpm install --frozen-lockfile
 
-      # Security audit [SC1] — detect known CVEs in dependencies
+      # Security audit [SC1] - detect known CVEs in dependencies
       # Hard fail: prod tree must be clean at moderate+, all deps clean at high+.
-      # Transitive CVEs that upstream hasn't patched are pinned via pnpm.overrides
-      # in package.json — see "pnpm.overrides" block.
+      # Transitive CVEs that upstream hasn't patched are lifted with the
+      # `overrides` block in pnpm-workspace.yaml (pnpm 10+ ignores a
+      # "pnpm.overrides" block in package.json). Advisories with no fix in our
+      # major line are listed in `auditConfig.ignoreGhsas` there, each with the
+      # reason and the condition for removing it.
       - name: Security audit
         run: |
           echo "=== Production dependencies ==="
@@ -54,15 +65,15 @@ jobs:
           echo "=== All dependencies ==="
           pnpm audit --audit-level high
 
-      # SvelteKit sync — generate .svelte-kit/ directories
-      # (required for build, test, and check targets — provides tsconfig, typed routes, $env modules)
+      # SvelteKit sync - generate .svelte-kit/ directories
+      # (required for build, test, and check targets - provides tsconfig, typed routes, $env modules)
       - name: SvelteKit sync
         run: |
           cd apps/reborn-task && npx svelte-kit sync
           cd ../../apps/reborn-notes && npx svelte-kit sync
 
       # Setup Nx SHAs for affected commands
-      - uses: nrwl/nx-set-shas@v5.0.1
+      - uses: nrwl/nx-set-shas@afb73a62d26e41464e9254689e1fd6122ee683c1 # v5.0.1
 
       # Run affected lint, check (svelte-check), tests and build.
       # lint now runs as a gate - every project has an @nx/eslint inferred lint
