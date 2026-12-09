@@ -66,7 +66,7 @@ describe('the account leaves the device: exported files go', () => {
 
     const twoFactor = between(
       read('routes/auth/2fa/+page.svelte'),
-      'const savedPassword = readPending2faPassword();',
+      'if (savedPassword) {',
       'authStore.unlockE2E(savedPassword)'
     );
     expect(twoFactor).toContain('await clearAllUserData()');

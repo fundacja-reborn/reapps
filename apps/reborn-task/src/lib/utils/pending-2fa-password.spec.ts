@@ -8,10 +8,13 @@ import {
 	savePending2faPassword
 } from './pending-2fa-password';
 
-const KEY = '2fa_pending_password';
+const LEGACY_KEY = '2fa_pending_password';
 const T0 = 1_800_000_000_000;
 
-afterEach(() => sessionStorage.clear());
+afterEach(() => {
+	clearPending2faPassword();
+	sessionStorage.clear();
+});
 
 describe('pending 2FA password', () => {
 	it('hands the password over within the challenge lifetime', () => {
@@ -20,38 +23,43 @@ describe('pending 2FA password', () => {
 		expect(readPending2faPassword(T0 + PENDING_2FA_PASSWORD_TTL_MS - 1)).toBe('correct horse');
 	});
 
+	it('never writes the password to Web Storage', () => {
+		savePending2faPassword('correct horse', T0);
+		expect(sessionStorage.length).toBe(0);
+		expect(localStorage.length).toBe(0);
+	});
+
 	it('drops the password once the challenge has expired', () => {
 		savePending2faPassword('correct horse', T0);
 		expect(readPending2faPassword(T0 + PENDING_2FA_PASSWORD_TTL_MS)).toBeNull();
-		expect(sessionStorage.getItem(KEY)).toBeNull();
+		expect(readPending2faPassword(T0 + 1000)).toBeNull();
 	});
 
 	it('drops an entry saved in the future (clock moved back)', () => {
 		savePending2faPassword('correct horse', T0);
 		expect(readPending2faPassword(T0 - 1)).toBeNull();
-		expect(sessionStorage.getItem(KEY)).toBeNull();
+		expect(readPending2faPassword(T0)).toBeNull();
 	});
 
-	it('drops a plain-string entry left by an older build', () => {
-		sessionStorage.setItem(KEY, 'correct horse');
-		expect(readPending2faPassword(T0)).toBeNull();
-		expect(sessionStorage.getItem(KEY)).toBeNull();
-		sessionStorage.setItem(KEY, '12345678');
-		expect(readPending2faPassword(T0)).toBeNull();
-		expect(sessionStorage.getItem(KEY)).toBeNull();
+	it('removes a sessionStorage entry left by an older build', () => {
+		sessionStorage.setItem(LEGACY_KEY, 'correct horse');
+		clearPending2faPassword();
+		expect(sessionStorage.getItem(LEGACY_KEY)).toBeNull();
+		sessionStorage.setItem(LEGACY_KEY, 'correct horse');
+		savePending2faPassword('battery staple', T0);
+		expect(sessionStorage.getItem(LEGACY_KEY)).toBeNull();
 	});
 
 	it('reports the time left until expiry', () => {
 		expect(pending2faPasswordExpiresIn(T0)).toBeNull();
 		savePending2faPassword('correct horse', T0);
 		expect(pending2faPasswordExpiresIn(T0 + 60_000)).toBe(PENDING_2FA_PASSWORD_TTL_MS - 60_000);
-		expect(pending2faPasswordExpiresIn(T0 + PENDING_2FA_PASSWORD_TTL_MS + 1)).toBe(0);
+		expect(pending2faPasswordExpiresIn(T0 + PENDING_2FA_PASSWORD_TTL_MS + 1)).toBeNull();
 	});
 
 	it('clears the password', () => {
 		savePending2faPassword('correct horse', T0);
 		clearPending2faPassword();
-		expect(sessionStorage.getItem(KEY)).toBeNull();
 		expect(readPending2faPassword(T0)).toBeNull();
 	});
 });

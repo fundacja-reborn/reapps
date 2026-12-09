@@ -73,6 +73,9 @@
 	async function handleVerify() {
 		const codeToVerify = showRecoveryInput ? recoveryCode.trim() : code.trim();
 		error = null;
+		// Read before the request, so the expiry timer cannot drop it in between.
+		// Missing (the page was reloaded): the unlock page asks for it below.
+		const savedPassword = readPending2faPassword();
 
 		if (!codeToVerify) {
 			error = $t('auth.two_factor.code_required');
@@ -138,8 +141,7 @@
 			// session_id arrives in this response - stash it for device-info + list highlight.
 			persistNativeSessionId(data.session_id);
 
-			// Unlock E2E - use password saved by login page before redirect
-			const savedPassword = readPending2faPassword();
+			// Unlock E2E with the password from the login page (pending-2fa-password.ts)
 			if (savedPassword) {
 				clearPending2faPassword();
 				// Replace any previous (local-only or other-account) on-device data
