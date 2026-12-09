@@ -3,12 +3,15 @@ import type { RequestHandler } from './$types';
 import { createLogger } from '@reborn/utils';
 import {
   consumeSingleUseToken,
+  endDeviceSession,
   generateTokens,
   REFRESH_TOKEN_TTL_SECONDS,
   refreshTokenExpiryDate,
+  startDeviceSession,
   TWO_FACTOR_CHALLENGE_PURPOSE,
   verifySingleUseToken,
-  isNativeClient
+  isNativeClient,
+  NATIVE_SESSION_HEADER
 } from '@reborn/auth/server';
 import { prisma } from '@reborn/database';
 import { v4 as uuidv4 } from 'uuid';
@@ -104,6 +107,23 @@ export const POST: RequestHandler = async ({ request, cookies }) => {
     consumeSingleUseToken(challenge.jti, challenge.expiresAt);
     twoFactorLockout.reset(userId);
 
+    // A login on a device that still holds a session replaces it: the device
+    // gets the new refresh token below and no longer has the old one. Read the
+    // device's cookies before they are overwritten.
+    try {
+      await endDeviceSession(
+        { refreshToken: prisma.refreshToken, userSession: prisma.userSession },
+        user.id,
+        {
+          refreshToken: cookies.get('refresh_token'),
+          sessionId:
+            cookies.get('session_id') ?? request.headers.get(NATIVE_SESSION_HEADER) ?? undefined
+        }
+      );
+    } catch (err: unknown) {
+      logger.warn('Failed to end the previous session of this device:', err);
+    }
+
     // Generate tokens
     const { accessToken, refreshToken } = await generateTokens(user.id);
     const expiresAt = refreshTokenExpiryDate();
@@ -122,26 +142,14 @@ export const POST: RequestHandler = async ({ request, cookies }) => {
 
     let nativeSessionId: string | undefined;
     try {
-      const session = await prisma.userSession.create({
-        data: {
-          user_id: user.id,
-          expires_at: expiresAt,
-          device_info_encrypted: null,
-          is_active: true
-        }
-      });
+      // Link the refresh token to a new session
+      const sessionId = await startDeviceSession(prisma, user.id, refreshToken);
 
       // Native clients can't read the httpOnly session_id cookie below
       // (cross-site), so capture the id to hand back in the body.
-      nativeSessionId = session.id;
+      nativeSessionId = sessionId;
 
-      // Link the refresh token to this session
-      await prisma.refreshToken.updateMany({
-        where: { token: refreshToken },
-        data: { session_id: session.id }
-      });
-
-      cookies.set('session_id', session.id, {
+      cookies.set('session_id', sessionId, {
         httpOnly: true,
         secure: process.env.NODE_ENV === 'production',
         sameSite: 'lax',

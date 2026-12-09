@@ -17,7 +17,11 @@ import {
   verifyToken as verifyJwtToken,
   blacklistAccessToken
 } from '../utils/jwt';
-import { refreshTokenExpiryDate } from '../config/token-ttl';
+import {
+  refreshTokenExpiryDate,
+  REFRESH_TOKEN_REUSE_GRACE_SECONDS
+} from '../config/token-ttl';
+import { startDeviceSession } from './device-sessions';
 import type { LoginResult, RegisterResult, AuthUser } from '../types';
 
 const logger = createLogger('AuthAPIHandlers');
@@ -39,10 +43,21 @@ export interface HandlerOptions {
     };
     refreshToken: {
       findUnique: (args: any) => Promise<any>;
+      /** Needed by the reuse grace window of `handleRefreshToken`; without it there is no grace. */
+      findFirst?: (args: any) => Promise<any>;
       findMany: (args: any) => Promise<any[]>;
       create: (args: any) => Promise<any>;
       delete: (args: any) => Promise<any>;
       deleteMany: (args: any) => Promise<any>;
+      updateMany: (args: any) => Promise<any>;
+    };
+    /**
+     * Device sessions (`UserSession`). When given, refresh slides the device's
+     * session and links a session to a token without one, and logout
+     * deactivates the device's session. See `./device-sessions.ts`.
+     */
+    userSession?: {
+      create: (args: any) => Promise<any>;
       updateMany: (args: any) => Promise<any>;
     };
     taskList?: {
@@ -338,6 +353,66 @@ export interface LogoutResult {
 }
 
 /**
+ * End the session of ONE device: delete the refresh-token family it holds and
+ * the tokens linked to its session, and deactivate that session (when the
+ * database client has `userSession`).
+ *
+ * The device names itself with what it holds (see {@link LogoutDevice}). A
+ * refresh token of another user than `userId` is ignored; without `userId`,
+ * holding the refresh token is what names the user. Every write is scoped to
+ * the user, so a session id - not a secret - can only narrow the action, never
+ * reach another account. Returns null when nothing names a user.
+ *
+ * Used by logout, and by login on a device that already holds a session (the
+ * new session replaces it: the device no longer has the old token).
+ */
+export async function endDeviceSession(
+  dbClient: Pick<HandlerOptions['dbClient'], 'refreshToken' | 'userSession'>,
+  userId: string | undefined,
+  device: LogoutDevice
+): Promise<(LogoutResult & { named: boolean }) | null> {
+  let familyId: string | undefined;
+  const sessionIds = new Set<string>();
+  if (device.sessionId) sessionIds.add(device.sessionId);
+
+  if (device.refreshToken) {
+    const stored = await dbClient.refreshToken.findUnique({
+      where: { token: device.refreshToken },
+      select: { user_id: true, family_id: true, session_id: true }
+    });
+    // A token of another user than the access token names is ignored, never
+    // revoked from here. Without a valid access token, holding the refresh
+    // token is what proves the session is this device's.
+    if (stored && (!userId || stored.user_id === userId)) {
+      userId = stored.user_id;
+      familyId = stored.family_id;
+      if (stored.session_id) sessionIds.add(stored.session_id);
+    }
+  }
+
+  if (!userId) return null;
+
+  const scope: Record<string, unknown>[] = [];
+  if (familyId) scope.push({ family_id: familyId });
+  if (sessionIds.size > 0) scope.push({ session_id: { in: [...sessionIds] } });
+
+  if (scope.length > 0) {
+    await dbClient.refreshToken.deleteMany({
+      where: { user_id: userId, OR: scope }
+    });
+  }
+
+  if (dbClient.userSession && sessionIds.size > 0) {
+    await dbClient.userSession.updateMany({
+      where: { id: { in: [...sessionIds] }, user_id: userId },
+      data: { is_active: false }
+    });
+  }
+
+  return { userId, sessionIds: [...sessionIds], named: scope.length > 0 };
+}
+
+/**
  * Handle user logout - of THIS device only.
  *
  * Revokes the refresh-token family this device holds and the tokens linked to
@@ -365,51 +440,25 @@ export async function handleLogout(
       await blacklistAccessToken(accessToken);
     }
 
-    let familyId: string | undefined;
-    const sessionIds = new Set<string>();
-    if (device.sessionId) sessionIds.add(device.sessionId);
-
-    if (device.refreshToken) {
-      const stored = await dbClient.refreshToken.findUnique({
-        where: { token: device.refreshToken },
-        select: { user_id: true, family_id: true, session_id: true }
-      });
-      // A token of another user than the access token names is ignored, never
-      // revoked from here. Without a valid access token, holding the refresh
-      // token is what proves the session is this device's.
-      if (stored && (!userId || stored.user_id === userId)) {
-        userId = stored.user_id;
-        familyId = stored.family_id;
-        if (stored.session_id) sessionIds.add(stored.session_id);
-      }
-    }
-
-    if (!userId) {
+    const ended = await endDeviceSession(dbClient, userId, device);
+    if (!ended) {
       return {
         success: false,
         error: 'User not authenticated'
       };
     }
 
-    const scope: Record<string, unknown>[] = [];
-    if (familyId) scope.push({ family_id: familyId });
-    if (sessionIds.size > 0) scope.push({ session_id: { in: [...sessionIds] } });
-
-    if (scope.length > 0) {
-      await dbClient.refreshToken.deleteMany({
-        where: { user_id: userId, OR: scope }
-      });
-    } else {
+    if (!ended.named) {
       logger.warn(
         'Logout without a refresh token or session id: only the access token was revoked'
       );
     }
 
-    logger.info(`User logged out: ${userId}`);
+    logger.info(`User logged out: ${ended.userId}`);
 
     return {
       success: true,
-      data: { userId, sessionIds: [...sessionIds] }
+      data: { userId: ended.userId, sessionIds: ended.sessionIds }
     };
   } catch (error) {
     logger.error('Logout handler error:', error);
@@ -482,6 +531,108 @@ export async function handleSession(
   }
 }
 
+/** Result of {@link handleRefreshToken}. */
+export interface RefreshTokenResult extends ApiResponse<LoginResult> {
+  /**
+   * The `UserSession` of the returned refresh token (when the database client
+   * has `userSession` and the token has one). Kept out of `data` on purpose:
+   * routes spread `data` into the response body, and the web body must not
+   * change. The web route renews the `session_id` cookie with it.
+   */
+  sessionId?: string;
+}
+
+const REFRESH_TOKEN_REUSE_GRACE_MS = REFRESH_TOKEN_REUSE_GRACE_SECONDS * 1000;
+
+/**
+ * The token that replaced `presented` in its family, if a repeat of `presented`
+ * is still within the reuse grace window: it is the next token of the family,
+ * nobody has rotated it yet, and it was issued less than
+ * {@link REFRESH_TOKEN_REUSE_GRACE_SECONDS} ago. Otherwise null - a repeat is
+ * then reuse. Families are chains (one live token at a time), so the next token
+ * by `created_at` is the one rotated from `presented`.
+ *
+ * This hands out the successor's stored value, which relies on refresh tokens
+ * being stored as issued (audit 004 O12). If they are ever stored hashed, the
+ * grace path has to issue a new token instead.
+ */
+async function findGraceSuccessor(
+  dbClient: HandlerOptions['dbClient'],
+  presented: { family_id: string; created_at: Date }
+): Promise<any | null> {
+  if (!dbClient.refreshToken.findFirst) return null;
+  const successor = await dbClient.refreshToken.findFirst({
+    where: { family_id: presented.family_id, created_at: { gt: presented.created_at } },
+    orderBy: { created_at: 'asc' }
+  });
+  if (!successor || successor.is_revoked) return null;
+  const now = Date.now();
+  if (successor.expires_at.getTime() <= now) return null;
+  if (now - successor.created_at.getTime() > REFRESH_TOKEN_REUSE_GRACE_MS) return null;
+  return successor;
+}
+
+/** Token reuse: someone replayed a rotated token. End the whole family. */
+async function revokeFamilyOnReuse(
+  dbClient: HandlerOptions['dbClient'],
+  storedToken: { family_id: string; user_id: string }
+): Promise<RefreshTokenResult> {
+  logger.warn(
+    `Refresh token reuse detected! Revoking entire token family: ${storedToken.family_id}, user: ${storedToken.user_id}`
+  );
+  await dbClient.refreshToken.deleteMany({
+    where: { family_id: storedToken.family_id }
+  });
+  return {
+    success: false,
+    error: 'Token reuse detected. Please log in again.'
+  };
+}
+
+function refreshSuccess(
+  user: any,
+  accessToken: string,
+  refreshToken: string,
+  sessionId: string | null | undefined
+): RefreshTokenResult {
+  const authUser: AuthUser = {
+    id: user.id,
+    username: user.username,
+    created_at: user.created_at.toISOString(),
+    updated_at: user.updated_at.toISOString()
+  };
+  return {
+    success: true,
+    data: {
+      success: true,
+      user: authUser,
+      encryptedMasterKey: user.master_key_encrypted,
+      masterKeySalt: user.master_key_salt,
+      accessToken,
+      refreshToken
+    },
+    ...(sessionId ? { sessionId } : {})
+  };
+}
+
+/**
+ * The family's current token for a repeat inside the grace window, with a
+ * fresh access token. The refresh token is the one the family already has, so
+ * two racing responses - both landing in the same cookie jar - agree.
+ */
+async function reissueCurrentToken(
+  options: HandlerOptions,
+  storedToken: { family_id: string; user_id: string; user: any },
+  current: { token: string; session_id: string | null }
+): Promise<RefreshTokenResult> {
+  const generateTokensFn = options.generateTokens || generateJwtTokens;
+  logger.warn(
+    `Refresh token presented again within the reuse grace window; returning the current token of family ${storedToken.family_id}`
+  );
+  const { accessToken } = await generateTokensFn(storedToken.user_id);
+  return refreshSuccess(storedToken.user, accessToken, current.token, current.session_id);
+}
+
 /**
  * Handle refresh token
  *
@@ -489,6 +640,18 @@ export async function handleSession(
  * - Each login creates a new "family" of tokens (family_id)
  * - On refresh, the old token is marked as revoked and a new one is created in the same family
  * - If a revoked token is presented again → the entire family is invalidated (potential theft)
+ * - ...unless it comes back within {@link REFRESH_TOKEN_REUSE_GRACE_SECONDS} of its
+ *   rotation and its successor is still unused: then the family's current token
+ *   is returned (racing requests, a lost response; audit 015 O69)
+ *
+ * The revoke is conditional (`is_revoked: false` in the `where`), so of two
+ * requests racing with the same token exactly one rotates it; the other one
+ * drops the successor it stored and takes the grace path. Before, both rotated
+ * and the family forked into two live tokens.
+ *
+ * With `dbClient.userSession` the device's session follows its token (audit 015
+ * N2): each refresh slides the session's `expires_at`, a token without a session
+ * gets one, and a token whose session has ended no longer refreshes.
  *
  * Error classification: this handler intentionally does **not** wrap the body in
  * a try/catch. Auth-level failures (validation, missing/revoked/expired token)
@@ -502,7 +665,7 @@ export async function handleSession(
 export async function handleRefreshToken(
   data: unknown,
   options: HandlerOptions
-): Promise<ApiResponse<LoginResult>> {
+): Promise<RefreshTokenResult> {
   // Validate input - definitive auth failure (Zod rejects malformed body).
   const validationResult = schemas.RefreshTokenRequestSchema.safeParse(data);
   if (!validationResult.success) {
@@ -515,6 +678,10 @@ export async function handleRefreshToken(
   const { refresh_token: refreshToken } = validationResult.data;
   const { dbClient } = options;
   const generateTokensFn = options.generateTokens || generateJwtTokens;
+  const invalid: RefreshTokenResult = {
+    success: false,
+    error: 'Invalid or expired refresh token'
+  };
 
   // Find refresh token (include user for response data).
   // Prisma errors here (cold-start pool, ECONNREFUSED, etc.) propagate.
@@ -523,37 +690,37 @@ export async function handleRefreshToken(
     include: { user: true }
   });
 
-  if (!storedToken) {
-    return {
-      success: false,
-      error: 'Invalid or expired refresh token'
-    };
-  }
+  if (!storedToken) return invalid;
 
-  // TOKEN REUSE DETECTION: If this token was already revoked (used before),
-  // it means someone is replaying a stolen token → invalidate the entire family
+  // TOKEN REUSE DETECTION: a revoked token was rotated before. Shortly after the
+  // rotation that is a retry or a race (grace window); later it means someone
+  // is replaying a stolen token → invalidate the entire family.
   if (storedToken.is_revoked) {
-    logger.warn(
-      `Refresh token reuse detected! Revoking entire token family: ${storedToken.family_id}, user: ${storedToken.user_id}`
-    );
-
-    // Revoke all tokens in this family
-    await dbClient.refreshToken.deleteMany({
-      where: { family_id: storedToken.family_id }
-    });
-
-    return {
-      success: false,
-      error: 'Token reuse detected. Please log in again.'
-    };
+    const current = await findGraceSuccessor(dbClient, storedToken);
+    if (current) return reissueCurrentToken(options, storedToken, current);
+    return revokeFamilyOnReuse(dbClient, storedToken);
   }
 
   // Check expiry
-  if (storedToken.expires_at < new Date()) {
-    return {
-      success: false,
-      error: 'Invalid or expired refresh token'
-    };
+  if (storedToken.expires_at < new Date()) return invalid;
+
+  const expiresAt = refreshTokenExpiryDate();
+
+  // Slide the device's session with its token, so a device in use never drops
+  // out of the sessions list (audit 015 N2). Revoking a session deletes its
+  // tokens; a token that survived its session anyway must not refresh.
+  if (dbClient.userSession && storedToken.session_id) {
+    const slid = await dbClient.userSession.updateMany({
+      where: { id: storedToken.session_id, user_id: storedToken.user_id, is_active: true },
+      data: { expires_at: expiresAt }
+    });
+    if (slid.count === 0) {
+      logger.warn(
+        `Refresh token of an ended session presented; revoking its family: ${storedToken.family_id}`
+      );
+      await dbClient.refreshToken.deleteMany({ where: { family_id: storedToken.family_id } });
+      return invalid;
+    }
   }
 
   // Generate new tokens. JWT signing errors propagate as 5xx.
@@ -561,22 +728,10 @@ export async function handleRefreshToken(
     storedToken.user_id
   );
 
-  // Mark old token as revoked (not deleted — needed for reuse detection).
-  // Best-effort: a failure to flip is_revoked is non-fatal for the current
-  // refresh (the new token is already issued); next reuse check still has the
-  // family. Keep as warning, not as auth failure.
-  try {
-    await dbClient.refreshToken.updateMany({
-      where: { id: storedToken.id },
-      data: { is_revoked: true }
-    });
-  } catch (updateError: unknown) {
-    logger.warn('Failed to revoke old refresh token:', updateError);
-  }
-
-  // Save new refresh token in the same family, preserving session link
-  const expiresAt = refreshTokenExpiryDate();
-
+  // Rotate: store the successor in the same family first, then revoke the
+  // presented token only if it is still unrevoked (kept, not deleted - needed
+  // for reuse detection). Failures propagate as 5xx: the client keeps its token
+  // and retries, instead of the family forking.
   await dbClient.refreshToken.create({
     data: {
       token: newRefreshToken,
@@ -586,6 +741,36 @@ export async function handleRefreshToken(
       session_id: storedToken.session_id ?? undefined
     }
   });
+
+  const revoked = await dbClient.refreshToken.updateMany({
+    where: { id: storedToken.id, is_revoked: false },
+    data: { is_revoked: true }
+  });
+  if (revoked.count === 0) {
+    // Another request rotated this token between our read and this update. Its
+    // successor is the family's token now; ours goes.
+    await dbClient.refreshToken.deleteMany({ where: { token: newRefreshToken } });
+    const current = await findGraceSuccessor(dbClient, storedToken);
+    if (current) return reissueCurrentToken(options, storedToken, current);
+    return revokeFamilyOnReuse(dbClient, storedToken);
+  }
+
+  // A token issued without a session (registration and password change before
+  // audit 015, or one whose session row was cleaned up) gets one now, so the
+  // device shows in the list and can be revoked on its own. Best-effort: the
+  // refresh itself already succeeded.
+  let sessionId: string | undefined = storedToken.session_id ?? undefined;
+  if (dbClient.userSession && !sessionId) {
+    try {
+      sessionId = await startDeviceSession(
+        { refreshToken: dbClient.refreshToken, userSession: dbClient.userSession },
+        storedToken.user_id,
+        newRefreshToken
+      );
+    } catch (sessionError: unknown) {
+      logger.warn('Failed to start a session for a refresh token without one:', sessionError);
+    }
+  }
 
   const user = storedToken.user;
   logger.info(`Token refreshed for user: ${user.username}`);
@@ -601,24 +786,6 @@ export async function handleRefreshToken(
     })
     .catch((err: unknown) => logger.debug('Revoked token cleanup failed:', err));
 
-  // Prepare response
-  const authUser: AuthUser = {
-    id: user.id,
-    username: user.username,
-    created_at: user.created_at.toISOString(),
-    updated_at: user.updated_at.toISOString()
-  };
-
-  return {
-    success: true,
-    data: {
-      success: true,
-      user: authUser,
-      encryptedMasterKey: user.master_key_encrypted,
-      masterKeySalt: user.master_key_salt,
-      accessToken: newAccessToken,
-      refreshToken: newRefreshToken
-    }
-  };
+  return refreshSuccess(user, newAccessToken, newRefreshToken, sessionId);
 }
 

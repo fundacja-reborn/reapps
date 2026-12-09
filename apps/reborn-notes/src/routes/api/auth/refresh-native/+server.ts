@@ -45,7 +45,9 @@ export const POST: RequestHandler = async ({ request }) => {
       { refresh_token: refreshToken },
       createDefaultHandlerOptions({
         user: prisma.user,
-        refreshToken: prisma.refreshToken
+        refreshToken: prisma.refreshToken,
+        // Slides the device's session with its token (audit 015 N2)
+        userSession: prisma.userSession
       })
     );
 

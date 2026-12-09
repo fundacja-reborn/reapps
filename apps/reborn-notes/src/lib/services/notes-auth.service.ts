@@ -8,7 +8,7 @@
 import { API_BASE } from '$lib/utils/api-base';
 import { nativeAuthHeaders } from '$lib/utils/native-client';
 import { persistNativeRefreshToken } from '$lib/utils/native-auth-storage';
-import { persistNativeSessionId } from '$lib/utils/native-session';
+import { nativeSessionHeader, persistNativeSessionId } from '$lib/utils/native-session';
 import { purgeNativeExports } from '$lib/utils/native-file-export';
 import {
   authStore,
@@ -100,6 +100,17 @@ type SignInStepResult =
   | { kind: 'error'; message?: string };
 
 /**
+ * Headers of the token-issuing auth calls (login, 2FA verify). A native shell
+ * asks for the refresh token in the body and names the session it still holds
+ * (e.g. the one registration just started), so the new login replaces it
+ * instead of leaving it in the sessions list. Both are empty on web, where the
+ * cookies name the session.
+ */
+function loginHeaders(): Record<string, string> {
+  return { 'Content-Type': 'application/json', ...nativeAuthHeaders(), ...nativeSessionHeader() };
+}
+
+/**
  * POST the account password to /api/auth/login for the signed-in username and
  * refresh the stored account wrap from the response. Tokens are NOT stored
  * here - the callers decide what a successful step means for the session.
@@ -121,7 +132,7 @@ async function signInStep(password: string): Promise<SignInStepResult> {
   try {
     res = await fetch(`${API_BASE}/auth/login`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...nativeAuthHeaders() },
+      headers: loginHeaders(),
       body: JSON.stringify({ username, password })
     });
   } catch (err) {
@@ -179,7 +190,7 @@ export async function loginInNotes(username: string, password: string): Promise<
   try {
     const res = await fetch(`${API_BASE}/auth/login`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...nativeAuthHeaders() },
+      headers: loginHeaders(),
       body: JSON.stringify({ username, password })
     });
 
@@ -397,7 +408,7 @@ export async function verifyTotpForReauth(
   try {
     res = await fetch(`${API_BASE}/auth/2fa/verify`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...nativeAuthHeaders() },
+      headers: loginHeaders(),
       body: JSON.stringify({ challengeToken, code })
     });
   } catch (err) {

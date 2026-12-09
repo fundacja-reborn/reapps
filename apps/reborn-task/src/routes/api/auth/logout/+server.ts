@@ -54,54 +54,30 @@ export const POST: RequestHandler = async ({ request, cookies }) => {
 			}
 		}
 
-		// Fallback: if token verification failed, try to identify user via session_id cookie.
-		// Only the httpOnly cookie may name the user here: the native session-id
-		// header is not a secret and only narrows an already authorised logout.
-		const cookieSessionId = cookies.get('session_id');
-		if (!userId && cookieSessionId) {
-			try {
-				const session = await prisma.userSession.findUnique({
-					where: { id: cookieSessionId },
-					select: { user_id: true }
-				});
-				if (session) {
-					userId = session.user_id;
-					logger.info('User identified via session_id cookie fallback');
-				}
-			} catch {
-				logger.warn('Failed to look up session by cookie:', cookieSessionId);
-			}
-		}
-
 		// End the session of THIS device only: the web names it with its httpOnly
 		// cookies, a native shell with its body token and session header. Other
 		// devices keep their sessions; ending all of them is /logout-all. With an
-		// expired access token the refresh token alone still names the user.
-		const sessionId = cookieSessionId ?? request.headers.get(NATIVE_SESSION_HEADER) ?? undefined;
+		// expired access token the refresh token alone still names the user. A
+		// session id never does, not even the httpOnly cookie: it is not a secret
+		// (audit 015 O68), so it only narrows an otherwise authorised logout.
+		const sessionId =
+			cookies.get('session_id') ?? request.headers.get(NATIVE_SESSION_HEADER) ?? undefined;
 		const refreshToken = cookies.get('refresh_token') ?? (await readBodyRefreshToken(request));
 		if (userId || refreshToken) {
 			const result = await handleLogout(
 				userId,
 				createDefaultHandlerOptions({
 					user: prisma.user,
-					refreshToken: prisma.refreshToken
+					refreshToken: prisma.refreshToken,
+					// The handler deactivates the device's UserSession too
+					userSession: prisma.userSession
 				}),
 				token,
 				{ refreshToken, sessionId }
 			);
 
-			if (!result.success || !result.data) {
+			if (!result.success) {
 				logger.warn('Logout handler failed:', result.error);
-			} else if (result.data.sessionIds.length > 0) {
-				// Deactivate the current UserSession
-				try {
-					await prisma.userSession.updateMany({
-						where: { id: { in: result.data.sessionIds }, user_id: result.data.userId },
-						data: { is_active: false }
-					});
-				} catch {
-					logger.warn('Failed to deactivate session:', result.data.sessionIds);
-				}
 			}
 		}
 

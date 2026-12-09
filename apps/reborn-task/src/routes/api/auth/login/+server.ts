@@ -3,12 +3,15 @@ import { json } from '@sveltejs/kit';
 import {
 	handleLogin,
 	createDefaultHandlerOptions,
+	endDeviceSession,
 	generateSingleUseToken,
 	REFRESH_TOKEN_TTL_SECONDS,
-	refreshTokenExpiryDate,
+	startDeviceSession,
+	staleSessionsWhere,
 	TWO_FACTOR_CHALLENGE_PURPOSE,
 	TWO_FACTOR_CHALLENGE_TTL_MINUTES,
-	isNativeClient
+	isNativeClient,
+	NATIVE_SESSION_HEADER
 } from '@reborn/auth/server';
 import { prisma } from '@reborn/database';
 import { loginLockout } from '$lib/server/rate-limit';
@@ -16,20 +19,10 @@ import { createLogger } from '@reborn/utils';
 
 const logger = createLogger('AuthLogin');
 
-/** Delete expired or inactive sessions older than 30 days (non-blocking, fire-and-forget). */
+/** Delete stale sessions of the user (non-blocking, fire-and-forget). */
 function cleanupExpiredSessions(userId: string): void {
-	const thirtyDaysAgo = new Date();
-	thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
 	prisma.userSession
-		.deleteMany({
-			where: {
-				user_id: userId,
-				OR: [
-					{ is_active: false, expires_at: { lt: new Date() } },
-					{ expires_at: { lt: thirtyDaysAgo } }
-				]
-			}
-		})
+		.deleteMany({ where: staleSessionsWhere(userId) })
 		.then((result) => {
 			if (result.count > 0)
 				logger.info(`Cleaned up ${result.count} expired sessions for user ${userId}`);
@@ -73,7 +66,8 @@ export const POST: RequestHandler = async ({ request, cookies }) => {
 		// Use default handler options
 		const handlerOptions = createDefaultHandlerOptions({
 			user: prisma.user,
-			refreshToken: prisma.refreshToken
+			refreshToken: prisma.refreshToken,
+			userSession: prisma.userSession
 		});
 
 		// Call the framework-agnostic handler
@@ -121,10 +115,27 @@ export const POST: RequestHandler = async ({ request, cookies }) => {
 			// Password verified, clear per-username lockout
 			if (username) loginLockout.reset(username);
 
-			// Set HTTP-only cookie for refresh token
 			if (!result.data.refreshToken) {
 				return json({ error: 'Missing refresh token' }, { status: 500 });
 			}
+
+			// A login on a device that still holds a session replaces it: the device
+			// gets the new refresh token below and no longer has the old one, so the
+			// old session would linger in the list (e.g. registration, then the
+			// automatic login). Read the device's cookies before they are overwritten.
+			if (result.data.user?.id) {
+				try {
+					await endDeviceSession(handlerOptions.dbClient, result.data.user.id, {
+						refreshToken: cookies.get('refresh_token'),
+						sessionId:
+							cookies.get('session_id') ?? request.headers.get(NATIVE_SESSION_HEADER) ?? undefined
+					});
+				} catch (err: unknown) {
+					logger.warn('Failed to end the previous session of this device:', err);
+				}
+			}
+
+			// Set HTTP-only cookie for refresh token
 			cookies.set('refresh_token', result.data.refreshToken, {
 				httpOnly: true,
 				secure: process.env.NODE_ENV === 'production',
@@ -137,29 +148,19 @@ export const POST: RequestHandler = async ({ request, cookies }) => {
 			let nativeSessionId: string | undefined;
 			if (result.data.user?.id) {
 				try {
-					const expiresAt = refreshTokenExpiryDate();
-
-					const session = await prisma.userSession.create({
-						data: {
-							user_id: result.data.user.id,
-							expires_at: expiresAt,
-							device_info_encrypted: null,
-							is_active: true
-						}
-					});
+					// Link the refresh token (created by handleLogin) to a new session
+					const sessionId = await startDeviceSession(
+						prisma,
+						result.data.user.id,
+						result.data.refreshToken
+					);
 
 					// Native clients can't read the httpOnly session_id cookie below
 					// (cross-site), so capture the id to hand back in the body.
-					nativeSessionId = session.id;
-
-					// Link the refresh token (created by handleLogin) to this session
-					await prisma.refreshToken.updateMany({
-						where: { token: result.data.refreshToken },
-						data: { session_id: session.id }
-					});
+					nativeSessionId = sessionId;
 
 					// Set session_id cookie so logout can deactivate this specific session
-					cookies.set('session_id', session.id, {
+					cookies.set('session_id', sessionId, {
 						httpOnly: true,
 						secure: process.env.NODE_ENV === 'production',
 						sameSite: 'lax',

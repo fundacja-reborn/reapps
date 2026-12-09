@@ -1,15 +1,43 @@
-import type { RequestHandler } from '@sveltejs/kit';
+import type { Cookies, RequestHandler } from '@sveltejs/kit';
 import { json } from '@sveltejs/kit';
 import {
 	handleE2ERegister,
 	createDefaultHandlerOptions,
 	REFRESH_TOKEN_TTL_SECONDS,
+	startDeviceSession,
 	isNativeClient
 } from '@reborn/auth/server';
 import { prisma } from '@reborn/database';
 import { createLogger } from '@reborn/utils';
 
 const logger = createLogger('AuthRegister');
+
+/**
+ * Start the session of the device that registered and name it with the httpOnly
+ * `session_id` cookie. Non-critical: the account exists either way, so a failure
+ * only costs the session-list entry until the token's first refresh links one.
+ */
+async function startNewDeviceSession(
+	userId: string | undefined,
+	refreshToken: string,
+	cookies: Cookies
+): Promise<string | undefined> {
+	if (!userId) return undefined;
+	try {
+		const sessionId = await startDeviceSession(prisma, userId, refreshToken);
+		cookies.set('session_id', sessionId, {
+			httpOnly: true,
+			secure: process.env.NODE_ENV === 'production',
+			sameSite: 'lax',
+			maxAge: REFRESH_TOKEN_TTL_SECONDS,
+			path: '/'
+		});
+		return sessionId;
+	} catch (err: unknown) {
+		logger.warn('Failed to start a session after registration:', err);
+		return undefined;
+	}
+}
 
 /**
  * POST /api/auth/register
@@ -31,15 +59,25 @@ export const POST: RequestHandler = async ({ request, cookies }) => {
 		const result = await handleE2ERegister(data, handlerOptions);
 
 		// Return appropriate response
-		if (result.success && result.data) {
+		if (result.success && result.data?.refreshToken) {
 			// Set HTTP-only cookie for refresh token
-			cookies.set('refresh_token', result.data.refreshToken!, {
+			cookies.set('refresh_token', result.data.refreshToken, {
 				httpOnly: true,
 				secure: process.env.NODE_ENV === 'production',
 				sameSite: 'lax',
 				maxAge: REFRESH_TOKEN_TTL_SECONDS,
 				path: '/'
 			});
+
+			// The new account is signed in on this device: give it a session like a
+			// login does, so the device shows in the sessions list and can be revoked
+			// on its own (audit 015 N2). A fresh account signs in again right after
+			// (the client's automatic login), which replaces this session.
+			const sessionId = await startNewDeviceSession(
+				result.data.user?.id,
+				result.data.refreshToken,
+				cookies
+			);
 
 			// Return response with proper field names for frontend compatibility
 			const { refreshToken, accessToken, ...responseData } = result.data;
@@ -53,6 +91,8 @@ export const POST: RequestHandler = async ({ request, cookies }) => {
 			// web stays byte-identical.
 			if (isNativeClient(request)) {
 				responseBody.refresh_token = refreshToken;
+				// Native names its current session with this (device info, logout).
+				if (sessionId) responseBody.session_id = sessionId;
 			}
 			return json({ success: true, data: responseBody }, { status: 201 });
 		} else {

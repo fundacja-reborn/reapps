@@ -68,7 +68,8 @@ The server sees the **structural graph** (which tasks belong to which list, whic
 
 - **Short-lived access tokens** (JWT) with JTI-based blacklisting on logout
 - **Refresh tokens delivered exclusively via `httpOnly` cookies** - never exposed in response bodies or accessible from JavaScript, eliminating XSS-based token theft
-- **Refresh token rotation** with **family tracking** - if a refresh token is reused (indicating theft), the entire token family is revoked
+- **Refresh token rotation** with **family tracking** - if a refresh token is reused (indicating theft), the entire token family is revoked. The rotation is conditional, so two requests with the same token cannot fork the family; a token presented again within 60 seconds of its rotation, while its successor is still unused (a lost response or a race), receives the family's current token instead of ending the session
+- **Device sessions** - every signed-in device has a session in Settings -> Sessions that slides with its refresh token, so each device can be signed out on its own; changing the password signs out every other device
 - **Dual JWT secret support** for zero-downtime secret rotation (`JWT_SECRET` + `JWT_SECRET_PREVIOUS`)
 
 ### Brute-force protection

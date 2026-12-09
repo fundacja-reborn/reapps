@@ -28,6 +28,7 @@ export {
   REFRESH_TOKEN_TTL_DAYS,
   REFRESH_TOKEN_TTL_SECONDS,
   REFRESH_TOKEN_TTL_TIMESPAN,
+  REFRESH_TOKEN_REUSE_GRACE_SECONDS,
   refreshTokenExpiryDate
 } from './config/token-ttl';
 
@@ -41,9 +42,25 @@ export {
   handleLogout,
   handleSession,
   handleRefreshToken,
+  endDeviceSession,
   createDefaultHandlerOptions
 } from './api/handlers';
-export type { ApiResponse, HandlerOptions, LogoutDevice, LogoutResult } from './api/handlers';
+export type {
+  ApiResponse,
+  HandlerOptions,
+  LogoutDevice,
+  LogoutResult,
+  RefreshTokenResult
+} from './api/handlers';
+
+// Device sessions (UserSession): the rows behind Settings -> Sessions
+export {
+  startDeviceSession,
+  findDeviceSession,
+  activeSessionsWhere,
+  staleSessionsWhere
+} from './api/device-sessions';
+export type { DeviceSessionDb, DeviceRef } from './api/device-sessions';
 
 // E2E handlers
 export { handleE2ERegister } from './api/e2eHandlers';

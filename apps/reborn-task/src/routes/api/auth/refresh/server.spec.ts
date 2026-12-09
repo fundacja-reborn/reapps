@@ -1,3 +1,5 @@
+// @vitest-environment node
+// (A server route: JWT signing with jose needs Node's own Uint8Array, not jsdom's.)
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { parse as parseCookie } from 'cookie';
 
@@ -19,9 +21,14 @@ const mockPrisma = {
 	user: {} as Record<string, never>,
 	refreshToken: {
 		findUnique: vi.fn(),
+		findFirst: vi.fn(),
 		create: vi.fn(),
 		updateMany: vi.fn(),
 		deleteMany: vi.fn()
+	},
+	userSession: {
+		create: vi.fn(),
+		updateMany: vi.fn()
 	}
 };
 
@@ -121,5 +128,58 @@ describe('POST /api/auth/refresh - cookie value round-trip (reborn-task)', () =>
 		expect(mockPrisma.refreshToken.findUnique).toHaveBeenCalledWith(
 			expect.objectContaining({ where: { token: 'token with encoded' } })
 		);
+	});
+});
+
+/**
+ * Audit 015 N2: the `session_id` cookie used to be set only at login (30-day
+ * max-age) and expired while the refresh token lived on. Every refresh now
+ * renews it with the session of the token it returns, and slides that session.
+ */
+describe('POST /api/auth/refresh - device session (reborn-task)', () => {
+	it('slides the session and renews the session_id cookie, keeping the body unchanged', async () => {
+		const now = new Date();
+		mockPrisma.refreshToken.findUnique.mockResolvedValue({
+			id: 'row-1',
+			token: 'web-refresh',
+			user_id: 'user-1',
+			family_id: 'family-1',
+			is_revoked: false,
+			expires_at: new Date(now.getTime() + 60_000),
+			created_at: new Date(now.getTime() - 60_000),
+			session_id: 'session-1',
+			user: {
+				id: 'user-1',
+				username: 'alice',
+				master_key_encrypted: 'mk',
+				master_key_salt: 'salt',
+				created_at: now,
+				updated_at: now
+			}
+		});
+		mockPrisma.userSession.updateMany.mockResolvedValue({ count: 1 });
+		mockPrisma.refreshToken.create.mockResolvedValue({});
+		mockPrisma.refreshToken.updateMany.mockResolvedValue({ count: 1 });
+		mockPrisma.refreshToken.deleteMany.mockResolvedValue({ count: 0 });
+
+		const { POST } = await import('./+server');
+		const event = createMockEvent('refresh_token=web-refresh');
+		const response = await (POST as unknown as (event: unknown) => Promise<Response>)(event);
+		const body = await response.json();
+
+		expect(response.status).toBe(200);
+		expect(mockPrisma.userSession.updateMany).toHaveBeenCalledWith({
+			where: { id: 'session-1', user_id: 'user-1', is_active: true },
+			data: { expires_at: expect.any(Date) }
+		});
+		expect(event.cookies.set).toHaveBeenCalledWith(
+			'session_id',
+			'session-1',
+			expect.objectContaining({ httpOnly: true, path: '/' })
+		);
+		// Web: neither the refresh token nor the session id goes into the body.
+		expect(body.data).not.toHaveProperty('refresh_token');
+		expect(body.data).not.toHaveProperty('sessionId');
+		expect(body.data).not.toHaveProperty('session_id');
 	});
 });

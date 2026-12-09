@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { API_BASE } from '$lib/utils/api-base';
 	import { nativeAuthHeaders } from '$lib/utils/native-client';
+	import { persistNativeSessionId } from '$lib/utils/native-session';
 	import { persistNativeRefreshToken } from '$lib/utils/native-auth-storage';
 	import { PUBLIC_SITE_URL } from '$env/static/public';
 	import { browser } from '$app/environment';
@@ -152,10 +153,12 @@
 				return;
 			}
 
-			// Native: the new account's refresh token came in the body - keep it in
-			// secure storage (no-op on web, where it is an httpOnly cookie). A fresh
-			// account re-logs in below, which replaces it with the login session's.
+			// Native: the new account's refresh token and session id came in the
+			// body - keep them (no-op on web, where they are httpOnly cookies). A
+			// fresh account re-logs in below: the login names this session and
+			// replaces it with its own.
 			await persistNativeRefreshToken(data.data?.refresh_token);
+			persistNativeSessionId(data.data?.session_id);
 
 			if (isUpgrade) {
 				// 3a. Promote the local session to the new account WITHOUT the login
