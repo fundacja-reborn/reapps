@@ -25,7 +25,12 @@
 		AlertDescription
 	} from '@reborn/ui';
 	import { Shield, RefreshCw, KeyRound } from '@lucide/svelte';
-	import { untrack } from 'svelte';
+	import { onMount, untrack } from 'svelte';
+	import {
+		clearPending2faPassword,
+		pending2faPasswordExpiresIn,
+		readPending2faPassword
+	} from '$lib/utils/pending-2fa-password';
 
 	const logger = createLogger('2FAVerifyPage');
 
@@ -54,6 +59,18 @@
 				untrack(() => goto('/auth/login'));
 			}
 		}
+	});
+
+	// The password from the login page lives no longer than this step: it is
+	// dropped when it expires with the challenge while the page is open and
+	// whenever the page is left (after a success it is already gone).
+	onMount(() => {
+		const left = pending2faPasswordExpiresIn();
+		const timer = left === null ? undefined : setTimeout(clearPending2faPassword, left);
+		return () => {
+			clearTimeout(timer);
+			clearPending2faPassword();
+		};
 	});
 
 	async function handleVerify() {
@@ -93,6 +110,7 @@
 					// must restart from the password step. The back-to-login link is
 					// right below the form.
 					sessionStorage.removeItem('2fa_challenge_token');
+					clearPending2faPassword();
 					error = $t('auth.2fa.errors.challenge_expired');
 				} else {
 					// The server's `error` is English text for logs: map it, never show it.
@@ -137,11 +155,11 @@
 				masterKeySalt: data.data.masterKeySalt || masterKeySalt
 			};
 
-			// We need the password to complete login (decrypt master key)
-			// The password was entered on the login page, so we need to pass it via sessionStorage
-			const savedPassword = sessionStorage.getItem('2fa_pending_password');
+			// We need the password to complete login (decrypt master key). It was
+			// entered on the login page (pending-2fa-password.ts).
+			const savedPassword = readPending2faPassword();
 			if (savedPassword) {
-				sessionStorage.removeItem('2fa_pending_password');
+				clearPending2faPassword();
 				await authService.completeLogin(loginResult, savedPassword);
 			} else {
 				// Fallback: redirect to unlock page to enter password for E2E
