@@ -19,6 +19,7 @@ import { describe, expect, it } from 'vitest';
 const hooks = readFileSync(resolve(__dirname, '../../hooks.client.ts'), 'utf8');
 const platform = readFileSync(resolve(__dirname, 'index.ts'), 'utf8');
 const updatePause = readFileSync(resolve(__dirname, 'update-pause-transport.ts'), 'utf8');
+const transport = readFileSync(resolve(__dirname, 'desktop-transport.ts'), 'utf8');
 
 /** Module specifiers of the value imports of a file, in order (type-only ones skipped). */
 function valueImports(source: string): string[] {
@@ -35,6 +36,13 @@ describe('desktop transport', () => {
 	it('is the first import of the platform module, whose probe starts on load', () => {
 		// Not enough from the entry alone: see the doc above.
 		expect(valueImports(platform)[0]).toBe('./desktop-transport');
+	});
+
+	it('also makes the shell confirm() fail closed, in the desktop build only', () => {
+		// The dialog plugin's confirm() returns a Promise, which reads as "yes".
+		expect(transport).toMatch(
+			/if \(__REBORN_DESKTOP__\) \{[^}]*\binstallDesktopFetch\(\);[^}]*\binstallDesktopConfirmGuard\(\);[^}]*\}/
+		);
 	});
 
 	it('is installed only by that module', () => {

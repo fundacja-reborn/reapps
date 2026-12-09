@@ -11,15 +11,19 @@
  * command missing from one of them is refused at runtime (a broken feature
  * that only a smoke test would show), and a permission nothing uses is surface
  * for nothing. The Rust tests that check the ACL itself
- * (`src-tauri/src/capability_tests.rs`) do not run in CI, so the lists are
- * compared here.
+ * (`src-tauri/src/capability_tests.rs`) run in CI only when the shell
+ * changes (`.github/workflows/desktop-shell.yml`, on macOS), so the lists are
+ * compared here as well, on every change of the app.
  *
  * The capabilities are also pinned as a whole: widening what the page may
  * call (another core API, another plugin, another HTTP origin) has to change
  * this spec too, so it shows up in review. HTTP to the API is one capability
  * per build (`http-local` for development, `http-production` for the Mac App
  * Store), selected by `app > security > capabilities` of the build's config;
- * each must name exactly the API origin its web build talks to.
+ * each must name exactly the API origin its web build talks to, and every hop
+ * of a redirect is checked against it too (`plugins > http > scopeRedirects`):
+ * without that, a redirect from the API would carry the request, its body
+ * included, to wherever it points.
  *
  * The build variants (`tauri.conf.json` = development, overlays
  * `tauri.appstore.conf.json` and `tauri.dev-sandbox.conf.json`) and their
@@ -246,6 +250,7 @@ interface ShellConfig {
 		windows?: { label: string; create?: boolean }[];
 		security?: { capabilities?: unknown[] };
 	};
+	plugins?: { http?: { scopeRedirects?: boolean } };
 	bundle?: {
 		macOS?: {
 			entitlements?: string;
@@ -334,6 +339,16 @@ describe('desktop shell build variants', () => {
 	it('creates the main window in Rust, where the link policy is attached', () => {
 		expect(base.app?.windows?.[0]?.create).toBe(false);
 		expect(readSharedShellFile('shell.rs')).toContain('.on_new_window(');
+	});
+
+	it('checks every redirect of an API request against the HTTP scope, in every build', () => {
+		// The plugin follows redirects and checks only the first URL unless told
+		// otherwise; a 307 / 308 from the API to another origin would get the same
+		// body again (a refresh token, a login hash). The overlays inherit it.
+		// capability_tests.rs reads it with the plugin's own config type.
+		expect(base.plugins).toEqual({ http: { scopeRedirects: true } });
+		expect(appstore.plugins).toBeUndefined();
+		expect(devSandbox.plugins).toBeUndefined();
 	});
 
 	it('ships the store build as eu.reapps.task against the production API only', () => {

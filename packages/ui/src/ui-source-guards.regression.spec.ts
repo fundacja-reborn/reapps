@@ -144,6 +144,40 @@ describe('UI source guards (packages/ui/src)', () => {
     expect(hits).toEqual([]);
   });
 
+  it('never calls the browser dialogs alert / confirm / prompt (no-alert)', () => {
+    // In the desktop shell tauri-plugin-dialog turns confirm() into a Promise,
+    // which is always truthy, so `if (confirm(...))` would go ahead without
+    // asking. eslint's no-alert covers the .ts files of this package (root
+    // config) and both apps; no eslint config lints the .svelte files here, so
+    // this does. Use ConfirmDialog. A regex cannot see scopes: a call to a
+    // component's own function named confirm is reported too - rename it.
+    const BROWSER_DIALOG =
+      /(?<![\w$.]|\bfunction\s+)(?:(?:window|globalThis|self)\s*\.\s*)?(?:alert|confirm|prompt)\s*\(/;
+    expect(
+      ['confirm("Delete?")', 'window.alert(x)', 'globalThis .prompt (a)', 'if (!confirm(t))'].map(
+        (line) => BROWSER_DIALOG.test(line)
+      )
+    ).toEqual([true, true, true, true]);
+    expect(
+      [
+        'async function confirm(e) {',
+        'dialog.confirm()',
+        'onConfirm(x)',
+        "$t('common.confirm')"
+      ].map((line) => BROWSER_DIALOG.test(line))
+    ).toEqual([false, false, false, false]);
+    const hits = listSourceFiles([ROOT])
+      .filter((file) => file.endsWith('.svelte'))
+      .flatMap((file) =>
+        readFileSync(file, 'utf-8')
+          .split('\n')
+          .flatMap((line, i) =>
+            BROWSER_DIALOG.test(line) ? [`${repoRelative(file)}:${i + 1}`] : []
+          )
+      );
+    expect(hits).toEqual([]);
+  });
+
   describe('bits-ui roots that default to left-to-right (#524)', () => {
     const files = listSourceFiles([ROOT]).map((file) => ({
       file: repoRelative(file),

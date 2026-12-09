@@ -129,6 +129,26 @@ fn page_reaches_the_http_transport_and_event_listening() {
 }
 
 #[test]
+fn http_transport_checks_every_redirect_against_its_scope() {
+    // `plugins > http` of tauri.conf.json, read with the plugin's own config
+    // type: an option this version of the plugin does not know fails here,
+    // not when the app starts. Without it the plugin checks only the first
+    // URL, and a redirect from the API to another origin would get the
+    // request again, body included.
+    let app = mock_app();
+    let http = app
+        .config()
+        .plugins
+        .0
+        .get("http")
+        .cloned()
+        .expect("plugins > http in tauri.conf.json");
+    let config: tauri_plugin_http::Config =
+        serde_json::from_value(http).expect("http plugin config");
+    assert!(config.scope_redirects);
+}
+
+#[test]
 fn page_is_refused_the_rest_of_core() {
     let app = mock_app();
     let window = main_window(&app);

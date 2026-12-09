@@ -45,7 +45,14 @@ export default [
     ],
     // Override or add rules here
     rules: {
-      '@typescript-eslint/no-explicit-any': 'warn'
+      '@typescript-eslint/no-explicit-any': 'warn',
+      // No native alert / confirm / prompt: in the desktop shell
+      // tauri-plugin-dialog turns confirm() into a Promise, which is always
+      // truthy, so `if (confirm(...))` would go ahead without asking. Use the
+      // app's own dialogs. The apps' eslint configs do not extend this one and
+      // carry the same rule; the .svelte files of @reborn/ui, which no eslint
+      // config lints, are checked by its ui-source-guards spec.
+      'no-alert': 'error'
     }
   }
 ];

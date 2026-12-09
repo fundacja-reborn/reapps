@@ -23,6 +23,7 @@ export {
   type DesktopBridge
 } from './bridge';
 export { installDesktopFetch, isCrossOriginHttp, requestUrl } from './fetch';
+export { installDesktopConfirmGuard } from './confirm-guard';
 export {
   createDesktopLifecycle,
   createDesktopPlatform,

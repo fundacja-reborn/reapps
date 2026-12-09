@@ -1,0 +1,67 @@
+name: Desktop shell
+
+# Rust tests of the desktop apps (Tauri 2): the shared crate in
+# packages/desktop-shell and each app's shell in apps/<app>/src-tauri. They
+# check the IPC permissions against the real ACL, the HTTP plugin config, path
+# traversal and symlinks in folder access, the link policy and the keychain
+# item classes. The shells build only on macOS (objc2, Security.framework), so
+# this runs apart from the main CI, and only when something it builds from
+# changes. The app side of the same lists is compared in each app's
+# desktop-capabilities.spec.ts, which the main CI runs on every change.
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'packages/desktop-shell/**'
+      - 'apps/*/src-tauri/**'
+      - '.github/workflows/desktop-shell.yml'
+  pull_request:
+    paths:
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'packages/desktop-shell/**'
+      - 'apps/*/src-tauri/**'
+      - '.github/workflows/desktop-shell.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  cargo-test:
+    name: cargo test (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 30
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+
+      # The runner image ships rustup; take the current stable (the workspace
+      # needs 1.90 or newer, Cargo.toml `rust-version`).
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          rustc --version
+          cargo --version
+
+      # tauri::generate_context! embeds each app's web build (frontendDist =
+      # ../build-desktop) and does not compile without the folder. The tests
+      # need the shell's config and capabilities, not the page, so an empty
+      # page stands in for the web build.
+      - name: Stand-in web builds
+        run: |
+          for app in reborn-notes reborn-task; do
+            mkdir -p "apps/$app/build-desktop"
+            echo '<!doctype html><title>test</title>' > "apps/$app/build-desktop/index.html"
+          done
+
+      - name: cargo test
+        run: cargo test --locked --workspace
