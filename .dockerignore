@@ -10,8 +10,10 @@ coverage
 logs
 *.tsbuildinfo
 .DS_Store
-.env
-.env.*
+# Secrets at any depth: a bare pattern matches only at the root of the
+# context, so a nested apps/*/.env would otherwise reach the image.
+**/.env
+**/.env.*
 !.env.example
 
 # Cache pnpm/npm/yarn (gdy store-dir jest lokalny — potrafi mieć ~1 GB)
@@ -66,11 +68,23 @@ Dockerfile
 .dockerignore
 docker-compose*.yml
 
-# Backupy / archiwa
-*.log
-*.tar
-*.tar.gz
-*.tgz
-*.zip
+# Backupy / archiwa, at any depth (database dumps, exports, logs).
+**/*.log
+**/*.tar
+**/*.tar.gz
+**/*.tgz
+**/*.zip
+**/*.dump
+# SQL: the Prisma migrations (packages/database/prisma/migrations) are SQL and
+# the runtime image applies them on boot, so SQL is excluded at the root, in
+# apps/ and scripts/ and in the top two levels of each package (the migrations
+# sit deeper), not with **/*.sql plus a `!` exception. Keep every `!`
+# exception in this file free of wildcards: one wildcard makes BuildKit walk
+# into every excluded directory (node_modules, target, the native shells and
+# their signing config) instead of skipping it, and a directory exception does
+# not bring back files a later-matching pattern excluded inside it.
 *.sql
-*.dump
+apps/**/*.sql
+scripts/**/*.sql
+packages/*/*.sql
+packages/*/*/*.sql
