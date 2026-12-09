@@ -46,18 +46,26 @@ export interface AuthFetchConfig {
   refreshUrl: string;
   /** Default per-request timeout in ms. Caller-provided `init.signal` overrides. */
   defaultTimeoutMs?: number;
-  /** Callback when refresh fails — typically marks session expired. */
+  /** Callback when refresh fails - typically marks session expired. */
   onSessionExpired?: () => void;
-  /** Token storage adapter — defaults to localStorage 'access_token'. */
+  /** Token storage adapter - defaults to localStorage 'access_token'. */
   storage?: AuthFetchTokenStorage;
   /**
    * Native refresh-token store. When provided, the wrapper runs in NATIVE mode:
    * the refresh token is read from this store and sent in the POST body, and the
    * rotated token from the response is written back. Web clients omit this and
    * keep the cookie-based flow (empty body, browser attaches the httpOnly cookie)
-   * — behaviour is byte-identical when `refreshTokenStore` is undefined.
+   * - behaviour is byte-identical when `refreshTokenStore` is undefined.
    */
   refreshTokenStore?: AuthFetchRefreshTokenStore;
+  /**
+   * Called after a successful refresh whose response names the session of the
+   * new token (`session_id`, native endpoint only: the web learns it from the
+   * `session_id` cookie). The native shell stores it, so that it recognises its
+   * own row in Settings -> Sessions when the session was attached at a refresh.
+   * Runs after the new access token is stored; errors are swallowed.
+   */
+  onSessionId?: (sessionId: string) => void;
   /** Override fetch impl (tests). Defaults to globalThis.fetch. */
   fetchImpl?: typeof fetch;
   /**
@@ -86,7 +94,7 @@ export interface AuthFetch {
 
 /**
  * Thrown by {@link AuthFetch.refresh} when `/auth/refresh` failed for a reason
- * that does *not* indicate the session has expired — typically 5xx from nginx
+ * that does *not* indicate the session has expired - typically 5xx from nginx
  * during a deploy, a network error, or a timeout. Callers should treat this
  * as a transient sync error (try again later) and **must not** surface the
  * session-expired banner.
@@ -121,13 +129,13 @@ export function createAuthFetch(config: AuthFetchConfig): AuthFetch {
 
   // Memo of a definitive expiry verdict, keyed by the access_token that
   // produced the null. Once `/auth/refresh` definitively reports expiry for
-  // a given JWT, that JWT is permanently invalid — the verdict doesn't flip
+  // a given JWT, that JWT is permanently invalid - the verdict doesn't flip
   // back to valid for the same token. Sequential sync batches each fire
   // their own refresh() (single-flight only covers *concurrent* calls), so
   // without this memo every action the user takes while the banner is up
   // generates two more refresh HTTP calls (initial + grace retry), quickly
   // flooding the per-IP 60/15min refresh rate-limiter. Invalidated implicitly
-  // when access_token changes — re-auth via the banner writes a fresh token,
+  // when access_token changes - re-auth via the banner writes a fresh token,
   // a successful refresh writes a fresh token, both flow through storage
   // and the key mismatch sends the next refresh() back to the network.
   let cachedExpiryForToken: string | null = null;
@@ -164,7 +172,7 @@ export function createAuthFetch(config: AuthFetchConfig): AuthFetch {
         signal
       );
     } catch (err) {
-      // Network error / DNS / timeout — server is unreachable, not an expiry.
+      // Network error / DNS / timeout - server is unreachable, not an expiry.
       throw new TransientRefreshError(
         err instanceof Error ? err.message : 'Refresh network error',
         err
@@ -179,7 +187,7 @@ export function createAuthFetch(config: AuthFetchConfig): AuthFetch {
     }
 
     // Any other non-OK status (5xx from nginx during a rebuild, 429 rate
-    // limiting, 502/503/504 upstream unavailable) is transient — the refresh
+    // limiting, 502/503/504 upstream unavailable) is transient - the refresh
     // token is probably still valid, the server just can't service the
     // request right now. Do NOT trigger the session-expired banner.
     if (!refreshRes.ok) {
@@ -188,11 +196,14 @@ export function createAuthFetch(config: AuthFetchConfig): AuthFetch {
       );
     }
 
-    let data: { success?: boolean; data?: { access_token?: string; refresh_token?: string } };
+    let data: {
+      success?: boolean;
+      data?: { access_token?: string; refresh_token?: string; session_id?: string };
+    };
     try {
       data = (await refreshRes.json()) as typeof data;
     } catch (err) {
-      // 200 OK but body is not JSON — almost certainly a misbehaving proxy
+      // 200 OK but body is not JSON - almost certainly a misbehaving proxy
       // serving a maintenance page. Treat as transient.
       throw new TransientRefreshError('Refresh response was not valid JSON', err);
     }
@@ -210,6 +221,14 @@ export function createAuthFetch(config: AuthFetchConfig): AuthFetch {
 
     const newToken = data.data.access_token;
     storage.setAccessToken(newToken);
+
+    if (config.onSessionId && typeof data.data.session_id === 'string' && data.data.session_id) {
+      try {
+        config.onSessionId(data.data.session_id);
+      } catch {
+        // Display-only (sessions list highlight): never fail a refresh over it.
+      }
+    }
     return newToken;
   }
 
@@ -228,10 +247,10 @@ export function createAuthFetch(config: AuthFetchConfig): AuthFetch {
     //      against a partially-initialized backend (defense-in-depth on top
     //      of the handler-level fix that maps Prisma errors to 5xx).
     // Genuine expiry (token revoked/expired beyond the 7-day window) still
-    // surfaces the banner — just gracePeriodMs later.
+    // surfaces the banner - just gracePeriodMs later.
     await new Promise<void>((resolve) => setTimeout(resolve, gracePeriodMs));
 
-    // Another tab may have refreshed during the wait — use that token if so.
+    // Another tab may have refreshed during the wait - use that token if so.
     // Compare against the original tokenBeforeLock so we detect any update
     // that happened during either the lock wait or this grace period.
     const currentAfterWait = storage.getAccessToken();
@@ -245,7 +264,7 @@ export function createAuthFetch(config: AuthFetchConfig): AuthFetch {
       // Attempt #1 already gave a definitive null. If the grace retry blows
       // up transiently (429 from refresh rate-limiter under sync cascade,
       // 5xx during a deploy, network blip), do NOT let it overrule the
-      // definitive first answer — grace period is meant to hide
+      // definitive first answer - grace period is meant to hide
       // false-positive expiry, not to mask real expiry as transient.
       if (err instanceof TransientRefreshError) return null;
       throw err;
@@ -257,7 +276,7 @@ export function createAuthFetch(config: AuthFetchConfig): AuthFetch {
       const tokenBeforeLock = storage.getAccessToken();
 
       // Short-circuit: a prior refresh against this exact access_token
-      // already confirmed expiry. Skip the network round-trip — banner is
+      // already confirmed expiry. Skip the network round-trip - banner is
       // already up, sync callers just need the null. Prevents cascade-driven
       // rate-limit exhaustion (the bug where the grace retry then hit 429
       // and masked the original definitive 401 as transient).
@@ -312,7 +331,7 @@ export function createAuthFetch(config: AuthFetchConfig): AuthFetch {
       // Transient refresh failure (5xx from nginx during deploy, network
       // hiccup, timeout). Return the original 401 so the caller can treat it
       // as a regular sync error and retry later. Crucially: do NOT call
-      // onSessionExpired — the session is probably still valid, the server
+      // onSessionExpired - the session is probably still valid, the server
       // is just briefly unreachable.
       if (err instanceof TransientRefreshError) return response;
       throw err;

@@ -16,6 +16,11 @@ const logger = createLogger('JWTUtils');
 // ../config/token-ttl). Note this JWT `exp` is cosmetic for the refresh flow -
 // `handleRefreshToken` never verifies the refresh token as a JWT - but we keep
 // it in sync so the access/refresh timing config stays coherent.
+//
+// `accessTokenExpiry` is also how long a device signed out from another device
+// keeps working. Settings -> Sessions says so in words ("within 15 minutes":
+// `revoke_success` and `logout_all_confirm` of both apps, 6 locales) - change
+// the texts together with the value.
 const JWT_CONFIG = {
   accessTokenExpiry: '15m',
   refreshTokenExpiry: REFRESH_TOKEN_TTL_TIMESPAN,
@@ -23,7 +28,7 @@ const JWT_CONFIG = {
   audience: 'reborn-users'
 };
 
-// Get JWT secret from environment — fail-fast in production
+// Get JWT secret from environment - fail-fast in production
 function getJwtSecret(): Uint8Array {
   const secret = process.env.JWT_SECRET;
 
@@ -36,7 +41,7 @@ function getJwtSecret(): Uint8Array {
       );
     }
     logger.warn(
-      'JWT_SECRET not set — using development fallback. ' + 'Set JWT_SECRET in production!'
+      'JWT_SECRET not set - using development fallback. ' + 'Set JWT_SECRET in production!'
     );
     return new TextEncoder().encode('development-secret-change-in-production');
   }
@@ -367,7 +372,7 @@ export async function blacklistAccessToken(token: string): Promise<void> {
       logger.warn('Cannot blacklist token: missing jti or exp');
     }
   } catch (error) {
-    // Token may already be expired or invalid — that's fine during logout
+    // Token may already be expired or invalid - that's fine during logout
     logger.debug('Could not blacklist token (may be expired):', error);
   }
 }

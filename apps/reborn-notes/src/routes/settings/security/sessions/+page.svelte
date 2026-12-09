@@ -3,7 +3,7 @@
   import { authFetch } from '$lib/utils/auth-fetch';
   import { API_BASE } from '$lib/utils/api-base';
   import { nativeSessionHeader } from '$lib/utils/native-session';
-  import { Monitor, LogOut, RefreshCw, AlertTriangle, X } from '@lucide/svelte';
+  import { Monitor, Smartphone, LogOut, RefreshCw, AlertTriangle, X } from '@lucide/svelte';
   import { t, locale } from '$lib/stores/i18n.store';
   import { textDirection } from '@reborn/i18n';
   import { dateFormat, timeFormat } from '$lib/stores/app-settings.store';
@@ -12,8 +12,10 @@
   import { sessionExpired } from '$lib/stores/sync-status.store';
   import { SettingsLayout, Button, Alert, AlertDescription, Card, CardContent } from '@reborn/ui';
   import { toast } from '@reborn/ui';
-  import { createLogger } from '@reborn/utils';
+  import { createLogger, isMobileDeviceLabel } from '@reborn/utils';
   import { cryptoManager } from '@reborn/crypto';
+  import { reconcileOwnSession, type SessionsSnapshot } from '@reborn/auth';
+  import { sendEncryptedDeviceInfo } from '$lib/services/device-info.service';
 
   const logger = createLogger('Notes-SessionsPage');
 
@@ -62,21 +64,40 @@
     decryptedDeviceNames = result;
   }
 
+  /** One `GET /auth/sessions`. Null when the list could not be loaded. */
+  async function requestSessions(): Promise<SessionsSnapshot<Session> | null> {
+    const response = await authFetch(`${API_BASE}/auth/sessions`, {
+      headers: nativeSessionHeader()
+    });
+    const data = await response.json();
+    if (!data.success) return null;
+    return { sessions: data.data, currentSessionId: data.currentSessionId ?? null };
+  }
+
   async function fetchSessions() {
     isLoading = true;
     error = null;
     try {
-      const response = await authFetch(`${API_BASE}/auth/sessions`, {
-        headers: nativeSessionHeader()
-      });
-      const data = await response.json();
-      if (data.success) {
-        sessions = data.data;
-        currentSessionId = data.currentSessionId ?? null;
-        await decryptDeviceNames(sessions);
-      } else {
+      const loaded = await requestSessions();
+      if (!loaded) {
         error = $t('security.sessions.error_load');
+        return;
       }
+
+      // A list without this device means it was signed out elsewhere and runs
+      // on its last access token, or it has a session it does not know yet.
+      // One refresh tells which (see `reconcileOwnSession`).
+      const { status, snapshot } = await reconcileOwnSession(loaded, {
+        refresh: () => authFetch.refresh(),
+        reload: () => requestSessions().catch(() => null),
+        canLabel: () => cryptoManager.isInitialized(),
+        sendDeviceLabel: sendEncryptedDeviceInfo
+      });
+      if (status === 'expired') sessionExpired.set(true);
+
+      sessions = snapshot.sessions;
+      currentSessionId = snapshot.currentSessionId;
+      await decryptDeviceNames(sessions);
     } catch {
       error = $t('security.sessions.connection_error');
     } finally {
@@ -155,6 +176,14 @@
   <title>{$t('security.sessions.title')} - re/notes</title>
 </svelte:head>
 
+{#snippet deviceIcon(sessionId: string, colorClass: string)}
+  {#if isMobileDeviceLabel(decryptedDeviceNames[sessionId])}
+    <Smartphone class="h-4 w-4 {colorClass}" />
+  {:else}
+    <Monitor class="h-4 w-4 {colorClass}" />
+  {/if}
+{/snippet}
+
 <SettingsLayout title={$t('security.sessions.title')} backHref="/settings">
   {#snippet actions()}
     <Button
@@ -193,7 +222,7 @@
             <div
               class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10"
             >
-              <Monitor class="h-4 w-4 text-primary" />
+              {@render deviceIcon(currentSession.id, 'text-primary')}
             </div>
             <div class="min-w-0 flex-1">
               <div class="flex items-center gap-2">
@@ -241,7 +270,7 @@
           {#each otherSessions as session (session.id)}
             <div class="flex items-center gap-3 px-4 py-3">
               <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-muted">
-                <Monitor class="h-4 w-4 text-muted-foreground" />
+                {@render deviceIcon(session.id, 'text-muted-foreground')}
               </div>
               <div class="min-w-0 flex-1">
                 <p class="truncate text-sm font-medium">

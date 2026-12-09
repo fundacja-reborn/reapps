@@ -39,6 +39,19 @@ export function readNativeSessionId(): string | null {
 	}
 }
 
+/**
+ * Take the session id a token refresh returned (`refresh-native`). True when
+ * it differs from the stored one: the session was attached at that refresh
+ * (a token without a session gets one), so the device does not know it yet
+ * and the session has no device label. No-op on web.
+ */
+export function adoptNativeSessionId(sessionId: string | undefined | null): boolean {
+	if (!IS_NATIVE || !sessionId) return false;
+	if (readNativeSessionId() === sessionId) return false;
+	persistNativeSessionId(sessionId);
+	return true;
+}
+
 /** Drop the stored session id on logout. No-op on web. */
 export function clearNativeSessionId(): void {
 	if (!IS_NATIVE || typeof localStorage === 'undefined') return;

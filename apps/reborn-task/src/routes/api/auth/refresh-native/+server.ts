@@ -60,7 +60,12 @@ export const POST: RequestHandler = async ({ request }) => {
 					access_token: accessToken,
 					// Unlike the web endpoint, the rotated refresh token IS returned here -
 					// the native client persists it in secure storage for the next refresh.
-					refresh_token: newRefreshToken
+					refresh_token: newRefreshToken,
+					// The session of that token. A token that had no session gets one at
+					// this refresh, and the shell cannot read the `session_id` cookie the
+					// web relies on, so without the id it would not recognise its own row
+					// in Settings -> Sessions. Not a secret (see `device-sessions.ts`).
+					...(result.sessionId ? { session_id: result.sessionId } : {})
 				}
 			});
 		}

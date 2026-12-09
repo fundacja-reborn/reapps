@@ -15,6 +15,10 @@ const mockPrisma = {
 		create: vi.fn(),
 		updateMany: vi.fn(),
 		deleteMany: vi.fn()
+	},
+	userSession: {
+		create: vi.fn(),
+		updateMany: vi.fn()
 	}
 };
 
@@ -93,5 +97,68 @@ describe('POST /api/auth/refresh-native (reborn-notes)', () => {
 
 		expect(status).toBe(401);
 		expect(mockPrisma.refreshToken.findUnique).not.toHaveBeenCalled();
+	});
+});
+
+/**
+ * The shell cannot read the `session_id` cookie, so the session of the returned
+ * token comes back in the body. Without it a session attached at this refresh
+ * (a token that had none) showed in Settings -> Sessions as an unknown device
+ * among the others, never as "This session".
+ */
+describe('POST /api/auth/refresh-native - device session', () => {
+	const now = new Date();
+	function storedToken(sessionId: string | null) {
+		return {
+			id: 'row-1',
+			token: 'native-refresh',
+			user_id: 'user-1',
+			family_id: 'family-1',
+			is_revoked: false,
+			expires_at: new Date(now.getTime() + 60_000),
+			created_at: new Date(now.getTime() - 60_000),
+			session_id: sessionId,
+			user: {
+				id: 'user-1',
+				username: 'alice',
+				master_key_encrypted: 'mk',
+				master_key_salt: 'salt',
+				created_at: now,
+				updated_at: now
+			}
+		};
+	}
+
+	beforeEach(() => {
+		mockPrisma.userSession.updateMany.mockResolvedValue({ count: 1 });
+		mockPrisma.refreshToken.create.mockResolvedValue({});
+		mockPrisma.refreshToken.updateMany.mockResolvedValue({ count: 1 });
+		mockPrisma.refreshToken.deleteMany.mockResolvedValue({ count: 0 });
+	});
+
+	it('returns the session of the token it rotated', async () => {
+		mockPrisma.refreshToken.findUnique.mockResolvedValue(storedToken('session-1'));
+
+		const { status, data } = await callRefreshNative({
+			body: JSON.stringify({ refresh_token: 'native-refresh' })
+		});
+
+		expect(status).toBe(200);
+		expect(data.data.session_id).toBe('session-1');
+		expect(typeof data.data.refresh_token).toBe('string');
+		expect(data.data).not.toHaveProperty('sessionId');
+	});
+
+	it('returns the session it started for a token that had none', async () => {
+		mockPrisma.refreshToken.findUnique.mockResolvedValue(storedToken(null));
+		mockPrisma.userSession.create.mockResolvedValue({ id: 'session-new' });
+
+		const { status, data } = await callRefreshNative({
+			body: JSON.stringify({ refresh_token: 'native-refresh' })
+		});
+
+		expect(status).toBe(200);
+		expect(mockPrisma.userSession.create).toHaveBeenCalledTimes(1);
+		expect(data.data.session_id).toBe('session-new');
 	});
 });

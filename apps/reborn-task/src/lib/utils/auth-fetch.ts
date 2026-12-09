@@ -3,6 +3,7 @@ import { sessionExpired } from '$lib/stores/session-expired.store';
 import { API_BASE } from '$lib/utils/api-base';
 import { IS_NATIVE } from '$lib/utils/native-client';
 import { persistNativeRefreshToken, readNativeRefreshToken } from '$lib/utils/native-auth-storage';
+import { adoptNativeSessionId } from '$lib/utils/native-session';
 
 /**
  * App-level singleton of the authenticated fetch wrapper.
@@ -28,6 +29,18 @@ export const authFetch = createAuthFetch({
 	refreshUrl: IS_NATIVE ? `${API_BASE}/auth/refresh-native` : `${API_BASE}/auth/refresh`,
 	refreshTokenStore: IS_NATIVE
 		? { get: readNativeRefreshToken, set: persistNativeRefreshToken }
+		: undefined,
+	// Native: a refresh can attach a session the shell has not heard of (a token
+	// without one gets it then). Keep its id and send the device label, so the
+	// device is "This session" in Settings -> Sessions and not an unknown device
+	// among the others. The label waits for the next unlock when the key is locked.
+	onSessionId: IS_NATIVE
+		? (sessionId) => {
+				if (!adoptNativeSessionId(sessionId)) return;
+				void import('$lib/services/device-info.service')
+					.then(({ sendEncryptedDeviceInfo }) => sendEncryptedDeviceInfo())
+					.catch(() => {});
+			}
 		: undefined,
 	onSessionExpired: () => sessionExpired.set(true)
 });
