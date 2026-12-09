@@ -1322,6 +1322,10 @@
       "security_policy": {
         "title": "Política de seguridad",
         "description": "Reporte de vulnerabilidades y política de seguridad"
+      },
+      "licenses": {
+        "title": "Licencias de código abierto",
+        "description": "Componentes de terceros y sus licencias"
       }
     }
   },

@@ -1322,6 +1322,10 @@
       "security_policy": {
         "title": "Polityka bezpieczeństwa",
         "description": "Zgłaszanie podatności i polityka bezpieczeństwa"
+      },
+      "licenses": {
+        "title": "Licencje open source",
+        "description": "Komponenty innych autorów i ich licencje"
       }
     }
   },
