@@ -3,6 +3,10 @@
   import { base } from '$app/paths';
   import { onMount } from 'svelte';
   import { goto } from '$lib/utils/navigation';
+  import {
+    clearPending2faPassword,
+    savePending2faPassword
+  } from '$lib/utils/pending-2fa-password';
   import { page } from '$app/stores';
   import { LoginPage } from '@reborn/ui';
   import { cryptoManager } from '@reborn/crypto';
@@ -25,6 +29,8 @@
   });
 
   onMount(() => {
+    // A 2FA step left unfinished (back to the login page) leaves no password.
+    clearPending2faPassword();
     // Reaching the login page = no live session to expire.
     // Belt-and-suspenders cleanup so the banner never lingers when a
     // non-standard path dropped us here (cross-app logout, etc.).
@@ -73,7 +79,9 @@
         loading = false;
         return;
       }
-      sessionStorage.setItem('2fa_pending_password', password);
+      // Needed again after the second step to unwrap the master key; expires
+      // with the challenge (pending-2fa-password.ts).
+      savePending2faPassword(password);
       // The challenge token is a credential - keep it out of the URL
       // (browser history); the 2FA page reads it from sessionStorage.
       sessionStorage.setItem('2fa_challenge_token', result.challengeToken);

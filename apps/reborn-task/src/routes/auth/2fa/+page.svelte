@@ -25,7 +25,12 @@
 		AlertDescription
 	} from '@reborn/ui';
 	import { Shield, RefreshCw, KeyRound } from '@lucide/svelte';
-	import { untrack } from 'svelte';
+	import { onMount, untrack } from 'svelte';
+	import {
+		clearPending2faPassword,
+		pending2faPasswordExpiresIn,
+		readPending2faPassword
+	} from '$lib/utils/pending-2fa-password';
 
 	const logger = createLogger('2FAVerifyPage');
 
@@ -56,9 +61,25 @@
 		}
 	});
 
+	// The password from the login page lives no longer than this step: it is
+	// dropped when it expires with the challenge while the page is open and
+	// whenever the page is left (after a success it is already gone).
+	onMount(() => {
+		const left = pending2faPasswordExpiresIn();
+		const timer = left === null ? undefined : setTimeout(clearPending2faPassword, left);
+		return () => {
+			clearTimeout(timer);
+			clearPending2faPassword();
+		};
+	});
+
 	async function handleVerify() {
 		const codeToVerify = showRecoveryInput ? recoveryCode.trim() : code.trim();
 		error = null;
+
+		// Read before the request, so the expiry timer cannot drop it in between.
+		// Missing (the page was reloaded): the unlock screen asks for it below.
+		const password = readPending2faPassword();
 
 		if (!codeToVerify) {
 			error = $t('settings.profile.verification_code_required');
@@ -93,6 +114,7 @@
 					// must restart from the password step. The back-to-login link is
 					// right below the form.
 					sessionStorage.removeItem('2fa_challenge_token');
+					clearPending2faPassword();
 					error = $t('auth.2fa.errors.challenge_expired');
 				} else {
 					// The server's `error` is English text for logs: map it, never show it.
@@ -125,7 +147,7 @@
 
 			// Now complete the login flow via AuthService
 			// We need to call completeLogin which decrypts master key and initializes E2E
-			const { getAuthService } = await import('$lib/auth');
+			const { getAuthService, AuthStorageAdapter } = await import('$lib/auth');
 			const authService = getAuthService();
 
 			const loginResult = {
@@ -137,15 +159,23 @@
 				masterKeySalt: data.data.masterKeySalt || masterKeySalt
 			};
 
-			// We need the password to complete login (decrypt master key)
-			// The password was entered on the login page, so we need to pass it via sessionStorage
-			const savedPassword = sessionStorage.getItem('2fa_pending_password');
-			if (savedPassword) {
-				sessionStorage.removeItem('2fa_pending_password');
-				await authService.completeLogin(loginResult, savedPassword);
+			// The password from the login page unwraps the master key
+			// (pending-2fa-password.ts); it is not needed past this point.
+			clearPending2faPassword();
+			if (password) {
+				await authService.completeLogin(loginResult, password);
 			} else {
-				// Fallback: redirect to unlock page to enter password for E2E
-				logger.warn('No saved password for 2FA completion, redirecting to unlock');
+				// A reload of this page dropped the password (it is kept in memory
+				// only). Store the account's wrap as completeLogin does - replacing
+				// the interim pending-2fa entry of the password step - and let the
+				// app's guard send the user to the unlock screen for the password.
+				logger.info('No password after 2FA (page reloaded), unlocking on the unlock screen');
+				await new AuthStorageAdapter().saveCredentials({
+					id: 'currentUser',
+					encrypted_master_key: loginResult.encryptedMasterKey,
+					master_key_salt: loginResult.masterKeySalt,
+					user_profile: loginResult.user
+				});
 			}
 
 			// Wait for state to settle

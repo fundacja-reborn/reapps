@@ -153,15 +153,22 @@ sw.addEventListener('activate', (event) => {
 sw.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
 
-  // Public read-only share routes (`${base}/s/<slug>`) and their API endpoint
-  // (`${base}/api/shares/<slug>`) are capability URLs that must always go to
-  // the network: max_access_count enforcement and revocation must reflect the
-  // server's current state on every open, so serving any cached response here
-  // would defeat the access-count gate and let revoked shares keep opening.
+  // Public read-only share routes (`${base}/s/<slug>`) are capability URLs
+  // that must always go to the network: max_access_count enforcement and
+  // revocation must reflect the server's current state on every open, so
+  // serving any cached response here would defeat the access-count gate and
+  // let revoked shares keep opening.
+  //
+  // The API (`${base}/api/`, share snapshots included) is never cached
+  // either. The app's data lives in IndexedDB, so offline needs no copy of
+  // an API answer; a cached one would outlive sign-out on a shared device
+  // (ids, timestamps, the session list), could answer an offline
+  // connectivity probe with a stale 200, and the catch-all below would cut
+  // API calls off after its 3 s timeout.
   const sharePath = `${base}/s/`;
-  const shareApiPath = `${base}/api/shares/`;
+  const apiPath = `${base}/api/`;
   const reqUrl = new URL(event.request.url);
-  if (reqUrl.pathname.startsWith(sharePath) || reqUrl.pathname.startsWith(shareApiPath)) {
+  if (reqUrl.pathname.startsWith(sharePath) || reqUrl.pathname.startsWith(apiPath)) {
     return;
   }
 

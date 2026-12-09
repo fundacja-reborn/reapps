@@ -4,27 +4,40 @@
  * Android App Links / iOS Universal Links deliver the PUBLIC url, e.g.
  *   https://reapps.eu/notes/s/<slug>#k=...&v=1  (re/task: /task/s/<slug>)
  * A native build serves its own routes from the scheme root (`base` is '' on
- * native), so we strip everything up to `/s/` and rebuild the in-app path while
+ * native), so we strip the public prefix and rebuild the in-app path while
  * KEEPING the fragment. Shared by both apps.
+ *
+ * `shareBase` is the public web base the build links shares under (the app's
+ * `getShareBase()`, e.g. `https://reapps.eu/notes`). Only a link on that origin
+ * and under that path is taken: on Android another app can hand the shell any
+ * URL through an explicit intent, not only the verified App Links. The slug is
+ * limited to the base64url alphabet the server issues, so nothing else reaches
+ * the route or the share fetch.
  *
  * Zero-Knowledge: the `#k=...` fragment carries the per-share decryption key.
  * It must stay client-side - we route with it via `goto` (a client navigation),
  * never send it to the server, and never log the URL. This mirrors how the web
  * public page already reads the key from `window.location.hash`.
  *
- * Returns null for anything that is not a `/s/<slug>` share link, so the caller
- * ignores unrelated deep links instead of navigating somewhere wrong.
+ * Returns null for anything that is not a `<shareBase>/s/<slug>` link, so the
+ * caller ignores unrelated deep links instead of navigating somewhere wrong.
  */
-export function shareDeepLinkToRoute(rawUrl: string): string | null {
+export function shareDeepLinkToRoute(rawUrl: string, shareBase: string): string | null {
   let url: URL;
+  let baseUrl: URL;
   try {
     url = new URL(rawUrl);
+    baseUrl = new URL(shareBase);
   } catch {
     return null;
   }
-  // `/s/<slug>` as the final path segment. The public path may be prefixed
-  // (e.g. `/notes/s/<slug>`); we only care about the slug + fragment.
-  const match = url.pathname.match(/\/s\/([^/]+)\/?$/);
+  // `origin` covers scheme, host and port; an opaque origin ('null') never
+  // equals the base's.
+  if (url.origin !== baseUrl.origin) return null;
+  const prefix = `${baseUrl.pathname.replace(/\/+$/, '')}/s/`;
+  if (!url.pathname.startsWith(prefix)) return null;
+  // The slug is the final path segment, an optional trailing slash allowed.
+  const match = url.pathname.slice(prefix.length).match(/^([A-Za-z0-9_-]+)\/?$/);
   if (!match) return null;
   // base is '' on the native build (the only place this runs), so the in-app
   // route is just `/s/<slug>` plus the original fragment.

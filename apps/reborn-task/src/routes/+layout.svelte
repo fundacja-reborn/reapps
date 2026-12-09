@@ -31,6 +31,7 @@
 	import { shareDeepLinkToRoute } from '@reborn/platform';
 	import { platform } from '$lib/platform';
 	import { goto } from '$lib/utils/navigation';
+	import { getShareBase } from '$lib/utils/share-base';
 	import {
 		canOpenSettingsFrom,
 		isTaskView,
@@ -308,10 +309,11 @@
 
 			// Inbound App Links / Universal Links to a public share
 			// (https://<host>/task/s/<slug>#k=...): route into the in-app read-only
-			// viewer, keeping the key fragment client-side. The URL carries the
-			// decryption key, so it is never logged.
+			// viewer, keeping the key fragment client-side. Only links under this
+			// build's share base are taken. The URL carries the decryption key, so
+			// it is never logged.
 			offDeepLink = platform.deepLinks.onOpen((url) => {
-				const route = shareDeepLinkToRoute(url);
+				const route = shareDeepLinkToRoute(url, getShareBase());
 				if (route) void goto(route);
 			});
 

@@ -30,7 +30,9 @@ services:
       POSTGRES_PASSWORD: postgres
       POSTGRES_DB: reborn
     ports:
-      - '5432:5432'
+      # Loopback only: the dev credentials are public, so the database stays
+      # off the LAN. Containers reach it as db:5432 on the compose network.
+      - '127.0.0.1:5432:5432'
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
