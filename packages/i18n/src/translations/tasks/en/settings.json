@@ -399,6 +399,10 @@
     "security_policy": {
       "title": "Security Policy",
       "description": "Vulnerability reporting and security policy"
+    },
+    "licenses": {
+      "title": "Open source licenses",
+      "description": "Third-party components and their licenses"
     }
   }
 }

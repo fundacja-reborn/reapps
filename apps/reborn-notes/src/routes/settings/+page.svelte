@@ -27,6 +27,7 @@
     User,
     HardDrive,
     ShieldAlert,
+    ScrollText,
     CalendarDays,
     Sparkles,
     AppWindow,
@@ -792,6 +793,23 @@
               <div class="font-medium">{$t('settings_page.links.security_policy.title')}</div>
               <div class="text-sm text-muted-foreground">
                 {$t('settings_page.links.security_policy.description')}
+              </div>
+            </div>
+            <ExternalLink class="h-4 w-4 text-muted-foreground shrink-0" />
+          </a>
+          <!-- Notices of the bundled third-party components (MIT / BSD / Apache
+               ask for them with binary distribution). -->
+          <a
+            href="https://github.com/fundacja-reborn/reapps/blob/main/THIRD-PARTY-NOTICES.md"
+            target="_blank"
+            rel="noopener noreferrer"
+            class={itemClasses}
+          >
+            <ScrollText class="h-5 w-5 text-muted-foreground shrink-0" />
+            <div class="flex-1 min-w-0">
+              <div class="font-medium">{$t('settings_page.links.licenses.title')}</div>
+              <div class="text-sm text-muted-foreground">
+                {$t('settings_page.links.licenses.description')}
               </div>
             </div>
             <ExternalLink class="h-4 w-4 text-muted-foreground shrink-0" />

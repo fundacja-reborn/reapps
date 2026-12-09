@@ -22,6 +22,7 @@
 		LogOut,
 		StickyNote,
 		ShieldAlert,
+		ScrollText,
 		Share2,
 		UserPlus,
 		Sparkles,
@@ -179,6 +180,14 @@
 			title: $t('settings.links.security_policy.title'),
 			description: $t('settings.links.security_policy.description'),
 			href: 'https://github.com/fundacja-reborn/reapps?tab=security-ov-file#readme'
+		},
+		{
+			// Notices of the bundled third-party components (MIT / BSD / Apache ask
+			// for them with binary distribution).
+			icon: ScrollText,
+			title: $t('settings.links.licenses.title'),
+			description: $t('settings.links.licenses.description'),
+			href: 'https://github.com/fundacja-reborn/reapps/blob/main/THIRD-PARTY-NOTICES.md'
 		}
 	];
 

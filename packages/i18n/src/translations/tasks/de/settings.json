@@ -399,6 +399,10 @@
     "security_policy": {
       "title": "Sicherheitsrichtlinie",
       "description": "Meldung von Schwachstellen und Sicherheitsrichtlinie"
+    },
+    "licenses": {
+      "title": "Open-Source-Lizenzen",
+      "description": "Komponenten von Drittanbietern und ihre Lizenzen"
     }
   }
 }

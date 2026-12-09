@@ -399,6 +399,10 @@
     "security_policy": {
       "title": "Politique de sécurité",
       "description": "Signalement des vulnérabilités et politique de sécurité"
+    },
+    "licenses": {
+      "title": "Licences open source",
+      "description": "Composants tiers et leurs licences"
     }
   }
 }
