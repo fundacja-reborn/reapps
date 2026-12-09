@@ -427,8 +427,12 @@ const buildEntries = () => {
     };
     elected.forEach((id) => entry.elected.add(id));
     standard.forEach((id) => entry.standard.add(id));
-    for (const author of pkg.authors ?? [])
-      entry.authors.add(author.replace(/\s*<[^>]*>\s*/g, '').trim());
+    // Cargo writes authors as "Name <email>": keep the name. Not a sanitizer:
+    // every cell goes through `cell`, which escapes HTML.
+    for (const author of pkg.authors ?? []) {
+      const lt = author.indexOf('<');
+      entry.authors.add((lt === -1 ? author : author.slice(0, lt)).trim());
+    }
     for (const file of texts) {
       copyrightLines(file.text).forEach((line) => entry.copyright.add(line));
       entry.texts.set(file.text, file);
@@ -449,9 +453,18 @@ const buildEntries = () => {
 
 // ----------------------------------------------------------------- render
 
-/** Text for a table cell: no column breaks, no HTML (`<name@host>` in a copyright line). */
+/**
+ * Text for a table cell: no HTML (`<name@host>` in a copyright line) and no
+ * column breaks. Backslashes first, so that a `\` in the text cannot turn the
+ * escaped `\|` back into a column break.
+ */
 const cell = (text) =>
-  text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\|/g, '\\|');
+  text
+    .replace(/\\/g, '\\\\')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/\|/g, '\\|');
 const code = (text) => `\`${text}\``;
 const crateLink = (name) => `[${code(name)}](https://crates.io/crates/${name})`;
 const fenceFor = (text) =>
