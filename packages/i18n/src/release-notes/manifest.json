@@ -1,5 +1,42 @@
 [
   {
+    "version": "0.65.1",
+    "date": "2026-12-09",
+    "items": [
+      {
+        "id": "0.65.1-sessions-list-texts-icon",
+        "category": "improved",
+        "apps": [
+          "notes",
+          "task"
+        ],
+        "platforms": "all"
+      },
+      {
+        "id": "0.65.1-sessions-list-own-device",
+        "category": "fixed",
+        "apps": [
+          "notes",
+          "task"
+        ],
+        "platforms": "all"
+      },
+      {
+        "id": "0.65.1-native-unknown-device",
+        "category": "fixed",
+        "apps": [
+          "notes",
+          "task"
+        ],
+        "platforms": [
+          "android",
+          "ios",
+          "macos"
+        ]
+      }
+    ]
+  },
+  {
     "version": "0.65.0",
     "date": "2026-12-09",
     "items": [
