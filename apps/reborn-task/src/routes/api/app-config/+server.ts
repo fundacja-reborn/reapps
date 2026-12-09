@@ -34,7 +34,8 @@ declare const __APP_VERSION__: string;
  *     (2026-12-02) have no built-in listing and need it; builds from #695 up
  *     to re/task 1.1.0 prefer it when it points into the platform's own store.
  *     Keep it equal to the real listing (or unset) while such builds are in
- *     use.
+ *     use. The three build generations and what each lets the server do:
+ *     docs/security/threat-model.md, section 9.9.
  *
  * No DB, no auth, static per process - as cheap as /api/health.
  */

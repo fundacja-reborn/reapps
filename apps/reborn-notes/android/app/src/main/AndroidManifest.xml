@@ -7,8 +7,9 @@
          level, but on Android 12+ it no longer governs device-to-device
          transfer - dataExtractionRules excludes everything from that (and from
          cloud backup, belt and braces) too. The sanctioned backup is the app's
-         own phrase-encrypted portable backup (auto-backup service). Mirror this
-         posture in any future native shell (reborn-task). -->
+         own phrase-encrypted portable backup (auto-backup service). re/task
+         mirrors this posture in its own manifest and AppDelegate; keep the two
+         in step. -->
     <application
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
