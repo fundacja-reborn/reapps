@@ -1,3 +1,9 @@
+## 0.65.1 (2026-12-09)
+
+### 🩹 Fixes
+
+- **auth:** let a device find its own session in the sessions list ([#756](https://github.com/fundacja-reborn/reapps/pull/756))
+
 ## 0.65.0 (2026-12-09)
 
 ### 🚀 Features
