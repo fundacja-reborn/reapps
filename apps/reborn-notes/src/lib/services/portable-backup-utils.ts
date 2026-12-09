@@ -28,6 +28,7 @@ import {
 } from './folder-metadata';
 import { encodeNoteMetadata, readNoteColor } from './note-metadata';
 import { readArchivedAt } from './archive-marker';
+import { readTagColor } from './tag-color';
 
 /** Minimal crypto surface needed by the transforms (a subset of cryptoManager). */
 export interface PortableCrypto {
@@ -191,7 +192,9 @@ export async function tagToPortable(
   tag: TagEncrypted
 ): Promise<PortableTag> {
   const name = (await decryptFieldOr(crypto, tag.name_encrypted, '')) || 'tag';
-  const color = tag.color_encrypted ? await decryptFieldOr(crypto, tag.color_encrypted, '') : '';
+  const color = readTagColor(
+    tag.color_encrypted ? await decryptFieldOr(crypto, tag.color_encrypted, '') : ''
+  );
   return {
     id: tag.id,
     name,
@@ -318,16 +321,22 @@ export async function reencryptPortablePayload(
   );
 
   const tags = await Promise.all(
-    (data.tags ?? []).map(async (t) => ({
-      id: tagIdMap.get(t.id)!,
-      user_id: userId,
-      name_encrypted: await crypto.encryptText(t.name || 'tag'),
-      ...(t.color ? { color_encrypted: await crypto.encryptText(t.color) } : {}),
-      created_at: t.created_at,
-      updated_at: t.updated_at,
-      sync_status: 'pending',
-      sync_version: 0
-    }))
+    (data.tags ?? []).map(async (t) => {
+      // The payload is whatever the backup file holds: a color that is not
+      // `#rrggbb` is dropped here, so it never gets encrypted and synced
+      // (it would end up in a `style`, see tag-color.ts).
+      const color = readTagColor(t.color);
+      return {
+        id: tagIdMap.get(t.id)!,
+        user_id: userId,
+        name_encrypted: await crypto.encryptText(t.name || 'tag'),
+        ...(color ? { color_encrypted: await crypto.encryptText(color) } : {}),
+        created_at: t.created_at,
+        updated_at: t.updated_at,
+        sync_status: 'pending',
+        sync_version: 0
+      };
+    })
   );
 
   const notes = await Promise.all(

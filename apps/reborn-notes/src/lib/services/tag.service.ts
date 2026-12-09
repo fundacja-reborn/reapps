@@ -21,6 +21,7 @@ import type { NoteSensitiveMetadata, NoteStoredLocal } from '@reborn/types';
 import { noteIndex } from '$lib/services/note-index.svelte';
 import { createUndecryptableRowCache, decodeTextField } from './undecryptable-rows';
 import { encodeNoteMetadata } from './note-metadata';
+import { readTagColor } from './tag-color';
 
 // ── User identity ─────────────────────────────────────────────────
 
@@ -54,6 +55,9 @@ async function encodeColor(color: string): Promise<string> {
   if (!cryptoManager.isInitialized()) {
     throw new Error('[E2E] encodeColor called without master key loaded');
   }
+  // The UI only offers TAG_COLORS; anything else would be written into a
+  // `style` on every device that syncs the tag (see tag-color.ts).
+  if (readTagColor(color) === undefined) throw new Error('Invalid tag color');
   return cryptoManager.encryptText(color);
 }
 
@@ -88,7 +92,9 @@ async function toDecrypted(enc: TagEncrypted): Promise<TagDecrypted> {
   return {
     id: enc.id,
     name,
-    color: color || undefined,
+    // A color that decrypts but is not `#rrggbb` (a crafted backup, another
+    // client) is dropped, not rendered: the tag shows without a color.
+    color: readTagColor(color),
     created_at: enc.created_at,
     updated_at: enc.updated_at
   };

@@ -560,3 +560,44 @@ describe('archive marker in portable backups', () => {
     expect(meta?.archived_at).toBeUndefined();
   });
 });
+
+// Audit 015 N7: tag colors go into `style` attributes, so only `#rrggbb`
+// crosses a portable backup in either direction.
+describe('tag color in portable backups', () => {
+  const crafted = 'red; background-image: url(https://example.invalid/t)';
+
+  it('exports a palette color and re-encrypts it under the target account', async () => {
+    const tags = [await makeStoredTag(A, { id: 't1', name: 'Work', color: '#3b82f6' })];
+    const payload = await buildPortablePayload(A, [], [], tags, '2026-12-09T00:00:00.000Z');
+
+    expect(payload.data.tags[0].color).toBe('#3b82f6');
+
+    const wire = await reencryptPortablePayload(B, payload, 'user-B', seqIds());
+    expect(await B.decryptText(field(wire.tags[0], 'color_encrypted'))).toBe('#3b82f6');
+  });
+
+  it('does not export a stored color outside the pattern', async () => {
+    const tags = [await makeStoredTag(A, { id: 't1', name: 'Work', color: crafted })];
+    const payload = await buildPortablePayload(A, [], [], tags, '2026-12-09T00:00:00.000Z');
+
+    expect(payload.data.tags[0].color).toBeUndefined();
+    expect(payload.data.tags[0].name).toBe('Work');
+  });
+
+  it('drops a crafted color from a hand-edited backup instead of encrypting it', async () => {
+    const tags = [
+      await makeStoredTag(A, { id: 't1', name: 'Work', color: '#ef4444' }),
+      await makeStoredTag(A, { id: 't2', name: 'Home', color: '#22c55e' })
+    ];
+    const payload = await buildPortablePayload(A, [], [], tags, '2026-12-09T00:00:00.000Z');
+    payload.data.tags[0].color = crafted;
+    (payload.data.tags[1] as unknown as Record<string, unknown>).color = { toString: () => crafted };
+
+    const wire = await reencryptPortablePayload(B, payload, 'user-B', seqIds());
+
+    expect(wire.tags).toHaveLength(2);
+    expect(wire.tags[0].color_encrypted).toBeUndefined();
+    expect(wire.tags[1].color_encrypted).toBeUndefined();
+    expect(await B.decryptText(field(wire.tags[0], 'name_encrypted'))).toBe('Work');
+  });
+});

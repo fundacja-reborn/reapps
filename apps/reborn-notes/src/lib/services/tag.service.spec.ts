@@ -64,7 +64,9 @@ vi.mock('$lib/services/note-index.svelte', () => ({
   noteIndex: { get: () => undefined, patch: vi.fn() }
 }));
 
-const { getAllTags, renameTag } = await import('./tag.service');
+const { getAllTags, renameTag, createTag, updateTagColor, TAG_COLORS } = await import(
+  './tag.service'
+);
 
 function seed(partial: Partial<TagEncrypted> & { id: string }): TagEncrypted {
   const row: TagEncrypted = {
@@ -157,5 +159,62 @@ describe('undecryptable tag rows (foreign key epoch / corruption)', () => {
     const [repaired] = await getAllTags();
     expect(repaired!.decrypt_failed).toBeUndefined();
     expect(repaired!.name).toBe('Recovered');
+  });
+});
+
+// Audit 015 N7: tag colors go into `style` attributes, so a decrypted color
+// that is not `#rrggbb` must never reach the UI or get written again.
+describe('tag color allowlist', () => {
+  it('keeps a palette color', async () => {
+    seed({ id: 'color-1', name_encrypted: 'enc:Work', color_encrypted: 'enc:#3b82f6' });
+
+    const [tag] = await getAllTags();
+
+    expect(tag!.color).toBe('#3b82f6');
+  });
+
+  it('drops a color that would add CSS declarations, without flagging the row', async () => {
+    seed({
+      id: 'color-2',
+      name_encrypted: 'enc:Work',
+      color_encrypted: 'enc:red; background-image: url(https://example.invalid/t)'
+    });
+
+    const [tag] = await getAllTags();
+
+    expect(tag!.color).toBeUndefined();
+    expect(tag!.decrypt_failed).toBeUndefined();
+    expect(tag!.name).toBe('Work');
+  });
+
+  it.each(['red', '#fff', '#3b82f6 ', '#3b82f6;', 'rgb(0,0,0)', 'var(--x)', '#12345g'])(
+    'drops %j',
+    async (color) => {
+      seed({ id: `color-${color}`, name_encrypted: 'enc:Tag', color_encrypted: `enc:${color}` });
+
+      const [tag] = await getAllTags();
+
+      expect(tag!.color).toBeUndefined();
+    }
+  );
+
+  it('accepts every palette color on create and update', async () => {
+    for (const color of TAG_COLORS) {
+      const id = await createTag(`Tag ${color}`, color, { skipSync: true });
+      await updateTagColor(id, color);
+    }
+    const colors = (await getAllTags()).map((t) => t.color);
+
+    expect(colors.sort()).toEqual([...TAG_COLORS].sort());
+  });
+
+  it('refuses to write a color outside the pattern', async () => {
+    await expect(createTag('Bad', 'red; position: fixed', { skipSync: true })).rejects.toThrow(
+      'Invalid tag color'
+    );
+    const id = await createTag('Good', undefined, { skipSync: true });
+    await expect(updateTagColor(id, 'url(x)')).rejects.toThrow('Invalid tag color');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.color_encrypted).toBeUndefined();
   });
 });
