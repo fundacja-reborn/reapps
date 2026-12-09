@@ -66,6 +66,14 @@ const config: CapacitorConfig = {
       launchShowDuration: 6000,
       launchAutoHide: true,
       launchFadeOutDuration: 200
+    },
+    // Overdue-backup reminder (src/lib/services/auto-backup/reminder.ts),
+    // Android only: the brand glyph as the status-bar icon
+    // (res/drawable/ic_stat_reminder.xml). No iconColor: the brand yellow
+    // would tint the app name in the light notification shade unreadably,
+    // so the system colour stays.
+    LocalNotifications: {
+      smallIcon: 'ic_stat_reminder'
     }
   }
 };

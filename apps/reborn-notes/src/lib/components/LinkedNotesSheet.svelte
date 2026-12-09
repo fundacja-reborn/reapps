@@ -32,7 +32,7 @@
   <SheetContent
     side="right"
     overlayClass="bg-black/20"
-    class="flex w-80 flex-col gap-0 p-0 sm:max-w-sm"
+    class="flex w-80 flex-col gap-0 p-0 pb-(--rn-safe-bottom) sm:max-w-sm"
   >
     <SheetHeader class="shrink-0 border-b px-4 py-3">
       <div class="flex items-center gap-2">
