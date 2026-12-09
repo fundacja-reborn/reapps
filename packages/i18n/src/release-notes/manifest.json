@@ -1,5 +1,50 @@
 [
   {
+    "version": "0.65.2",
+    "date": "2026-12-09",
+    "items": [
+      {
+        "id": "0.65.2-backup-reminder-icon",
+        "category": "improved",
+        "apps": [
+          "notes"
+        ],
+        "platforms": [
+          "android"
+        ]
+      },
+      {
+        "id": "0.65.2-reauth-other-account",
+        "category": "fixed",
+        "apps": [
+          "notes",
+          "task"
+        ],
+        "platforms": "all"
+      },
+      {
+        "id": "0.65.2-dialog-labels",
+        "category": "fixed",
+        "apps": [
+          "notes",
+          "task"
+        ],
+        "platforms": "all"
+      },
+      {
+        "id": "0.65.2-side-panels-gesture-bar",
+        "category": "fixed",
+        "apps": [
+          "notes"
+        ],
+        "platforms": [
+          "android",
+          "ios"
+        ]
+      }
+    ]
+  },
+  {
     "version": "0.65.1",
     "date": "2026-12-09",
     "items": [
