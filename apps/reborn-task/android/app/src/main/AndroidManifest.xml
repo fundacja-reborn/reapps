@@ -1,15 +1,16 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- Zero Knowledge backup posture: the app's data directory holds DECRYPTED
-         state (WebView IndexedDB shadow indexes - note titles, folder names -
-         plus the localStorage access token), so it must never ride OS backups
-         off the device. allowBackup="false" disables cloud backup on every API
-         level, but on Android 12+ it no longer governs device-to-device
-         transfer - dataExtractionRules excludes everything from that (and from
-         cloud backup, belt and braces) too. The sanctioned backup is the app's
-         backup posture as re/notes: restore = fresh login + re-sync of
-         ciphertext; the sanctioned local backup is the app's encrypted
-         portable export (Settings > Import / export). -->
+         state (WebView IndexedDB shadow indexes - whether a task is done or
+         starred, whether it repeats, its due date - plus the localStorage
+         access token), so it must never ride OS backups off the device. Task
+         titles stay in memory only. allowBackup="false" disables cloud backup
+         on every API level, but on Android 12+ it no longer governs
+         device-to-device transfer - dataExtractionRules excludes everything
+         from that (and from cloud backup, belt and braces) too. Same posture as
+         re/notes: restore = a fresh login and a re-sync of ciphertext; the
+         sanctioned local backup is the app's password-protected portable
+         export (Settings > Import / export). -->
     <application
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
@@ -37,10 +38,13 @@
                  viewer, keeping the #k=... key client-side.
 
                  android:autoVerify requests Digital Asset Links verification
-                 against https://<host>/.well-known/assetlinks.json, which lists
-                 the app's Play App Signing SHA-256 - for re/task it exists only
-                 after the first Play upload, so until the reapps-www file gains
-                 an eu.reapps.task entry, links open via the chooser.
+                 against https://<host>/.well-known/assetlinks.json (served from
+                 the reapps-www repo), whose eu.reapps.task entry lists the
+                 SHA-256 of every key that signs this app: both Play App Signing
+                 keys - the original one and the one Play rotated to right after
+                 the first upload (since 2026-11-28) - and the key of the APK
+                 published outside Play (since 2026-12-06). A new signing key
+                 needs its fingerprint there, or links open via the chooser.
 
                  PRODUCTION SHIPS reapps.eu ONLY - do not add staging.reapps.eu
                  here. Every host inside an autoVerify filter must serve a
