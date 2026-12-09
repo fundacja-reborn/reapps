@@ -12,12 +12,16 @@
  *   could not be asked, so a password changed elsewhere cannot be ruled out.
  * - `throttled`: the attempt was refused because a delay is still running.
  * - `server_locked`: the server's own sign-in lockout (`retryAfter` seconds).
+ * - `account_mismatch`: the server accepted the password, but for a different
+ *   account than the one on this device (the username was registered again).
+ *   Nothing was stored; the user has to sign out.
  */
 export type UnlockOutcome =
   | { kind: 'ok' }
   | { kind: 'invalid_password'; retryAfterMs: number; offline: boolean }
   | { kind: 'throttled'; retryAfterMs: number }
   | { kind: 'server_locked'; retryAfter: number }
+  | { kind: 'account_mismatch' }
   | { kind: 'error' };
 
 /** Any outcome other than success - what the unlock screen has to explain. */

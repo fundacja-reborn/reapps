@@ -6,8 +6,10 @@
     1. Password step (username readonly, password input)
     2. TOTP step (6-digit code OR recovery code via toggle)
 
-  Does NOT log out or clear the master key — just refreshes tokens so the
-  user keeps offline access to locally decrypted data.
+  Does NOT log out or clear the master key - just refreshes tokens so the
+  user keeps offline access to locally decrypted data. The one exception is
+  `account_mismatch` (the username now belongs to another account): the
+  dialog then explains it and offers `onSignOut` instead of a retry.
 -->
 <script lang="ts">
   import { t } from '@reborn/i18n';
@@ -29,6 +31,7 @@
     description,
     onSubmitPassword,
     onSubmitTotp,
+    onSignOut,
     onClose
   } = $props<{
     open?: boolean;
@@ -39,6 +42,11 @@
     onSubmitPassword?: (password: string) => Promise<ReAuthResult>;
     /** Called with the password-step challenge token and a TOTP or recovery code once 2FA is required. */
     onSubmitTotp?: (challengeToken: string, code: string) => Promise<ReAuthResult>;
+    /**
+     * Sign out of this device. Offered only after `account_mismatch`: the data
+     * here belongs to an account that no longer owns the username.
+     */
+    onSignOut?: () => Promise<void> | void;
     /** Called when the dialog closes. Receives `true` if a re-auth succeeded, `false` if cancelled. */
     onClose?: (success: boolean) => void;
   }>();
@@ -54,6 +62,7 @@
   let loading = $state(false);
   let error = $state<string | null>(null);
   let succeeded = $state(false);
+  let accountMismatch = $state(false);
 
   function resetAll() {
     step = 'password';
@@ -65,6 +74,7 @@
     loading = false;
     error = null;
     succeeded = false;
+    accountMismatch = false;
   }
 
   // bits-ui only fires onOpenChange when it INTERNALLY toggles open (X click,
@@ -96,6 +106,8 @@
         return $t('auth.session.challenge_expired');
       case 'locked':
         return $t('auth.session.error_locked', { values: { seconds: result.retryAfter } });
+      case 'account_mismatch':
+        return $t('auth.session.error_account_mismatch');
       case 'two_factor_required':
         return null;
       case 'error':
@@ -134,10 +146,23 @@
         return;
       }
 
+      if (result.kind === 'account_mismatch') accountMismatch = true;
       error = describeResult(result);
     } catch (err: unknown) {
       error = err instanceof Error ? err.message : $t('auth.session.error_unknown');
     } finally {
+      loading = false;
+    }
+  }
+
+  async function handleSignOut() {
+    if (loading) return;
+    loading = true;
+    try {
+      // Both apps end their logout with a redirect to the login page.
+      await onSignOut?.();
+    } catch {
+      error = $t('auth.session.error_unknown');
       loading = false;
     }
   }
@@ -283,13 +308,19 @@
               open = false;
             }}>{$t('common.cancel')}</Button
           >
-          <Button type="submit" disabled={loading || !password}>
-            {#if loading}
-              {$t('auth.session.submitting')}
-            {:else}
-              {$t('auth.session.submit_button')}
-            {/if}
-          </Button>
+          {#if accountMismatch && onSignOut}
+            <Button variant="destructive" type="button" disabled={loading} onclick={handleSignOut}>
+              {$t('auth.session.sign_out_button')}
+            </Button>
+          {:else}
+            <Button type="submit" disabled={loading || !password}>
+              {#if loading}
+                {$t('auth.session.submitting')}
+              {:else}
+                {$t('auth.session.submit_button')}
+              {/if}
+            </Button>
+          {/if}
         </DialogFooter>
       </form>
     {:else}

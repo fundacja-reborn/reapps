@@ -117,6 +117,7 @@
       "error_wrong_password_offline": "Mot de passe incorrect. Si vous l'avez modifié sur un autre appareil, connectez-vous à Internet et réessayez.",
       "error_throttled": "Trop de tentatives. Réessayez dans {time}.",
       "error_unknown": "Le déverrouillage a échoué. Veuillez réessayer.",
+      "error_account_mismatch": "Ce nom d'utilisateur appartient désormais à un autre compte. Les données de cet appareil proviennent du compte précédent et ne peuvent pas y être rattachées. Déconnectez-vous pour les supprimer de cet appareil, puis reconnectez-vous.",
       "logout_title": "Se déconnecter ?",
       "logout_desc": "La déconnexion supprime vos données de cet appareil. Les modifications qui n'ont pas encore été synchronisées seront perdues. Vous aurez besoin de votre nom d'utilisateur et de votre mot de passe pour vous reconnecter.",
       "logout_confirm": "Se déconnecter"
@@ -188,6 +189,8 @@
       "error_auth_failed": "L'authentification a échoué. Veuillez vérifier votre mot de passe.",
       "error_unknown": "L'authentification a échoué",
       "error_locked": "Compte temporairement verrouillé. Trop de tentatives échouées. Réessayez dans {seconds}s.",
+      "error_account_mismatch": "Ce nom d'utilisateur appartient désormais à un autre compte. Les données de cet appareil proviennent du compte précédent et ne peuvent pas y être rattachées. Déconnectez-vous pour les supprimer de cet appareil, puis reconnectez-vous.",
+      "sign_out_button": "Se déconnecter",
       "empty_no_data": "Aucune donnée disponible - session expirée. Reconnectez-vous pour synchroniser vos données.",
       "totp_title": "Vérification à deux facteurs",
       "totp_description": "Entrez le code de votre application d'authentification pour terminer la reconnexion.",

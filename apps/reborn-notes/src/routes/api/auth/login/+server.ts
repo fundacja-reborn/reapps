@@ -53,6 +53,19 @@ export const POST: RequestHandler = async ({ request, cookies }) => {
     if (username.trim().length > 50 || password.length > 128) {
       return json({ error: 'Invalid credentials' }, { status: 400 });
     }
+    // Signing in again from a device that already holds an account (session-
+    // expired banner, unlock fallback) names that account. Deleting an account
+    // frees its username, so the password may now open a different account;
+    // such a device must not get its session (checked below, after the password).
+    const { expectedUserId } = data as Record<string, unknown>;
+    if (
+      expectedUserId !== undefined &&
+      (typeof expectedUserId !== 'string' ||
+        expectedUserId.length === 0 ||
+        expectedUserId.length > 64)
+    ) {
+      return json({ error: 'Invalid request body' }, { status: 400 });
+    }
 
     // Per-username lockout check (before attempting login)
     if (loginLockout.isLocked(username)) {
@@ -72,6 +85,23 @@ export const POST: RequestHandler = async ({ request, cookies }) => {
     const result = await handleLogin(data, handlerOptions);
 
     if (result.success && result.data) {
+      // Password verified, but for a different account than the device holds:
+      // no tokens, no cookie, no session, no 2FA challenge. The refresh token
+      // handleLogin already stored is removed (same as the 2FA branch below). Not
+      // a failed attempt - the password was right - so the lockout is untouched.
+      if (
+        typeof expectedUserId === 'string' &&
+        result.data.user?.id &&
+        result.data.user.id !== expectedUserId
+      ) {
+        if (result.data.refreshToken) {
+          await prisma.refreshToken.deleteMany({ where: { token: result.data.refreshToken } });
+        }
+        return json(
+          { success: false, error: 'Account mismatch', code: 'account_mismatch' },
+          { status: 409 }
+        );
+      }
       // Check for 2FA
       if (result.data.user?.id) {
         const twoFactor = await prisma.twoFactorAuth.findUnique({

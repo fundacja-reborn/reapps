@@ -165,6 +165,19 @@ describe('authStore.unlockWithPassword', () => {
     expect(crypto.recordAccountUnlockFailure).not.toHaveBeenCalled();
   });
 
+  it('reports a username now owned by another account without adding a failure', async () => {
+    stubBrowser(true);
+    crypto.loadUserMasterKey.mockResolvedValue(false);
+    refreshAccountWrap.mockResolvedValue({ kind: 'account_mismatch' });
+    const authStore = await loadStore();
+
+    expect(await authStore.unlockWithPassword('pw-of-new-account')).toEqual({
+      kind: 'account_mismatch'
+    });
+    expect(crypto.recordAccountUnlockFailure).not.toHaveBeenCalled();
+    expect(crypto.loadUserMasterKey).toHaveBeenCalledTimes(1);
+  });
+
   it('treats an unreachable server like being offline', async () => {
     stubBrowser(true);
     crypto.loadUserMasterKey.mockResolvedValue(false);

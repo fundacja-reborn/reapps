@@ -105,6 +105,27 @@ describe('UI source guards (packages/ui/src)', () => {
     expect(hits).toEqual([]);
   });
 
+  it('translates screen-reader text (no English sr-only labels)', () => {
+    // A visually hidden label is still read aloud: "Close" on every dialog and
+    // sheet was English in all six languages. Translate it with $t.
+    // Not used by either app (shadcn components kept as is); translate them
+    // before they are.
+    const UNUSED = new Set([
+      'packages/ui/src/components/sidebar/sidebar-trigger.svelte',
+      'packages/ui/src/components/pagination/pagination-ellipsis.svelte'
+    ]);
+    const hits = listSourceFiles([ROOT])
+      .filter((file) => file.endsWith('.svelte') && !UNUSED.has(repoRelative(file)))
+      .flatMap((file) =>
+        readFileSync(file, 'utf-8')
+          .split('\n')
+          .flatMap((line, i) =>
+            /class="sr-only"[^>]*>\s*[A-Za-z]/.test(line) ? [`${repoRelative(file)}:${i + 1}`] : []
+          )
+      );
+    expect(hits).toEqual([]);
+  });
+
   it('never shows server text or a hardcoded error text (guideline 02)', () => {
     // The server's `error` / `message` is English text for logs: map it to a
     // translation (authErrorKey from @reborn/auth for the auth routes, the

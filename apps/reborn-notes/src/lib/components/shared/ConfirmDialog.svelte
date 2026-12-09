@@ -8,13 +8,14 @@
     DialogTitle,
     Button
   } from '@reborn/ui';
+  import { t } from '$lib/stores/i18n.store';
 
   let {
     open = $bindable(false),
     title,
     description,
-    confirmText = 'Confirm',
-    cancelText = 'Cancel',
+    confirmText,
+    cancelText,
     destructive = false,
     onConfirm,
     onCancel,
@@ -23,6 +24,7 @@
     open: boolean;
     title: string;
     description?: string;
+    /** Defaults to the localized "Confirm" / "Cancel" (`common.confirm` / `common.cancel`). */
     confirmText?: string;
     cancelText?: string;
     destructive?: boolean;
@@ -65,14 +67,14 @@
     </DialogHeader>
     <DialogFooter>
       <Button variant="outline" onclick={handleCancel} disabled={isProcessing}>
-        {cancelText}
+        {cancelText ?? $t('common.cancel')}
       </Button>
       <Button
         variant={destructive ? 'destructive' : 'default'}
         onclick={handleConfirm}
         disabled={isProcessing}
       >
-        {confirmText}
+        {confirmText ?? $t('common.confirm')}
       </Button>
     </DialogFooter>
   </DialogContent>
