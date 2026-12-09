@@ -1,3 +1,18 @@
+## 0.65.0 (2026-12-09)
+
+### 🚀 Features
+
+- **notes,task:** link the open source licenses from settings ([#754](https://github.com/fundacja-reborn/reapps/pull/754))
+
+### 🩹 Fixes
+
+- **auth:** keep device sessions in step with their refresh tokens ([#747](https://github.com/fundacja-reborn/reapps/pull/747))
+- **desktop:** keep API redirects in scope and make confirm() fail closed ([#750](https://github.com/fundacja-reborn/reapps/pull/750))
+- **notes:** keep the pinned panel header below the status bar ([#744](https://github.com/fundacja-reborn/reapps/pull/744))
+- **notes:** render a tag color only when it is a #rrggbb value ([#749](https://github.com/fundacja-reborn/reapps/pull/749))
+- **security:** harden share links, push, SW cache and 2FA handoff ([#753](https://github.com/fundacja-reborn/reapps/pull/753))
+- **ui:** keep side panels below the status bar in the apps ([#740](https://github.com/fundacja-reborn/reapps/pull/740))
+
 ## 0.64.0 (2026-12-08)
 
 ### 🚀 Features
