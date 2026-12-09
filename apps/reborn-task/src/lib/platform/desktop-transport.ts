@@ -15,7 +15,14 @@
  * own fetch, CORS refused it from `tauri://localhost`, and the app showed
  * "Offline" for up to 30 s after every start (re/task macOS M3 smoke,
  * 2026-12-05). `desktop-transport.spec.ts` keeps both imports first.
+ *
+ * Also the shell's `window.confirm`: its dialog plugin makes it return a
+ * Promise, which reads as "yes", so it is replaced with one that throws
+ * (`installDesktopConfirmGuard`).
  */
-import { installDesktopFetch } from '@reborn/platform/desktop';
+import { installDesktopConfirmGuard, installDesktopFetch } from '@reborn/platform/desktop';
 
-if (__REBORN_DESKTOP__) installDesktopFetch();
+if (__REBORN_DESKTOP__) {
+	installDesktopFetch();
+	installDesktopConfirmGuard();
+}
