@@ -1,5 +1,60 @@
 [
   {
+    "version": "0.65.0",
+    "date": "2026-12-09",
+    "items": [
+      {
+        "id": "0.65.0-open-source-licenses",
+        "category": "new",
+        "apps": [
+          "notes",
+          "task"
+        ],
+        "platforms": "all"
+      },
+      {
+        "id": "0.65.0-security-review",
+        "category": "improved",
+        "apps": [
+          "notes",
+          "task"
+        ],
+        "platforms": "all"
+      },
+      {
+        "id": "0.65.0-sessions-list",
+        "category": "fixed",
+        "apps": [
+          "notes",
+          "task"
+        ],
+        "platforms": "all"
+      },
+      {
+        "id": "0.65.0-api-requests-cut-off",
+        "category": "fixed",
+        "apps": [
+          "notes",
+          "task"
+        ],
+        "platforms": [
+          "web"
+        ]
+      },
+      {
+        "id": "0.65.0-side-panels-status-bar",
+        "category": "fixed",
+        "apps": [
+          "notes"
+        ],
+        "platforms": [
+          "android",
+          "ios"
+        ]
+      }
+    ]
+  },
+  {
     "version": "0.64.0",
     "date": "2026-12-08",
     "items": [
