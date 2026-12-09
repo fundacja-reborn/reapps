@@ -44,7 +44,8 @@ vi.mock('@reborn/auth/server', async (importOriginal) => ({
 
 async function callLogin(
   cookieJar: Record<string, string> = {},
-  headers: Record<string, string> = {}
+  headers: Record<string, string> = {},
+  extraBody: Record<string, unknown> = {}
 ) {
   const { POST } = await import('./+server');
   const jar = { ...cookieJar };
@@ -52,7 +53,7 @@ async function callLogin(
     request: new Request('http://localhost/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...headers },
-      body: JSON.stringify({ username: 'alice', password: 'correct horse' })
+      body: JSON.stringify({ username: 'alice', password: 'correct horse', ...extraBody })
     }),
     cookies: {
       get: vi.fn((name: string) => jar[name]),
@@ -138,5 +139,43 @@ describe('POST /api/auth/login - device session (reborn-notes)', () => {
     expect(status).toBe(200);
     expect(body.data.access_token).toBe('new-access');
     expect(startDeviceSession).toHaveBeenCalled();
+  });
+});
+
+describe('POST /api/auth/login - signing in again names the account (reborn-notes)', () => {
+  it('refuses another account under the same username: no cookie, no session, token removed', async () => {
+    const { loginLockout } = await import('$lib/server/rate-limit');
+    const { status, body, event } = await callLogin(
+      { refresh_token: 'old-refresh' },
+      {},
+      { expectedUserId: 'deleted-account' }
+    );
+
+    expect(status).toBe(409);
+    expect(body.code).toBe('account_mismatch');
+    expect(body.data).toBeUndefined();
+    expect(event.cookies.set).not.toHaveBeenCalled();
+    expect(endDeviceSession).not.toHaveBeenCalled();
+    expect(startDeviceSession).not.toHaveBeenCalled();
+    expect(mockPrisma.refreshToken.deleteMany).toHaveBeenCalledWith({
+      where: { token: 'new-refresh' }
+    });
+    expect(mockPrisma.twoFactorAuth.findUnique).not.toHaveBeenCalled();
+    expect(loginLockout.recordFailure).not.toHaveBeenCalled();
+  });
+
+  it('signs in as usual when the account is the one the device holds', async () => {
+    const { status, body } = await callLogin({}, {}, { expectedUserId: 'user-1' });
+
+    expect(status).toBe(200);
+    expect(body.data.access_token).toBe('new-access');
+    expect(startDeviceSession).toHaveBeenCalled();
+  });
+
+  it('rejects an expectedUserId that is not a short string', async () => {
+    const { status } = await callLogin({}, {}, { expectedUserId: 42 });
+
+    expect(status).toBe(400);
+    expect(handleLogin).not.toHaveBeenCalled();
   });
 });

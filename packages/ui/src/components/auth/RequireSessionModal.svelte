@@ -15,11 +15,14 @@
   let {
     username = '',
     onReAuth,
-    onVerifyTotp
+    onVerifyTotp,
+    onSignOut
   } = $props<{
     username?: string;
     onReAuth?: (password: string) => Promise<ReAuthResult>;
     onVerifyTotp?: (challengeToken: string, code: string) => Promise<ReAuthResult>;
+    /** Sign out of this device - offered when the username now belongs to another account. */
+    onSignOut?: () => Promise<void> | void;
   }>();
 
   let open = $state(false);
@@ -57,5 +60,6 @@
   {description}
   onSubmitPassword={onReAuth}
   onSubmitTotp={onVerifyTotp}
+  {onSignOut}
   onClose={handleClose}
 />

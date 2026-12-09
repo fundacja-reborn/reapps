@@ -117,6 +117,7 @@
       "error_wrong_password_offline": "Nieprawidłowe hasło. Jeśli zmieniono je na innym urządzeniu, połącz się z internetem i spróbuj ponownie.",
       "error_throttled": "Zbyt wiele prób. Spróbuj ponownie za {time}.",
       "error_unknown": "Nie udało się odblokować. Spróbuj ponownie.",
+      "error_account_mismatch": "Ta nazwa użytkownika należy teraz do innego konta. Dane na tym urządzeniu pochodzą z poprzedniego konta i nie da się ich z nim połączyć. Wyloguj się, aby usunąć je z tego urządzenia, a potem zaloguj się ponownie.",
       "logout_title": "Wylogować się?",
       "logout_desc": "Wylogowanie usuwa Twoje dane z tego urządzenia. Zmiany, które nie zdążyły się zsynchronizować, przepadną. Do ponownego zalogowania potrzebna będzie nazwa użytkownika i hasło.",
       "logout_confirm": "Wyloguj się"
@@ -188,6 +189,8 @@
       "error_auth_failed": "Uwierzytelnianie nie powiodło się. Sprawdź swoje hasło.",
       "error_unknown": "Uwierzytelnianie nie powiodło się",
       "error_locked": "Konto tymczasowo zablokowane. Zbyt wiele nieudanych prób. Spróbuj ponownie za {seconds} s.",
+      "error_account_mismatch": "Ta nazwa użytkownika należy teraz do innego konta. Dane na tym urządzeniu pochodzą z poprzedniego konta i nie da się ich z nim połączyć. Wyloguj się, aby usunąć je z tego urządzenia, a potem zaloguj się ponownie.",
+      "sign_out_button": "Wyloguj się",
       "empty_no_data": "Brak danych - sesja wygasła. Zaloguj się ponownie, aby zsynchronizować dane.",
       "totp_title": "Weryfikacja dwuetapowa",
       "totp_description": "Wprowadź kod z aplikacji uwierzytelniającej, aby dokończyć ponowne logowanie.",

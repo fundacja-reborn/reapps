@@ -117,6 +117,7 @@
       "error_wrong_password_offline": "Contraseña incorrecta. Si la ha cambiado en otro dispositivo, conéctese a Internet e inténtelo de nuevo.",
       "error_throttled": "Demasiados intentos. Inténtelo de nuevo en {time}.",
       "error_unknown": "No se pudo desbloquear. Inténtelo de nuevo.",
+      "error_account_mismatch": "Este nombre de usuario ahora pertenece a otra cuenta. Los datos de este dispositivo proceden de la cuenta anterior y no se pueden combinar con ella. Cierre sesión para eliminarlos de este dispositivo y vuelva a iniciar sesión.",
       "logout_title": "¿Cerrar sesión?",
       "logout_desc": "Al cerrar sesión se eliminan sus datos de este dispositivo. Los cambios que aún no se hayan sincronizado se perderán. Necesitará su nombre de usuario y contraseña para volver a iniciar sesión.",
       "logout_confirm": "Cerrar sesión"
@@ -188,6 +189,8 @@
       "error_auth_failed": "La autenticación falló. Por favor, verifique su contraseña.",
       "error_unknown": "La autenticación falló",
       "error_locked": "Cuenta bloqueada temporalmente. Demasiados intentos fallidos. Inténtelo de nuevo en {seconds}s.",
+      "error_account_mismatch": "Este nombre de usuario ahora pertenece a otra cuenta. Los datos de este dispositivo proceden de la cuenta anterior y no se pueden combinar con ella. Cierre sesión para eliminarlos de este dispositivo y vuelva a iniciar sesión.",
+      "sign_out_button": "Cerrar sesión",
       "empty_no_data": "No hay datos disponibles - sesión expirada. Inicie sesión de nuevo para sincronizar sus datos.",
       "totp_title": "Verificación en dos pasos",
       "totp_description": "Introduzca el código de su aplicación de autenticación para terminar de iniciar sesión de nuevo.",

@@ -51,6 +51,10 @@ interface ReAuthResponseBody {
     /** The account's password-wrapped master key, as the server holds it now. */
     encryptedMasterKey?: string;
     masterKeySalt?: string;
+    /** The signed-in account (password step without 2FA). */
+    user?: { id?: string };
+    /** The account the password was checked for (password step, 2FA pending). */
+    userId?: string;
   };
 }
 
@@ -97,6 +101,7 @@ type SignInStepResult =
   | { kind: 'two_factor_required'; challengeToken: string; wrapStored: boolean }
   | { kind: 'invalid_password' }
   | { kind: 'locked'; retryAfter: number }
+  | { kind: 'account_mismatch' }
   | { kind: 'error'; message?: string };
 
 /**
@@ -114,15 +119,28 @@ function loginHeaders(): Record<string, string> {
  * POST the account password to /api/auth/login for the signed-in username and
  * refresh the stored account wrap from the response. Tokens are NOT stored
  * here - the callers decide what a successful step means for the session.
+ *
+ * The username alone does not name the account: deleting an account frees its
+ * name, so the password may sign in to a different account registered under it
+ * since. Its key cannot read this device's data, and adopting its session
+ * would push the previous account's changes to it. The request names the
+ * account this device holds (`expectedUserId`) and the server answers 409
+ * before it sets a cookie or opens a session - on the web the refresh cookie
+ * alone would hand the other account to the next refresh. The id in a 200
+ * answer is compared again, before anything is stored. Both end at
+ * `account_mismatch`. The 2FA step needs no check of its own: its challenge
+ * token is bound to the account this step already compared.
  */
 async function signInStep(password: string): Promise<SignInStepResult> {
   const credentialsRaw = localStorage.getItem(CREDENTIALS_KEY);
   if (!credentialsRaw) return { kind: 'error', message: 'Missing credentials' };
 
   let username: string;
+  let storedUserId: string | undefined;
   try {
     const parsed = JSON.parse(credentialsRaw);
     username = parsed.user_profile?.username;
+    storedUserId = parsed.user_profile?.id;
     if (!username) return { kind: 'error', message: 'Missing username' };
   } catch {
     return { kind: 'error', message: 'Corrupted credentials' };
@@ -133,7 +151,11 @@ async function signInStep(password: string): Promise<SignInStepResult> {
     res = await fetch(`${API_BASE}/auth/login`, {
       method: 'POST',
       headers: loginHeaders(),
-      body: JSON.stringify({ username, password })
+      body: JSON.stringify(
+        // The server refuses (409) when the username now belongs to another
+        // account, before it sets any cookie or opens a session.
+        storedUserId ? { username, password, expectedUserId: storedUserId } : { username, password }
+      )
     });
   } catch (err) {
     return { kind: 'error', message: err instanceof Error ? err.message : 'Network error' };
@@ -146,6 +168,7 @@ async function signInStep(password: string): Promise<SignInStepResult> {
   }
 
   if (res.status === 401) return { kind: 'invalid_password' };
+  if (res.status === 409) return { kind: 'account_mismatch' };
 
   let body: ReAuthResponseBody;
   try {
@@ -159,6 +182,11 @@ async function signInStep(password: string): Promise<SignInStepResult> {
   }
 
   const { data } = body;
+  const accountId = data?.user?.id ?? data?.userId;
+  if (storedUserId && accountId && accountId !== storedUserId) {
+    logger.warn('Sign-in answered for a different account than this device holds');
+    return { kind: 'account_mismatch' };
+  }
   const wrapStored = storeAccountWrap(data);
 
   if (data?.twoFactorRequired) {
@@ -385,10 +413,12 @@ export async function refreshAccountWrap(
   | { kind: 'refreshed' }
   | { kind: 'invalid_password' }
   | { kind: 'locked'; retryAfter: number }
+  | { kind: 'account_mismatch' }
   | { kind: 'error' }
 > {
   const step = await signInStep(password);
   if (step.kind === 'invalid_password') return { kind: 'invalid_password' };
+  if (step.kind === 'account_mismatch') return { kind: 'account_mismatch' };
   if (step.kind === 'locked') return { kind: 'locked', retryAfter: step.retryAfter };
   if (step.kind === 'error') return { kind: 'error' };
 

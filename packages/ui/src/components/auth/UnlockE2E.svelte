@@ -58,6 +58,8 @@
           : $t('auth.unlock.error_wrong_password');
       case 'server_locked':
         return $t('auth.session.error_locked', { values: { seconds: failure.retryAfter } });
+      case 'account_mismatch':
+        return $t('auth.unlock.error_account_mismatch');
       case 'throttled':
         // The countdown below says everything there is to say.
         return null;
