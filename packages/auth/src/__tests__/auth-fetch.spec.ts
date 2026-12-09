@@ -127,7 +127,7 @@ describe('createAuthFetch', () => {
       storage,
       fetchImpl,
       onSessionExpired,
-      // Disable grace-period for this test — we're verifying the immediate
+      // Disable grace-period for this test - we're verifying the immediate
       // definitive-expiry path, not the retry behavior (covered separately).
       gracePeriodMs: 0
     });
@@ -136,7 +136,7 @@ describe('createAuthFetch', () => {
 
     expect(response.status).toBe(401);
     expect(onSessionExpired).toHaveBeenCalledOnce();
-    // No retry happened — only initial + refresh attempt
+    // No retry happened - only initial + refresh attempt
     expect(fetchImpl).toHaveBeenCalledTimes(2);
     // Storage left untouched
     expect(storage.getAccessToken()).toBe('expired');
@@ -217,7 +217,7 @@ describe('createAuthFetch', () => {
       storage,
       fetchImpl,
       onSessionExpired,
-      // Disable grace-period for this test — testing the bare refresh()
+      // Disable grace-period for this test - testing the bare refresh()
       // result, not retry behavior (covered separately).
       gracePeriodMs: 0
     });
@@ -226,7 +226,7 @@ describe('createAuthFetch', () => {
 
     expect(newToken).toBeNull();
     expect(storage.getAccessToken()).toBe('old'); // unchanged
-    // refresh() itself does NOT call onSessionExpired — that's the wrapper's job on 401-driven refresh.
+    // refresh() itself does NOT call onSessionExpired - that's the wrapper's job on 401-driven refresh.
     expect(onSessionExpired).not.toHaveBeenCalled();
   });
 
@@ -236,7 +236,7 @@ describe('createAuthFetch', () => {
   // a few seconds during `docker compose up -d --build`, which used to flip
   // the session-expired banner on mobile (where the access token had expired
   // in the background and the very first post-resume sync hit the deploy
-  // window). The session is still valid — the server is just briefly down.
+  // window). The session is still valid - the server is just briefly down.
 
   it('does NOT call onSessionExpired when refresh hits a 5xx (transient)', async () => {
     const storage = makeStorage('expired');
@@ -298,7 +298,7 @@ describe('createAuthFetch', () => {
       storage,
       fetchImpl,
       onSessionExpired,
-      // Disable grace-period — this test covers the immediate definitive
+      // Disable grace-period - this test covers the immediate definitive
       // signal. Grace-period retry behavior is covered by dedicated tests.
       gracePeriodMs: 0
     });
@@ -344,7 +344,7 @@ describe('createAuthFetch', () => {
   // briefly and retries once before invoking `onSessionExpired`. Hides
   // cross-tab token-rotation races and brief server hiccups (e.g. handler
   // ran during DB cold-start after `docker compose up --build`). Real
-  // expiry still surfaces the banner — just gracePeriodMs later.
+  // expiry still surfaces the banner - just gracePeriodMs later.
 
   it('retries refresh once after a brief delay on definitive 401, succeeds the second time', async () => {
     const storage = makeStorage('expired');
@@ -352,9 +352,9 @@ describe('createAuthFetch', () => {
     const fetchImpl = vi
       .fn()
       .mockResolvedValueOnce(new Response('expired', { status: 401 }))
-      // First refresh attempt — definitive 401.
+      // First refresh attempt - definitive 401.
       .mockResolvedValueOnce(new Response('refresh denied', { status: 401 }))
-      // Second refresh attempt (after grace period) — succeeds.
+      // Second refresh attempt (after grace period) - succeeds.
       .mockResolvedValueOnce(
         new Response(JSON.stringify({ success: true, data: { access_token: 'fresh' } }), {
           status: 200
@@ -412,7 +412,7 @@ describe('createAuthFetch', () => {
 
   it('does not retry when the first refresh failure is transient (5xx propagates immediately)', async () => {
     // Transient failures already have their own retry mechanism in the
-    // sync layer — they must not eat the grace-period retry budget too.
+    // sync layer - they must not eat the grace-period retry budget too.
     const storage = makeStorage('expired');
     const onSessionExpired = vi.fn();
     const fetchImpl = vi
@@ -433,7 +433,7 @@ describe('createAuthFetch', () => {
     expect(response.status).toBe(401);
     expect(onSessionExpired).not.toHaveBeenCalled();
 
-    // Only the first refresh attempt — no retry on transient.
+    // Only the first refresh attempt - no retry on transient.
     const refreshCalls = fetchImpl.mock.calls.filter((c) => c[0] === '/api/auth/refresh');
     expect(refreshCalls).toHaveLength(1);
   });
@@ -444,7 +444,7 @@ describe('createAuthFetch', () => {
     // trust the first definitive answer. Grace period must hide false-
     // positive expiry, never convert real expiry into a transient error.
     // Symptom before fix: refresh_token cookie deleted + sync cascade pushed
-    // the per-IP refresh limiter past 60/15min — the grace retry hit 429,
+    // the per-IP refresh limiter past 60/15min - the grace retry hit 429,
     // throw bubbled up, banner stayed hidden.
     const storage = makeStorage('expired');
     const onSessionExpired = vi.fn();
@@ -472,7 +472,7 @@ describe('createAuthFetch', () => {
   });
 
   it('first refresh 401, grace retry 502 → still calls onSessionExpired (same rule applies to 5xx)', async () => {
-    // Same as the 429 case above, but for 5xx — covers nginx returning 502
+    // Same as the 429 case above, but for 5xx - covers nginx returning 502
     // during a server rebuild simultaneously with a real session expiry.
     const storage = makeStorage('expired');
     const onSessionExpired = vi.fn();
@@ -594,15 +594,15 @@ describe('createAuthFetch', () => {
 
     const refreshCalls = fetchImpl.mock.calls.filter((c) => c[0] === '/api/auth/refresh');
     // First request: 2 refresh attempts (initial + grace retry).
-    // Next two requests: 0 refresh attempts — cached null short-circuits.
+    // Next two requests: 0 refresh attempts - cached null short-circuits.
     expect(refreshCalls).toHaveLength(2);
     expect(onSessionExpired).toHaveBeenCalledTimes(3);
   });
 
-  it('expiry cache survives arbitrarily long without TTL — user idle time does not re-flood refresh', async () => {
+  it('expiry cache survives arbitrarily long without TTL - user idle time does not re-flood refresh', async () => {
     // A user with the banner up may sit idle for minutes before re-auth.
     // Every periodic sync tick, every interaction-triggered request keeps
-    // arriving and refresh() must keep short-circuiting on the same token —
+    // arriving and refresh() must keep short-circuiting on the same token -
     // otherwise the per-IP rate-limiter (60 / 15 min) would be exhausted
     // long before the user gets around to typing their password.
     const storage = makeStorage('expired');
@@ -620,9 +620,9 @@ describe('createAuthFetch', () => {
       gracePeriodMs: 50
     });
 
-    await authFetch('/api/things'); // 2 refresh calls — cache populated
+    await authFetch('/api/things'); // 2 refresh calls - cache populated
     vi.advanceTimersByTime(10 * 60_000); // 10 minutes of idle
-    await authFetch('/api/things'); // still cached — 0 refresh calls
+    await authFetch('/api/things'); // still cached - 0 refresh calls
 
     const refreshCalls = fetchImpl.mock.calls.filter((c) => c[0] === '/api/auth/refresh');
     expect(refreshCalls).toHaveLength(2);
@@ -728,6 +728,70 @@ describe('createAuthFetch', () => {
     // The stored refresh token went out in the body (not a cookie).
     const body = JSON.parse((fetchImpl.mock.calls[0][1] as RequestInit).body as string);
     expect(body).toEqual({ refresh_token: 'refresh-old' });
+  });
+
+  it('native mode: hands the session id of the refresh to onSessionId, after the token is stored', async () => {
+    const storage = makeStorage('access-old');
+    const refreshStore = makeRefreshStore('refresh-old');
+    const fetchImpl = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          success: true,
+          data: { access_token: 'access-new', refresh_token: 'refresh-new', session_id: 'session-9' }
+        }),
+        { status: 200 }
+      )
+    );
+    const seen: Array<{ sessionId: string; accessToken: string | null }> = [];
+
+    const authFetch = createAuthFetch({
+      refreshUrl: '/api/auth/refresh-native',
+      storage,
+      refreshTokenStore: refreshStore,
+      onSessionId: (sessionId) => seen.push({ sessionId, accessToken: storage.getAccessToken() }),
+      fetchImpl
+    });
+
+    expect(await authFetch.refresh()).toBe('access-new');
+    // The callback sends the device label with the new access token.
+    expect(seen).toEqual([{ sessionId: 'session-9', accessToken: 'access-new' }]);
+  });
+
+  it('onSessionId: not called without a session id, and a throwing callback does not fail the refresh', async () => {
+    const onSessionId = vi.fn();
+    const without = createAuthFetch({
+      refreshUrl: '/api/auth/refresh',
+      storage: makeStorage('old'),
+      onSessionId,
+      fetchImpl: vi
+        .fn()
+        .mockResolvedValue(
+          new Response(JSON.stringify({ success: true, data: { access_token: 'new' } }), {
+            status: 200
+          })
+        )
+    });
+    expect(await without.refresh()).toBe('new');
+    expect(onSessionId).not.toHaveBeenCalled();
+
+    const throwing = createAuthFetch({
+      refreshUrl: '/api/auth/refresh-native',
+      storage: makeStorage('old'),
+      refreshTokenStore: makeRefreshStore('refresh-old'),
+      onSessionId: () => {
+        throw new Error('storage full');
+      },
+      fetchImpl: vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({
+            success: true,
+            data: { access_token: 'new', refresh_token: 'refresh-new', session_id: 's' }
+          }),
+          { status: 200 }
+        )
+      )
+    });
+    expect(await throwing.refresh()).toBe('new');
   });
 
   it('native mode: returns null with no network call when no refresh token is stored', async () => {

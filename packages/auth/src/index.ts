@@ -31,7 +31,7 @@ export type {
   UnlockE2EResult
 } from './types';
 
-// Export PoW solver — client-side (Web Crypto API)
+// Export PoW solver - client-side (Web Crypto API)
 export { solvePowChallenge } from './utils/pow-solver';
 export type { PowChallengeData } from './utils/pow-solver';
 
@@ -49,6 +49,16 @@ export type {
   AuthFetchTokenStorage,
   AuthFetchRefreshTokenStore
 } from './utils/auth-fetch';
+
+// Settings -> Sessions: the device finds its own row (or learns it is signed out)
+export { reconcileOwnSession } from './utils/own-session';
+export type {
+  OwnSessionRow,
+  OwnSessionStatus,
+  ReconcileOwnSessionDeps,
+  ReconcileOwnSessionResult,
+  SessionsSnapshot
+} from './utils/own-session';
 
 // Export guards
 export {
