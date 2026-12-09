@@ -37,6 +37,7 @@
 <script lang="ts">
 	import { Dialog as SheetPrimitive, type WithoutChildrenOrChild } from "bits-ui";
 	import { X } from "@lucide/svelte";
+	import { t } from "@reborn/i18n";
 	import type { Snippet } from "svelte";
 	import SheetOverlay from "./sheet-overlay.svelte";
 	import { cn } from "../../utils/cn.js";
@@ -71,7 +72,7 @@
 			class="ring-offset-background focus:ring-ring data-[state=open]:bg-secondary absolute inset-e-4 top-4 rounded-sm opacity-70 transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-offset-2 disabled:pointer-events-none"
 		>
 			<X class="size-4" />
-			<span class="sr-only">Close</span>
+			<span class="sr-only">{$t('common.close')}</span>
 		</SheetPrimitive.Close>
 	</SheetPrimitive.Content>
 </SheetPrimitive.Portal>

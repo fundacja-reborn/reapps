@@ -2,6 +2,7 @@
   import type { Snippet } from 'svelte';
   import { Button } from '@reborn/ui';
   import { ChevronLeft } from '@lucide/svelte';
+  import { t } from '@reborn/i18n';
   import { afterNavigate, beforeNavigate } from '$app/navigation';
   import { base } from '$app/paths';
   import { cn } from '../../utils/cn';
@@ -68,7 +69,7 @@
           class="inline-flex items-center justify-center whitespace-nowrap rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 hover:bg-accent hover:text-accent-foreground h-11 w-11 -ms-2"
         >
           <ChevronLeft class="h-5 w-5" />
-          <span class="sr-only">Back</span>
+          <span class="sr-only">{$t('common.back')}</span>
         </a>
         <h1 class="text-lg font-semibold">{title}</h1>
         {#if actions}
