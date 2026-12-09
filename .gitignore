@@ -97,6 +97,7 @@ scripts/*
 !scripts/dependabot-alerts.mjs
 !scripts/capture-screenshots.mjs
 !scripts/capture-native-screenshots.mjs
+!scripts/gen-rust-notices.mjs
 !scripts/project.json
 tmp/
 patches/

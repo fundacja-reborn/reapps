@@ -31,6 +31,10 @@
  * uncommitted bump is reused. Committing it goes through a PR (main is
  * protected, tauri.conf.json is tracked).
  *
+ * Third-party notices: before an appstore build the preflight runs
+ * `scripts/gen-rust-notices.mjs --check`, so a binary never ships crates that
+ * THIRD-PARTY-NOTICES-RUST.md does not attribute (a warning with --dry-run).
+ *
  * Signing material stays in the keychain and in ~/reborn-keys: the script
  * reads the provisioning profile (not a secret) and only names the signing
  * identities; it never exports a key. Runs in a terminal of the Mac that holds
@@ -554,6 +558,22 @@ if (variant.installer) {
 }
 
 if (failures.length > 0) die('the provisioning profile does not fit this build (see FAIL above)');
+
+// The crates compiled into a store binary must be the ones the third-party
+// notices attribute (audit 015 N12). Checked before the build, so an
+// out-of-date file costs no build time.
+if (variant.distribution) {
+	const notices = capture(process.execPath, [join(REPO_ROOT, 'scripts', 'gen-rust-notices.mjs'), '--check']);
+	if (notices.status === 0) {
+		pass('THIRD-PARTY-NOTICES-RUST.md lists the crates of this build');
+	} else {
+		const msg =
+			`THIRD-PARTY-NOTICES-RUST.md is out of date or could not be checked:\n${notices.stderr.trim()}\n` +
+			'Regenerate it, commit it through a PR, then build (guideline 86).';
+		if (opts.dryRun) warn(msg);
+		else die(msg);
+	}
+}
 
 const dirty = capture('git', ['status', '--porcelain']).stdout.toString('utf8').trimEnd();
 if (dirty) {
