@@ -6,6 +6,7 @@
   import { browser } from '$app/environment';
   import type { Snippet } from 'svelte';
   import { goto } from '$lib/utils/navigation';
+  import { getShareBase } from '$lib/utils/share-base';
   import { shareDeepLinkToRoute } from '@reborn/platform';
   import { base } from '$app/paths';
   import { page } from '$app/stores';
@@ -599,11 +600,12 @@
 
       // Inbound App Links to a public share (https://<host>/notes/s/<slug>#k=...):
       // route into the in-app read-only viewer, keeping the key fragment
-      // client-side (shareDeepLinkToRoute strips the web base, preserves #...).
+      // client-side (shareDeepLinkToRoute takes only links under this build's
+      // share base, strips it and preserves #...).
       // The URL carries the decryption key, so it is never logged. The auth
       // guard $effect treats `/s/` as public, so this works locked or unlocked.
       offDeepLink = platform.deepLinks.onOpen((url) => {
-        const route = shareDeepLinkToRoute(url);
+        const route = shareDeepLinkToRoute(url, getShareBase());
         if (route) void goto(route);
       });
 

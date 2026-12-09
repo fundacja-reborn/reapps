@@ -199,7 +199,7 @@
   async function fetchSnapshot(passwordValue?: string) {
     const headers: Record<string, string> = {};
     if (passwordValue) headers['X-Share-Password'] = passwordValue;
-    return fetch(`${API_BASE}/shares/${slug}`, {
+    return fetch(`${API_BASE}/shares/${encodeURIComponent(slug)}`, {
       method: 'GET',
       credentials: 'omit',
       headers
