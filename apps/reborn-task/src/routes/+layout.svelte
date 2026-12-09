@@ -522,12 +522,14 @@
 		onReAuth={(password) => authOperationsService.reAuthenticate(password)}
 		onVerifyTotp={(challengeToken, code) =>
 			authOperationsService.verifyTotpForReauth(challengeToken, code)}
+		onSignOut={() => authOperationsService.logout()}
 	/>
 	<RequireSessionModal
 		username={$session?.user?.username ?? ''}
 		onReAuth={(password) => authOperationsService.reAuthenticate(password)}
 		onVerifyTotp={(challengeToken, code) =>
 			authOperationsService.verifyTotpForReauth(challengeToken, code)}
+		onSignOut={() => authOperationsService.logout()}
 	/>
 	<div class="svelte-app-ready min-h-screen bg-background text-foreground transition-colors">
 		{#if children}

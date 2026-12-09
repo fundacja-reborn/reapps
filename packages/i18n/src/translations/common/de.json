@@ -117,6 +117,7 @@
       "error_wrong_password_offline": "Falsches Passwort. Falls Sie es auf einem anderen Gerät geändert haben, stellen Sie eine Internetverbindung her und versuchen Sie es erneut.",
       "error_throttled": "Zu viele Versuche. Versuchen Sie es in {time} erneut.",
       "error_unknown": "Entsperren fehlgeschlagen. Bitte versuchen Sie es erneut.",
+      "error_account_mismatch": "Dieser Benutzername gehört jetzt zu einem anderen Konto. Die Daten auf diesem Gerät stammen vom vorherigen Konto und lassen sich nicht damit zusammenführen. Melden Sie sich ab, um sie von diesem Gerät zu entfernen, und melden Sie sich dann erneut an.",
       "logout_title": "Abmelden?",
       "logout_desc": "Beim Abmelden werden Ihre Daten von diesem Gerät entfernt. Änderungen, die noch nicht synchronisiert wurden, gehen verloren. Für die erneute Anmeldung benötigen Sie Benutzername und Passwort.",
       "logout_confirm": "Abmelden"
@@ -188,6 +189,8 @@
       "error_auth_failed": "Authentifizierung fehlgeschlagen. Bitte überprüfen Sie Ihr Passwort.",
       "error_unknown": "Authentifizierung fehlgeschlagen",
       "error_locked": "Konto vorübergehend gesperrt. Zu viele fehlgeschlagene Versuche. Erneut versuchen in {seconds}s.",
+      "error_account_mismatch": "Dieser Benutzername gehört jetzt zu einem anderen Konto. Die Daten auf diesem Gerät stammen vom vorherigen Konto und lassen sich nicht damit zusammenführen. Melden Sie sich ab, um sie von diesem Gerät zu entfernen, und melden Sie sich dann erneut an.",
+      "sign_out_button": "Abmelden",
       "empty_no_data": "Keine Daten verfügbar - Sitzung abgelaufen. Melden Sie sich erneut an, um Ihre Daten zu synchronisieren.",
       "totp_title": "Zwei-Faktor-Verifizierung",
       "totp_description": "Geben Sie den Code aus Ihrer Authenticator-App ein, um die erneute Anmeldung abzuschließen.",

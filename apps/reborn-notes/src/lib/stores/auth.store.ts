@@ -379,6 +379,9 @@ function createAuthStore() {
         if (fresh.kind === 'locked') {
           return { kind: 'server_locked', retryAfter: fresh.retryAfter };
         }
+        // Not a wrong password: no retry delay. The unlock screen says why and
+        // points at "Sign out".
+        if (fresh.kind === 'account_mismatch') return { kind: 'account_mismatch' };
         if (fresh.kind === 'refreshed') {
           if (await unlockE2E(password)) return { kind: 'ok' };
           offline = false;
