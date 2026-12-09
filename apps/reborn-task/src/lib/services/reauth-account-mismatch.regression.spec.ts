@@ -40,6 +40,11 @@ describe('re-auth never adopts a different account', () => {
 		expect(signInStep).toMatch(/accountId !== storedUserId[\s\S]{0,200}kind: 'account_mismatch'/);
 	});
 
+	it('names the account it holds and maps the server refusal (409)', () => {
+		expect(signInStep).toContain('expectedUserId: storedUserId');
+		expect(signInStep).toContain("if (res.status === 409) return { kind: 'account_mismatch' };");
+	});
+
 	it('compares before the key wrap is stored or a token is returned', () => {
 		const check = signInStep.indexOf("return { kind: 'account_mismatch' }");
 		expect(check).toBeGreaterThan(-1);

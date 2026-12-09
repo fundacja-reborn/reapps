@@ -1327,9 +1327,12 @@ export class AuthOperationsService {
 	 * The username alone does not name the account: deleting an account frees
 	 * its name, so the password may sign in to a different account registered
 	 * under it since. Its key cannot read this device's data, and adopting its
-	 * session would push the previous account's changes to it. So the step
-	 * stops at `account_mismatch`, before anything is stored, when the server
-	 * answers for another account id. The 2FA step needs no check of its own:
+	 * session would push the previous account's changes to it. The request
+	 * names the account this device holds (`expectedUserId`) and the server
+	 * answers 409 before it sets a cookie or opens a session - on the web the
+	 * refresh cookie alone would hand the other account to the next refresh.
+	 * The id in a 200 answer is compared again, before anything is stored.
+	 * Both end at `account_mismatch`. The 2FA step needs no check of its own:
 	 * its challenge token is bound to the account this step already compared.
 	 */
 	private async signInStep(password: string): Promise<SignInStepResult> {
@@ -1355,7 +1358,11 @@ export class AuthOperationsService {
 				method: 'POST',
 				// Native shell: ask for the refresh token in the body (no-op on web).
 				headers: { 'Content-Type': 'application/json', ...nativeAuthHeaders() },
-				body: JSON.stringify({ username, password })
+				body: JSON.stringify(
+					// The server refuses (409) when the username now belongs to another
+					// account, before it sets any cookie or opens a session.
+					storedUserId ? { username, password, expectedUserId: storedUserId } : { username, password }
+				)
 			});
 		} catch (err) {
 			return {
@@ -1371,6 +1378,7 @@ export class AuthOperationsService {
 		}
 
 		if (res.status === 401) return { kind: 'invalid_password' };
+		if (res.status === 409) return { kind: 'account_mismatch' };
 
 		let body: ReAuthResponseBody;
 		try {

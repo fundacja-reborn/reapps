@@ -136,6 +136,25 @@ describe('notes re-auth: a username now owned by another account', () => {
     expect(store.get('access_token')).toBeUndefined();
   });
 
+  it('names the account it holds, and a 409 from the server stores nothing', async () => {
+    const store = stubBrowser();
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ success: false, code: 'account_mismatch' }), { status: 409 })
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const { reAuthenticate } = await load();
+
+    expect(await reAuthenticate('pw')).toEqual({ kind: 'account_mismatch' });
+    const sent = JSON.parse(
+      (fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body as string
+    );
+    expect(sent).toEqual({ username: 'ada', password: 'pw', expectedUserId: 'old-account' });
+    expect(JSON.parse(store.get(CREDENTIALS_KEY) as string)).toEqual(STORED);
+    expect(store.get('access_token')).toBeUndefined();
+    expect(adoptions.sessionExpiredSet).not.toHaveBeenCalled();
+  });
+
   it('the same account still signs in again and refreshes its wrap', async () => {
     const store = stubBrowser();
     answerLogin({
