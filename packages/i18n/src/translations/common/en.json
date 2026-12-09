@@ -117,6 +117,7 @@
       "error_wrong_password_offline": "Incorrect password. If you changed it on another device, connect to the internet and try again.",
       "error_throttled": "Too many attempts. Try again in {time}.",
       "error_unknown": "Couldn't unlock. Please try again.",
+      "error_account_mismatch": "This username now belongs to a different account. The data on this device comes from the previous account and can't be combined with it. Sign out to remove it from this device, then sign in again.",
       "logout_title": "Sign out?",
       "logout_desc": "Signing out removes your data from this device. Changes that haven't synced yet will be lost. You'll need your username and password to sign in again.",
       "logout_confirm": "Sign out"
@@ -188,6 +189,8 @@
       "error_auth_failed": "Authentication failed. Please check your password.",
       "error_unknown": "Authentication failed",
       "error_locked": "Account temporarily locked. Too many failed attempts. Try again in {seconds}s.",
+      "error_account_mismatch": "This username now belongs to a different account. The data on this device comes from the previous account and can't be combined with it. Sign out to remove it from this device, then sign in again.",
+      "sign_out_button": "Sign out",
       "empty_no_data": "No data available - session expired. Sign in again to sync your data.",
       "totp_title": "Two-factor verification",
       "totp_description": "Enter the code from your authenticator app to finish re-authenticating.",

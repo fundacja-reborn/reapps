@@ -51,6 +51,10 @@ interface ReAuthResponseBody {
     /** The account's password-wrapped master key, as the server holds it now. */
     encryptedMasterKey?: string;
     masterKeySalt?: string;
+    /** The signed-in account (password step without 2FA). */
+    user?: { id?: string };
+    /** The account the password was checked for (password step, 2FA pending). */
+    userId?: string;
   };
 }
 
@@ -97,6 +101,7 @@ type SignInStepResult =
   | { kind: 'two_factor_required'; challengeToken: string; wrapStored: boolean }
   | { kind: 'invalid_password' }
   | { kind: 'locked'; retryAfter: number }
+  | { kind: 'account_mismatch' }
   | { kind: 'error'; message?: string };
 
 /**
@@ -114,15 +119,25 @@ function loginHeaders(): Record<string, string> {
  * POST the account password to /api/auth/login for the signed-in username and
  * refresh the stored account wrap from the response. Tokens are NOT stored
  * here - the callers decide what a successful step means for the session.
+ *
+ * The username alone does not name the account: deleting an account frees its
+ * name, so the password may sign in to a different account registered under it
+ * since. Its key cannot read this device's data, and adopting its session
+ * would push the previous account's changes to it. So the step stops at
+ * `account_mismatch`, before anything is stored, when the server answers for
+ * another account id. The 2FA step needs no check of its own: its challenge
+ * token is bound to the account this step already compared.
  */
 async function signInStep(password: string): Promise<SignInStepResult> {
   const credentialsRaw = localStorage.getItem(CREDENTIALS_KEY);
   if (!credentialsRaw) return { kind: 'error', message: 'Missing credentials' };
 
   let username: string;
+  let storedUserId: string | undefined;
   try {
     const parsed = JSON.parse(credentialsRaw);
     username = parsed.user_profile?.username;
+    storedUserId = parsed.user_profile?.id;
     if (!username) return { kind: 'error', message: 'Missing username' };
   } catch {
     return { kind: 'error', message: 'Corrupted credentials' };
@@ -159,6 +174,11 @@ async function signInStep(password: string): Promise<SignInStepResult> {
   }
 
   const { data } = body;
+  const accountId = data?.user?.id ?? data?.userId;
+  if (storedUserId && accountId && accountId !== storedUserId) {
+    logger.warn('Sign-in answered for a different account than this device holds');
+    return { kind: 'account_mismatch' };
+  }
   const wrapStored = storeAccountWrap(data);
 
   if (data?.twoFactorRequired) {
@@ -385,10 +405,12 @@ export async function refreshAccountWrap(
   | { kind: 'refreshed' }
   | { kind: 'invalid_password' }
   | { kind: 'locked'; retryAfter: number }
+  | { kind: 'account_mismatch' }
   | { kind: 'error' }
 > {
   const step = await signInStep(password);
   if (step.kind === 'invalid_password') return { kind: 'invalid_password' };
+  if (step.kind === 'account_mismatch') return { kind: 'account_mismatch' };
   if (step.kind === 'locked') return { kind: 'locked', retryAfter: step.retryAfter };
   if (step.kind === 'error') return { kind: 'error' };
 

@@ -826,6 +826,7 @@
         username={$authStore.username ?? ''}
         onReAuth={reAuthenticate}
         onVerifyTotp={verifyTotpForReauth}
+        onSignOut={() => authStore.logout()}
       />
       <InitialSyncBanner />
     </div>
@@ -833,6 +834,7 @@
       username={$authStore.username ?? ''}
       onReAuth={reAuthenticate}
       onVerifyTotp={verifyTotpForReauth}
+      onSignOut={() => authStore.logout()}
     />
     {@render children()}
     <Toaster />

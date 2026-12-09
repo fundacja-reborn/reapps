@@ -2,7 +2,7 @@
   @component
   Non-dismissible banner shown when the user's session has expired.
   Displays at the top of the page and opens a re-auth modal on click.
-  Does NOT trigger logout — preserves master key in RAM (offline-first).
+  Does NOT trigger logout - preserves master key in RAM (offline-first).
 
   The modal handles the full re-auth flow, including the 2FA second step
   when the account has two-factor authentication enabled.
@@ -19,7 +19,8 @@
     username = '',
     visible = false,
     onReAuth,
-    onVerifyTotp
+    onVerifyTotp,
+    onSignOut
   } = $props<{
     username?: string;
     visible?: boolean;
@@ -27,6 +28,8 @@
     onReAuth?: (password: string) => Promise<ReAuthResult>;
     /** Submit the challenge token + TOTP / recovery code after `two_factor_required`. */
     onVerifyTotp?: (challengeToken: string, code: string) => Promise<ReAuthResult>;
+    /** Sign out of this device - offered when the username now belongs to another account. */
+    onSignOut?: () => Promise<void> | void;
   }>();
 
   let modalOpen = $state(false);
@@ -66,4 +69,5 @@
   {username}
   onSubmitPassword={onReAuth}
   onSubmitTotp={onVerifyTotp}
+  {onSignOut}
 />

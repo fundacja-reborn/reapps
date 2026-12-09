@@ -44,6 +44,10 @@ interface ReAuthResponseBody {
 		/** The account's password-wrapped master key, as the server holds it now. */
 		encryptedMasterKey?: string;
 		masterKeySalt?: string;
+		/** The signed-in account (password step without 2FA). */
+		user?: { id?: string };
+		/** The account the password was checked for (password step, 2FA pending). */
+		userId?: string;
 	};
 }
 
@@ -72,6 +76,7 @@ type SignInStepResult =
 	| { kind: 'two_factor_required'; challengeToken: string; wrapStored: boolean }
 	| { kind: 'invalid_password' }
 	| { kind: 'locked'; retryAfter: number }
+	| { kind: 'account_mismatch' }
 	| { kind: 'error'; message?: string };
 
 // Use globalThis to ensure true singleton across hot reloads
@@ -840,6 +845,9 @@ export class AuthOperationsService {
 			if (fresh.kind === 'locked') {
 				return { kind: 'server_locked', retryAfter: fresh.retryAfter };
 			}
+			// Not a wrong password: no retry delay. The unlock screen says why and
+			// points at "Sign out".
+			if (fresh.kind === 'account_mismatch') return { kind: 'account_mismatch' };
 			if (fresh.kind === 'refreshed') {
 				result = await this.unlockE2E(password);
 				if (result.success) return { kind: 'ok' };
@@ -1264,10 +1272,12 @@ export class AuthOperationsService {
 		| { kind: 'refreshed' }
 		| { kind: 'invalid_password' }
 		| { kind: 'locked'; retryAfter: number }
+		| { kind: 'account_mismatch' }
 		| { kind: 'error' }
 	> {
 		const step = await this.signInStep(password);
 		if (step.kind === 'invalid_password') return { kind: 'invalid_password' };
+		if (step.kind === 'account_mismatch') return { kind: 'account_mismatch' };
 		if (step.kind === 'locked') return { kind: 'locked', retryAfter: step.retryAfter };
 		if (step.kind === 'error') return { kind: 'error' };
 
@@ -1313,6 +1323,14 @@ export class AuthOperationsService {
 	 * and refresh the stored account wrap from the response. The token is NOT
 	 * stored here - the callers decide what a successful step means for the
 	 * session.
+	 *
+	 * The username alone does not name the account: deleting an account frees
+	 * its name, so the password may sign in to a different account registered
+	 * under it since. Its key cannot read this device's data, and adopting its
+	 * session would push the previous account's changes to it. So the step
+	 * stops at `account_mismatch`, before anything is stored, when the server
+	 * answers for another account id. The 2FA step needs no check of its own:
+	 * its challenge token is bound to the account this step already compared.
 	 */
 	private async signInStep(password: string): Promise<SignInStepResult> {
 		if (!browser) return { kind: 'error', message: 'Not in browser' };
@@ -1321,9 +1339,11 @@ export class AuthOperationsService {
 		if (!credentials) return { kind: 'error', message: 'Missing credentials' };
 
 		let username: string;
+		let storedUserId: string | undefined;
 		try {
 			const parsed = JSON.parse(credentials);
 			username = parsed.user_profile?.username;
+			storedUserId = parsed.user_profile?.id;
 			if (!username) return { kind: 'error', message: 'Missing username' };
 		} catch {
 			return { kind: 'error', message: 'Corrupted credentials' };
@@ -1362,6 +1382,11 @@ export class AuthOperationsService {
 		if (!res.ok || !body?.success) return { kind: 'error', message: body?.error };
 
 		const { data } = body;
+		const accountId = data?.user?.id ?? data?.userId;
+		if (storedUserId && accountId && accountId !== storedUserId) {
+			logger.warn('Sign-in answered for a different account than this device holds');
+			return { kind: 'account_mismatch' };
+		}
 		const wrapStored = this.storeAccountWrap(data);
 
 		if (data?.twoFactorRequired) {
