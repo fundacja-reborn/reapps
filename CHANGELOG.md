@@ -1,3 +1,11 @@
+## 0.65.2 (2026-12-09)
+
+### 🩹 Fixes
+
+- **auth:** never adopt another account when signing in again ([#758](https://github.com/fundacja-reborn/reapps/pull/758))
+- **notes:** phone side panels clear the gesture bar, reminder icon ([#760](https://github.com/fundacja-reborn/reapps/pull/760), [#669](https://github.com/fundacja-reborn/reapps/issues/669))
+- **ui:** translate default dialog buttons and screen-reader labels ([#759](https://github.com/fundacja-reborn/reapps/pull/759))
+
 ## 0.65.1 (2026-12-09)
 
 ### 🩹 Fixes
