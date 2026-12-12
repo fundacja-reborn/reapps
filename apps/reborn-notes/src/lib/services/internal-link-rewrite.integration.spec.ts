@@ -8,6 +8,8 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 /** In-memory note store the mocked NoteService writes to. */
 const notes = new Map<string, { id: string; title: string; content: string; folderId?: string }>();
 let idCounter = 0;
+/** Version snapshots the importer takes before overwriting a note. */
+const snapshots: Array<{ id: string; content: string }> = [];
 
 vi.mock('$app/environment', () => ({ browser: true }));
 
@@ -51,6 +53,10 @@ vi.mock('./note.service', () => ({
       n.title = title;
       n.content = content;
     }
+  },
+  saveBaselineSnapshot: async (id: string) => {
+    const n = notes.get(id);
+    if (n) snapshots.push({ id, content: n.content });
   }
 }));
 
@@ -98,6 +104,7 @@ function input(name: string, relativePath: string, body: string): ImportFolderIn
 
 beforeEach(() => {
   notes.clear();
+  snapshots.length = 0;
   idCounter = 0;
 });
 
@@ -163,6 +170,31 @@ describe('importFolder inter-note link rewriting', () => {
     expect(r2.linksRewritten).toBe(1);
     const idA = r2.pathToNoteId['vault/a.md'];
     expect(notes.get(idA)?.content).toBe(`Go [B](note:${idB}) now.`);
+  });
+
+  it('keeps the overwritten text in the history, and takes no snapshot for an unchanged file', async () => {
+    const r1 = await importFolder(files(), 'overwrite');
+    const idA = r1.pathToNoteId['vault/a.md'];
+    // The user edits the note in the app...
+    notes.get(idA)!.content = 'Edited in the app.';
+
+    // ...then the file changes on disk, and folder sync overwrites the note.
+    const r2 = await importFolder(
+      [
+        input('a.md', 'vault/a.md', '---\ntitle: A\n---\nNew on disk.'),
+        input('b.md', 'vault/b.md', '---\ntitle: B\n---\nHi.')
+      ],
+      'overwrite',
+      undefined,
+      { pathManifest: r1.pathToNoteId }
+    );
+
+    expect(r2.duplicatesOverwritten).toBe(1);
+    expect(r2.duplicatesUnchanged).toBe(1);
+    expect(notes.get(idA)?.content).toBe('New on disk.');
+    // The app edit went into the history before the file replaced it; b was
+    // unchanged, so nothing was written and nothing snapshotted.
+    expect(snapshots).toEqual([{ id: idA, content: 'Edited in the app.' }]);
   });
 
   it('preserves a #heading fragment as a note anchor (encoded path link)', async () => {

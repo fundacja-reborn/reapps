@@ -35,7 +35,9 @@ import {
   encodeFolderMetadata,
   isValidAppearancePatch,
   mergeFolderAppearance,
-  readFolderAppearance
+  readFolderAppearance,
+  readFolderSyncMarker,
+  withFolderSyncMarker
 } from './folder-metadata';
 import { decodeNoteMetadata, encodeNoteMetadata } from './note-metadata';
 import { newArchivedAt, readArchivedAt, withArchivedAt } from './archive-marker';
@@ -72,7 +74,7 @@ const undecryptableMetadata = createUndecryptableRowCache();
 
 async function decodeBundleFields(
   enc: FolderEncrypted
-): Promise<{ color?: string; icon?: string; archived_at?: string }> {
+): Promise<{ color?: string; icon?: string; archived_at?: string; folder_sync?: boolean }> {
   if (!enc.metadata_encrypted) return {};
   if (undecryptableMetadata.has(enc.id, enc.updated_at)) return {};
   const bundle = await decodeFolderMetadata(cryptoManager, enc.metadata_encrypted);
@@ -82,7 +84,11 @@ async function decodeBundleFields(
   }
   undecryptableMetadata.clear(enc.id);
   const archivedAt = readArchivedAt(bundle);
-  return { ...readFolderAppearance(bundle), ...(archivedAt ? { archived_at: archivedAt } : {}) };
+  return {
+    ...readFolderAppearance(bundle),
+    ...(archivedAt ? { archived_at: archivedAt } : {}),
+    ...(readFolderSyncMarker(bundle) ? { folder_sync: true } : {})
+  };
 }
 
 // The name is the folder's ONLY ciphertext: structure (parent_id), ordering and
@@ -267,6 +273,45 @@ export async function setFolderArchived(id: string, archived: boolean): Promise<
   const metadata_encrypted = await encodeFolderMetadata(
     cryptoManager,
     withArchivedAt(decoded ?? {}, archived ? newArchivedAt() : undefined)
+  );
+  await folderStore.save({
+    ...existing,
+    metadata_encrypted,
+    updated_at: new Date().toISOString(),
+    sync_status: 'pending'
+  });
+  pushFolderUpdate(id, { metadata_encrypted });
+  return true;
+}
+
+/**
+ * Set or remove the folder sync marker: a device mirrors a directory on its
+ * disk into this folder (FolderSensitiveMetadata.folder_sync). Only the folder
+ * sync service calls this - after a run on the linked device, and when that
+ * device unlinks the directory. Other devices read the marker to tell the
+ * user that notes in the folder are copies of files.
+ *
+ * Zero Knowledge: the bundle keeps its padded length (the marker is always
+ * counted in the sizing), so the server sees one more folder metadata update,
+ * like a color change, and cannot tell a synced folder from any other.
+ *
+ * Returns false when nothing changed (already in that state, or the bundle
+ * cannot be read and there is nothing to remove).
+ */
+export async function setFolderSyncMarker(id: string, on: boolean): Promise<boolean> {
+  if (!cryptoManager.isInitialized()) {
+    throw new Error('[E2E] setFolderSyncMarker called without master key loaded');
+  }
+  const existing = await folderStore.get(id);
+  if (!existing) return false;
+  const decoded = await decodeFolderMetadata(cryptoManager, existing.metadata_encrypted);
+  if (decoded && readFolderSyncMarker(decoded) === on) return false;
+  // An undecryptable bundle (other key epoch) holds no marker this device can
+  // remove; setting one replaces it (null -> {}), as a new color choice does.
+  if (!decoded && !on) return false;
+  const metadata_encrypted = await encodeFolderMetadata(
+    cryptoManager,
+    withFolderSyncMarker(decoded ?? {}, on)
   );
   await folderStore.save({
     ...existing,

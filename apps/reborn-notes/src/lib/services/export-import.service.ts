@@ -1860,6 +1860,15 @@ async function writeResolvedNote(args: {
       return { outcome: 'unchanged', noteId: target.noteId };
     }
   }
+  // Keep the note's current text in its version history before the file
+  // replaces it: folder sync runs unattended and wins over an edit made in
+  // the app, and a manual "overwrite" import should be undoable too. Copies
+  // the stored ciphertext, skipped when that state is already a version
+  // (local or on the server). Best-effort: a failed snapshot must not stop
+  // the import, which never kept a copy before.
+  await NoteService.saveBaselineSnapshot(target.noteId).catch((e: unknown) =>
+    logger.warn(`Import: version snapshot before overwrite failed (${target.noteId})`, e)
+  );
   await NoteService.updateNote(target.noteId, target.title, content, {
     updatedAt: modifiedAt ?? new Date().toISOString(),
     skipSync: true

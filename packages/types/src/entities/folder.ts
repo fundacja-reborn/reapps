@@ -15,11 +15,19 @@ import type { SyncableEncryptedEntity } from '../base';
  * archive; nothing is moved, so restoring is removing the marker. The plain
  * `is_archived` column on folders is NOT used for this (it is unused legacy
  * and visible to the server).
+ *
+ * Folder sync: `folder_sync` is true while a device mirrors a directory on
+ * its disk into this folder (re/notes live folder sync). The link itself (the
+ * directory handle and the file-to-note manifest) never leaves that device;
+ * this flag is what tells the other devices that notes in the folder are
+ * copies of files and can be replaced when a file changes. Set by the linked
+ * device after a run, removed when it unlinks the directory.
  */
 export interface FolderSensitiveMetadata {
   color?: string;
   icon?: string;
   archived_at?: string;
+  folder_sync?: boolean;
 }
 
 export interface FolderDecrypted {
@@ -32,6 +40,8 @@ export interface FolderDecrypted {
   icon?: string;
   /** The folder's own archive marker from `metadata_encrypted`. */
   archived_at?: string;
+  /** Folder sync marker from `metadata_encrypted` (see FolderSensitiveMetadata). */
+  folder_sync?: boolean;
   order_index: number;
   is_archived: boolean;
   created_at: string;

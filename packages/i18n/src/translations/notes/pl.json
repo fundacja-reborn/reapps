@@ -377,6 +377,7 @@
     "sync_now": "Synchronizuj teraz",
     "sync_done": "Folder zsynchronizowany",
     "synced_folder": "Folder synchronizowany",
+    "synced_note_notice": "Kopia pliku z synchronizowanego folderu „{folder}” na dysku. Gdy plik się zmieni, notatka się zaktualizuje, a wcześniejsza wersja zostanie w historii wersji.",
     "subfolders": "Podfoldery",
     "rename": "Zmień nazwę",
     "folder_actions": "Akcje folderu",

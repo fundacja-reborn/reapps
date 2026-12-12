@@ -77,6 +77,7 @@
   import SharesList from '$lib/components/shares/SharesList.svelte';
   import ShareDetailPanel from '$lib/components/shares/ShareDetailPanel.svelte';
   import ArchivedNoteBar from '$lib/components/archive/ArchivedNoteBar.svelte';
+  import FolderSyncedNoteBar from '$lib/components/editor/FolderSyncedNoteBar.svelte';
   import { archiveNote, restoreNote, restoreFolder } from '$lib/services/archive-actions';
   import type { ArchiveRoot } from '$lib/utils/archive-scope';
 
@@ -2998,6 +2999,14 @@
             <div class="relative flex flex-1 flex-col min-h-0">
               <!-- Scrollable: metadata + content scroll away -->
               <div bind:this={mobileScrollContainer} class="flex flex-1 flex-col overflow-y-auto">
+                <!-- Scrolls away with the note: a permanent line, often on many
+                     notes, must not keep a phone's screen space. Above the
+                     title sentinel, so the header title shows up when the
+                     title block reaches the top, as on any other note. -->
+                {#if $activeNoteId && !activeTrash && !detailMenuNote?.is_trashed}
+                  <FolderSyncedNoteBar noteId={$activeNoteId} folderId={noteDetailService.folderId} />
+                {/if}
+
                 <div bind:this={mobileTitleSentinel} class="h-0 w-0 shrink-0"></div>
 
                 <NoteMetadataBar
@@ -3355,6 +3364,10 @@
               bind:this={desktopEditorScrollContainer}
               class="flex flex-1 flex-col min-h-0 overflow-y-auto"
             >
+              {#if $activeNoteId && !activeTrash && !detailMenuNote?.is_trashed}
+                <FolderSyncedNoteBar noteId={$activeNoteId} folderId={noteDetailService.folderId} />
+              {/if}
+
               <div bind:this={desktopTitleSentinel} class="h-0 w-0 shrink-0"></div>
 
               <NoteMetadataBar

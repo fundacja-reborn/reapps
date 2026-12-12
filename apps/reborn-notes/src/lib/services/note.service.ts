@@ -925,8 +925,9 @@ export async function saveVersionSnapshot(noteId: string): Promise<void> {
 
 /**
  * Snapshot a note's PRE-EDIT (pristine) state as a version, on the first edit of
- * an editing session. Unlike `saveVersionSnapshot`, it reconciles with the
- * server FIRST.
+ * an editing session - and, for the same reason, right before an import
+ * (folder sync, "overwrite" import) replaces a note's text with a file's.
+ * Unlike `saveVersionSnapshot`, it reconciles with the server FIRST.
  *
  * Why: version history is lazy (no longer pulled during sync - guideline 36), so
  * on a cold start the LOCAL history store is empty even for a note that already

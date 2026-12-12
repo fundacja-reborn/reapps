@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { FolderEncrypted } from '@reborn/types';
 
 // ── Module mocks ─────────────────────────────────────────────────────────
-// setFolderArchived / getFolderTree against an in-memory folder store and a
+// setFolderArchived / setFolderSyncMarker / getFolderTree against an in-memory folder store and a
 // length-preserving fake cipher (tagged, so a foreign value fails to decrypt
 // like AES-GCM under the wrong key). Sync pushes are spies.
 
@@ -58,7 +58,7 @@ vi.mock('$lib/services/note-index.svelte', () => ({ noteIndex: { patch: vi.fn() 
 vi.mock('$lib/utils/app-settings', () => ({ getSetting: async () => 'alphabetical' }));
 
 // Imported AFTER the mocks (TDZ - see folder-delete-progress.spec.ts).
-const { setFolderArchived, setFolderAppearance, getFolderTree } = await import(
+const { setFolderArchived, setFolderAppearance, setFolderSyncMarker, getFolderTree } = await import(
   './folder.service'
 );
 const { decodeFolderMetadata, encodeFolderMetadata } = await import('./folder-metadata');
@@ -198,5 +198,80 @@ describe('getFolderTree - archive marker', () => {
     const tree = await getFolderTree();
 
     for (const f of tree) expect(f.archived_at).toBeUndefined();
+  });
+});
+
+describe('setFolderSyncMarker', () => {
+  it('sets the marker in the encrypted bundle and pushes only the ciphertext', async () => {
+    seedFolder('f1');
+
+    expect(await setFolderSyncMarker('f1', true)).toBe(true);
+
+    expect(await bundleOf('f1')).toEqual({ folder_sync: true });
+    const row = foldersById.get('f1')!;
+    expect(row.sync_status).toBe('pending');
+    expect(row).not.toHaveProperty('folder_sync');
+    expect(pushFolderUpdateSpy).toHaveBeenCalledWith('f1', {
+      metadata_encrypted: row.metadata_encrypted
+    });
+  });
+
+  it('hides the state: a synced folder has the same bundle length as any other', async () => {
+    seedFolder('f1');
+    await setFolderAppearance('f1', { color: 'red' });
+    const plain = foldersById.get('f1')!.metadata_encrypted!.length;
+
+    await setFolderSyncMarker('f1', true);
+    expect(foldersById.get('f1')!.metadata_encrypted!.length).toBe(plain);
+
+    await setFolderSyncMarker('f1', false);
+    expect(foldersById.get('f1')!.metadata_encrypted!.length).toBe(plain);
+  });
+
+  it('keeps appearance, archive and unknown fields; removing takes only the marker', async () => {
+    seedFolder('f1', {
+      metadata_encrypted: await encodeFolderMetadata(cryptoManager, {
+        color: 'red',
+        archived_at: '2026-11-13T09:27:41.123Z',
+        pinned: true
+      })
+    });
+
+    await setFolderSyncMarker('f1', true);
+    expect(await bundleOf('f1')).toEqual({
+      color: 'red',
+      archived_at: '2026-11-13T09:27:41.123Z',
+      pinned: true,
+      folder_sync: true
+    });
+
+    expect(await setFolderSyncMarker('f1', false)).toBe(true);
+    expect(await bundleOf('f1')).toEqual({
+      color: 'red',
+      archived_at: '2026-11-13T09:27:41.123Z',
+      pinned: true
+    });
+  });
+
+  it('is a no-op when already in the requested state, or the folder is gone', async () => {
+    seedFolder('f1');
+    expect(await setFolderSyncMarker('f1', false)).toBe(false);
+    await setFolderSyncMarker('f1', true);
+    pushFolderUpdateSpy.mockClear();
+
+    expect(await setFolderSyncMarker('f1', true)).toBe(false);
+    expect(await setFolderSyncMarker('missing', true)).toBe(false);
+    expect(pushFolderUpdateSpy).not.toHaveBeenCalled();
+  });
+
+  it('getFolderTree exposes the marker on the folder', async () => {
+    seedFolder('synced');
+    seedFolder('plain');
+    await setFolderSyncMarker('synced', true);
+
+    const byId = new Map((await getFolderTree()).map((f) => [f.id, f]));
+
+    expect(byId.get('synced')!.folder_sync).toBe(true);
+    expect(byId.get('plain')!.folder_sync).toBeUndefined();
   });
 });

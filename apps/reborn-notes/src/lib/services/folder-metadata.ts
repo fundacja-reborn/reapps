@@ -1,13 +1,14 @@
 /**
  * Codec for a folder's `metadata_encrypted` bundle (FolderSensitiveMetadata:
- * appearance color + icon, archive marker).
+ * appearance color + icon, archive marker, folder sync marker).
  *
  * Zero Knowledge: the bundle is one AES-GCM ciphertext. AES-GCM does not hide
  * the plaintext length, and with closed sets of short keys the length alone
  * would narrow down which color/icon a folder has ("red" vs "violet",
  * "house" vs "graduation-cap") or whether it is archived. The JSON is
  * therefore padded to a fixed block (`_pad` filler, see metadata-padding.ts)
- * before encryption, sized as if the archive marker were always present, so
+ * before encryption, sized as if the archive and folder sync markers were
+ * always present, so
  * every bundle the app writes today has the same ciphertext length and the
  * server learns only that a folder has a bundle at all.
  *
@@ -35,16 +36,17 @@ export type FolderMetadataBundle = FolderSensitiveMetadata & { [field: string]: 
 
 /**
  * Padding block in UTF-8 bytes. The largest bundle the app writes today
- * (longest color and icon keys plus the archive marker) is ~100 bytes, so one
- * block holds it; a larger bundle from a newer version steps up by whole
- * blocks.
+ * (longest color and icon keys plus the archive and folder sync markers) is
+ * ~120 bytes, so one block holds it; a larger bundle from a newer version
+ * steps up by whole blocks.
  */
 export const FOLDER_METADATA_BLOCK_BYTES = 128;
 
 /**
- * The bundle with the archive marker always counted - the size the padding is
- * computed from, so archiving or restoring a folder never moves its bundle
- * across a block boundary. Never encrypted.
+ * The bundle with the archive and folder sync markers always counted - the
+ * size the padding is computed from, so archiving a folder, or linking a disk
+ * directory to it, never moves its bundle across a block boundary. Never
+ * encrypted.
  */
 function sizingTwin(bundle: FolderMetadataBundle): FolderMetadataBundle {
   return {
@@ -52,7 +54,8 @@ function sizingTwin(bundle: FolderMetadataBundle): FolderMetadataBundle {
     archived_at:
       typeof bundle.archived_at === 'string' && bundle.archived_at.length > ARCHIVED_AT_SIZING.length
         ? bundle.archived_at
-        : ARCHIVED_AT_SIZING
+        : ARCHIVED_AT_SIZING,
+    folder_sync: true
   };
 }
 
@@ -99,6 +102,25 @@ export function readFolderAppearance(bundle: FolderMetadataBundle | null): Folde
   if (typeof bundle.color === 'string' && bundle.color.length <= 32) out.color = bundle.color;
   if (typeof bundle.icon === 'string' && bundle.icon.length <= 64) out.icon = bundle.icon;
   return out;
+}
+
+/** True when a device mirrors a disk directory into this folder (see FolderSensitiveMetadata). */
+export function readFolderSyncMarker(bundle: FolderMetadataBundle | null): boolean {
+  return bundle?.folder_sync === true;
+}
+
+/**
+ * The bundle with the folder sync marker set (`on`) or removed. Every other
+ * field, including unknown ones from a newer version, is kept.
+ */
+export function withFolderSyncMarker(
+  bundle: FolderMetadataBundle,
+  on: boolean
+): FolderMetadataBundle {
+  const next: FolderMetadataBundle = { ...bundle };
+  if (on) next.folder_sync = true;
+  else delete next.folder_sync;
+  return next;
 }
 
 /**

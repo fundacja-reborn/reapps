@@ -13,6 +13,9 @@ export const FolderDecryptedSchema = z.object({
   icon: z.string().max(64).optional(),
   // Archive marker from the encrypted bundle (ISO timestamp).
   archived_at: z.string().max(40).optional(),
+  // Folder sync marker from the encrypted bundle (a device mirrors a disk
+  // directory into this folder).
+  folder_sync: z.boolean().optional(),
   order_index: z.number().int().min(0),
   is_archived: z.boolean(),
   created_at: z.string().datetime(),
@@ -25,7 +28,7 @@ export const FolderEncryptedSchema = SyncableEncryptedEntitySchema.extend({
   // Both are valid wire representations of "no parent".
   parent_id: z.string().uuid().nullable().optional(),
   name_encrypted: z.string(),
-  metadata_encrypted: z.string().optional(), // FolderSensitiveMetadata (color, icon, archive marker)
+  metadata_encrypted: z.string().optional(), // FolderSensitiveMetadata (color, icon, archive and folder sync markers)
   order_index: z.number().int().min(0),
   is_archived: z.boolean()
 });
