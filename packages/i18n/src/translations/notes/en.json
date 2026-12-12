@@ -942,8 +942,7 @@
       "confirm_title": "{count, plural, one {Delete the note that can't be opened?} other {Delete # notes that can't be opened?}}",
       "confirm_desc": "{count, plural, one {It is deleted from the server for good. No device can open it, so you lose nothing you could read.} other {They are deleted from the server for good. No device can open them, so you lose nothing you could read.}}",
       "delete_failed": "Couldn't delete. Check your connection and try again.",
-      "others_ok": "Your other notes are fine and sync as usual. A backup gives you extra peace of mind.",
-      "backup_btn": "Make a backup"
+      "others_ok": "Your other notes are fine and sync as usual. A backup gives you extra peace of mind."
     },
     "initial": {
       "title": "Syncing your notes",

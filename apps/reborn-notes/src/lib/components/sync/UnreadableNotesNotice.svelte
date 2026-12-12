@@ -13,13 +13,15 @@
   Each note has its own "Delete" with a confirm; "Delete all" joins in from two
   notes on. A failed delete says so here and the note stays listed.
 
-  The closing line reassures that the other notes are fine and points to a
-  backup: automatic backup in the native apps, export on the web.
+  The closing line reassures that the other notes are fine and points to where
+  a backup is made, as menu paths built from the menu's own labels: Settings ->
+  Automatic backup (native apps only) and Settings -> Export & Import.
 
   The list comes from the notes pull (`$lib/services/unreadable-notes`).
 -->
 <script lang="ts">
-  import { AlertTriangle, Trash2, DatabaseBackup } from '@lucide/svelte';
+  import { AlertTriangle, Trash2, DatabaseBackup, FileDown } from '@lucide/svelte';
+  import { resolve } from '$app/paths';
   import { cryptoManager } from '@reborn/crypto';
   import { isolateInDirection, textDirection } from '@reborn/i18n';
   import { t, locale } from '$lib/stores/i18n.store';
@@ -28,7 +30,6 @@
   import { flattenFolderTree } from '$lib/utils/folder-helpers';
   import { formatSettingsDateTime } from '$lib/utils/date-format';
   import { formatByteSize } from '$lib/utils/byte-size';
-  import { goto } from '$lib/utils/navigation';
   import {
     unreadableNotes,
     readableTitle,
@@ -42,9 +43,16 @@
   const count = $derived($unreadableNotes.length);
   const folderById = $derived(new Map(flattenFolderTree($allFolders).map((f) => [f.id, f])));
 
-  // Automatic backup exists in the native builds only (guideline 71); the web
-  // makes a backup by export.
-  const backupPath = __REBORN_NATIVE__ ? '/settings/backup' : '/settings/import-export';
+  // Automatic backup exists in the native builds only (guideline 71); export
+  // works everywhere.
+  const showAutoBackup = __REBORN_NATIVE__;
+
+  // "Settings -> Export & Import" from the menu's own labels; the arrow turns
+  // in right-to-left text (guideline 12, Arabic).
+  function menuPath(section: string): string {
+    const arrow = $textDirection === 'rtl' ? ' ← ' : ' → ';
+    return $t('settings_page.title') + arrow + section;
+  }
 
   // Titles the loaded key still reads, tried once per row version: a failed
   // attempt is logged by CryptoManager, and the list is republished on every pull.
@@ -205,16 +213,28 @@
     <p class="ps-5 break-words text-muted-foreground">
       {$t('sync_status.unreadable.others_ok')}
     </p>
-    <div class="ps-5">
-      <button
-        type="button"
-        onclick={() => goto(backupPath)}
-        class="flex items-center gap-1.5 rounded-md bg-primary px-2.5 py-1 text-xs text-primary-foreground transition-colors hover:bg-primary/90"
-      >
-        <DatabaseBackup class="h-3.5 w-3.5" aria-hidden="true" />
-        {$t('sync_status.unreadable.backup_btn')}
-      </button>
-    </div>
+    <ul class="space-y-1 ps-5">
+      {#if showAutoBackup}
+        <li>
+          <a
+            href={resolve('/settings/backup')}
+            class="inline-flex items-start gap-1.5 font-medium text-foreground underline decoration-foreground/40 underline-offset-2 hover:decoration-foreground"
+          >
+            <DatabaseBackup class="mt-px h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <span>{menuPath($t('settings_page.backup.hub_title'))}</span>
+          </a>
+        </li>
+      {/if}
+      <li>
+        <a
+          href={resolve('/settings/import-export')}
+          class="inline-flex items-start gap-1.5 font-medium text-foreground underline decoration-foreground/40 underline-offset-2 hover:decoration-foreground"
+        >
+          <FileDown class="mt-px h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span>{menuPath($t('settings_page.export_import.title'))}</span>
+        </a>
+      </li>
+    </ul>
   </div>
 {/if}
 
