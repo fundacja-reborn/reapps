@@ -1,27 +1,33 @@
-node_modules
+# Build output and caches at any depth. A bare pattern matches only at the
+# root of the context, so apps/*/node_modules (with Vite's `.vite` cache),
+# apps/*/build, apps/*/.svelte-kit and packages/*/dist left by a build on the
+# host went through `COPY . .` into the deps stage, and the runtime stages copy
+# the whole /app from there: each image carried both apps' caches and the other
+# app's stale build (2026-12-12: 165 MB of a 206 MB context on a dev box).
+**/node_modules
 .nx/cache
 .nx/workspace-data
 .git
-.svelte-kit
-dist
+**/.svelte-kit
+**/dist
 tmp
-build
-coverage
+**/build
+**/coverage
 logs
-*.tsbuildinfo
-.DS_Store
+**/*.tsbuildinfo
+**/.DS_Store
 # Secrets at any depth: a bare pattern matches only at the root of the
 # context, so a nested apps/*/.env would otherwise reach the image.
 **/.env
 **/.env.*
 !.env.example
 
-# Cache pnpm/npm/yarn (gdy store-dir jest lokalny — potrafi mieć ~1 GB)
+# pnpm / npm / yarn caches (a local store-dir can reach ~1 GB)
 .pnpm-store
 .npm
 .yarn
 
-# Lokalne dane (na wypadek bind-mountów na hoście)
+# Local data (in case of bind mounts on the host)
 .postgres
 
 # Dev / IDE / CI
@@ -38,7 +44,7 @@ logs
 eslint.config.mjs
 knip.json
 
-# Dokumentacja i meta — nieużywane w runtime
+# Documentation and metadata - not used at runtime
 docs
 CHANGELOG.md
 README.md
@@ -63,7 +69,7 @@ Cargo.lock
 packages/desktop-shell/*
 !packages/desktop-shell/project.json
 
-# Infrastruktura buildu — kontekst nie potrzebuje siebie samego
+# Build infrastructure - the context does not need itself
 Dockerfile
 .dockerignore
 docker-compose*.yml
