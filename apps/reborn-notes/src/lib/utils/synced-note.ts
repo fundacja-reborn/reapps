@@ -23,6 +23,18 @@ export interface LocalFolderLink {
   noteIds: ReadonlySet<string>;
 }
 
+/** Where a note's file lives, as the notice puts it. */
+export interface SyncedSource {
+  /** The synced folder (the link's destination) the note is a copy from. */
+  folder: FolderWithChildren;
+  /**
+   * True when this device links the directory (the file is here); false when
+   * only the marker tells, so the file is on another device. The notice says
+   * "on this device" / "on another device" accordingly.
+   */
+  onThisDevice: boolean;
+}
+
 interface IndexedFolder {
   node: FolderWithChildren;
   parentId: string | undefined;
@@ -41,22 +53,23 @@ function indexTree(
 }
 
 /**
- * The synced folder (the link's destination) the note's file lives in, or
- * null when the note is not a file copy as far as this device can tell.
- * `tree` is the full folder tree, archived folders included.
+ * The synced folder (the link's destination) the note's file lives in, and
+ * whether that directory is linked on this device, or null when the note is
+ * not a file copy as far as this device can tell. `tree` is the full folder
+ * tree, archived folders included.
  */
 export function findSyncedSourceFolder(
   noteId: string,
   folderId: string | null | undefined,
   tree: readonly FolderWithChildren[],
   links: readonly LocalFolderLink[]
-): FolderWithChildren | null {
+): SyncedSource | null {
   const folders = indexTree(tree, undefined, new Map());
 
   for (const link of links) {
     if (!link.targetFolderId || !link.noteIds.has(noteId)) continue;
     const target = folders.get(link.targetFolderId);
-    if (target) return target.node;
+    if (target) return { folder: target.node, onThisDevice: true };
   }
 
   // Nearest marked folder up the chain. The visited set stops a corrupted
@@ -70,7 +83,7 @@ export function findSyncedSourceFolder(
       // Linked here, yet the manifest above did not list the note: it was
       // made in the app, and no file will replace it.
       if (links.some((l) => l.targetFolderId === markedId)) return null;
-      return current.node;
+      return { folder: current.node, onThisDevice: false };
     }
     current = current.parentId ? folders.get(current.parentId) : undefined;
   }
