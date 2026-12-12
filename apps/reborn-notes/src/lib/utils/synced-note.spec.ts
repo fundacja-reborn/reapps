@@ -32,8 +32,11 @@ const link = (targetFolderId: string | null, ids: string[]): LocalFolderLink => 
 
 describe('findSyncedSourceFolder', () => {
   it('another device: a note anywhere under a marked folder is a copy of its file', () => {
-    expect(findSyncedSourceFolder('n1', 'docs', tree, [])?.id).toBe('docs');
-    expect(findSyncedSourceFolder('n1', 'deep', tree, [])?.id).toBe('docs');
+    expect(findSyncedSourceFolder('n1', 'docs', tree, [])).toEqual({
+      folder: expect.objectContaining({ id: 'docs' }),
+      onThisDevice: false
+    });
+    expect(findSyncedSourceFolder('n1', 'deep', tree, [])?.folder.id).toBe('docs');
   });
 
   it('a note outside marked folders, or without a folder, is not', () => {
@@ -44,20 +47,26 @@ describe('findSyncedSourceFolder', () => {
 
   it('linked device: the manifest decides - a note made in the app is not a copy', () => {
     const links = [link('docs', ['n1'])];
-    expect(findSyncedSourceFolder('n1', 'guides', tree, links)?.id).toBe('docs');
+    expect(findSyncedSourceFolder('n1', 'guides', tree, links)).toEqual({
+      folder: expect.objectContaining({ id: 'docs' }),
+      onThisDevice: true
+    });
     expect(findSyncedSourceFolder('n2', 'guides', tree, links)).toBeNull();
   });
 
   it('linked device: a copy moved out of the folder is still replaced, so still marked', () => {
     const links = [link('docs', ['n1'])];
-    expect(findSyncedSourceFolder('n1', 'other', tree, links)?.id).toBe('docs');
+    expect(findSyncedSourceFolder('n1', 'other', tree, links)).toEqual({
+      folder: expect.objectContaining({ id: 'docs' }),
+      onThisDevice: true
+    });
   });
 
   it('works before the marker arrives: the manifest alone is enough', () => {
     const unmarked = [folder('docs', {}, [folder('guides')])];
-    expect(findSyncedSourceFolder('n1', 'guides', unmarked, [link('docs', ['n1'])])?.id).toBe(
-      'docs'
-    );
+    expect(
+      findSyncedSourceFolder('n1', 'guides', unmarked, [link('docs', ['n1'])])?.folder.id
+    ).toBe('docs');
   });
 
   it('ignores a link whose destination folder no longer exists', () => {
@@ -67,6 +76,9 @@ describe('findSyncedSourceFolder', () => {
   it('a marker of a folder linked from another device still counts here', () => {
     // This device links "other", not "docs": the docs note falls back to the marker.
     const links = [link('other', ['n9'])];
-    expect(findSyncedSourceFolder('n1', 'guides', tree, links)?.id).toBe('docs');
+    expect(findSyncedSourceFolder('n1', 'guides', tree, links)).toEqual({
+      folder: expect.objectContaining({ id: 'docs' }),
+      onThisDevice: false
+    });
   });
 });

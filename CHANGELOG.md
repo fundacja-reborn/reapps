@@ -1,3 +1,13 @@
+## 0.66.0 (2026-12-12)
+
+### 🚀 Features
+
+- **notes:** keep folder-synced notes safe to edit ([#764](https://github.com/fundacja-reborn/reapps/pull/764))
+
+### 🩹 Fixes
+
+- **notes:** an unreadable note no longer stalls the sync watermark ([#763](https://github.com/fundacja-reborn/reapps/pull/763))
+
 ## 0.65.2 (2026-12-09)
 
 ### 🩹 Fixes

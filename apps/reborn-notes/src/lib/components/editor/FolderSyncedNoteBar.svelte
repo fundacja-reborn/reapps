@@ -1,12 +1,14 @@
 <script lang="ts">
   /**
-   * Line under the editor header of a note that is a copy of a file in a
-   * synced folder (live folder sync, guideline 67). Disk wins: when the file
+   * Line above the title of a note that is a copy of a file in a synced
+   * folder (live folder sync, guideline 67). Disk wins: when the file
    * changes, the note is replaced and its previous text goes into the version
    * history. The line says so before the user edits, on every device - the
    * linked one knows from its file-to-note manifest, the others from the
    * folder sync marker in the folder's encrypted metadata (see
-   * utils/synced-note.ts).
+   * utils/synced-note.ts). It says where the file is, "on this device" or
+   * "on another device", so the folder is not taken for a folder made in the
+   * app, and a phone does not suggest the file is on the phone.
    *
    * A quiet, permanent line rather than a dialog on edit: a dialog would stop
    * every edit of a synced note, and people click such dialogs away unread.
@@ -41,7 +43,7 @@
   const folderName = $derived(
     source
       ? FIRST_STRONG_ISOLATE +
-          (source.decrypt_failed ? $t('folders.undecryptable') : source.name) +
+          (source.folder.decrypt_failed ? $t('folders.undecryptable') : source.folder.name) +
           POP_DIRECTIONAL_ISOLATE
       : ''
   );
@@ -53,6 +55,13 @@
     role="note"
   >
     <FolderSync class="mt-px h-3.5 w-3.5 shrink-0" />
-    <span class="min-w-0">{$t('folders.synced_note_notice', { values: { folder: folderName } })}</span>
+    <span class="min-w-0"
+      >{$t(
+        source.onThisDevice
+          ? 'folders.synced_note_notice_this_device'
+          : 'folders.synced_note_notice_other_device',
+        { values: { folder: folderName } }
+      )}</span
+    >
   </div>
 {/if}
