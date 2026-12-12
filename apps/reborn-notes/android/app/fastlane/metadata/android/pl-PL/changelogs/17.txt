@@ -1,0 +1,6 @@
+- Synchronizacja folderów: zanim plik zastąpi notatkę, edycja z aplikacji trafia do historii wersji; otwarta notatka od razu pokazuje nowy tekst
+- Synchronizacja nie pobiera już notatek od nowa, gdy jednej nie da się otworzyć; takie notatki można usunąć z listy
+- „Licencje open source” w Ustawienia → Linki
+- Aplikacja widzi siebie w aktywnych sesjach jako „Ta sesja”
+- Ponowne logowanie nie miesza już danych dwóch kont o tej samej nazwie
+- Panele nie kończą się pod paskiem gestów
