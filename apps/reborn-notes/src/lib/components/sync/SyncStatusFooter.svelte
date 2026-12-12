@@ -4,7 +4,9 @@
   Shows last sync time, pending changes count, and manual sync button.
   When session is expired, replaces normal content with a re-login prompt.
   Above it, only when the automatic backup stopped working (native builds),
-  the backup notice with the reason and the fix (BackupAttentionNotice).
+  the backup notice with the reason and the fix (BackupAttentionNotice), and
+  only when the server holds notes this account's key cannot read, the
+  unreadable-notes notice with a way to delete them (UnreadableNotesNotice).
 -->
 <script lang="ts">
   import {
@@ -28,6 +30,7 @@
   import { dateFormat, timeFormat } from '$lib/stores/app-settings.store';
   import { formatSyncTimestamp } from '$lib/utils/date-format';
   import BackupAttentionNotice from './BackupAttentionNotice.svelte';
+  import UnreadableNotesNotice from './UnreadableNotesNotice.svelte';
 
   // Automatic backup exists in the native builds only (guideline 71).
   const backupNotice = __REBORN_NATIVE__;
@@ -169,6 +172,9 @@
 >
   {#if backupNotice}
     <BackupAttentionNotice />
+  {/if}
+  {#if $syncStatus.status !== 'local_only'}
+    <UnreadableNotesNotice />
   {/if}
   {#if isSessionExpired}
     <div

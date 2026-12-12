@@ -24,6 +24,36 @@ export class CryptoNotReadyError extends Error {
 }
 
 /**
+ * True when a decryption error says the CIPHERTEXT was rejected: AES-GCM failed
+ * its authentication tag (`OperationError` - written under another key, or
+ * damaged), the decrypted bytes are not the expected JSON, or the value is not
+ * `iv:ciphertext` at all. Retrying such a value with the same key always fails
+ * the same way.
+ *
+ * Anything else - above all "CryptoManager not initialized" when the key was
+ * cleared mid-pull (lock, sign-out) - says nothing about the note and stays a
+ * transient failure for the caller. Walks the `cause` chain, since
+ * CryptoManager wraps the platform error in "Failed to decrypt data".
+ */
+export function isCiphertextRejection(error: unknown): boolean {
+  let current: unknown = error;
+  for (let depth = 0; depth < 6 && current; depth++) {
+    if (typeof current !== 'object') return false;
+    const { name, message, cause } = current as { name?: unknown; message?: unknown; cause?: unknown };
+    if (name === 'OperationError') return true;
+    if (
+      typeof message === 'string' &&
+      (message.startsWith('Failed to parse decrypted data as JSON') ||
+        message === 'Invalid encrypted value format')
+    ) {
+      return true;
+    }
+    current = cause;
+  }
+  return false;
+}
+
+/**
  * Decrypt the metadata_encrypted bundle into shadow indexes (is_pinned,
  * is_starred, tag ids). Throws on the two transient failure modes:
  *

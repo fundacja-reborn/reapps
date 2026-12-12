@@ -749,14 +749,80 @@ describe('notes-sync - regression (offline data loss)', () => {
     // call expression (not a comment mention) and look for try/catch/return.
     const callMatch = /await\s+extractShadowIndexes\s*\(/.exec(pullNotes);
     expect(callMatch).not.toBeNull();
-    const window = pullNotes.slice(callMatch!.index, callMatch!.index + 900);
+    const window = pullNotes.slice(callMatch!.index, callMatch!.index + 1600);
     expect(window).toMatch(/catch\s*\(/);
     // Skip path returns `null` from the map callback (pullNotes collects the
     // ids it actually wrote; skipped notes contribute null and are filtered).
-    // The catch also records the row as unaccounted so the watermark is held
-    // back (fix G) - the return-null skip still follows it.
+    // A transient failure (key not loaded) records the row as unaccounted so
+    // the watermark is held back (fix G); a rejected ciphertext is set aside
+    // for classification after the page. The return-null skip follows both.
     expect(window).toMatch(/unaccountedUpdatedAts\.push/);
+    expect(window).toMatch(/decryptFailures\.push/);
     expect(window).toMatch(/return null;/);
+  });
+
+  it('a note this account can never store does not hold the watermark (unreadable notes, 2026-12)', () => {
+    // A note written under another key (local-only mode, before audit 012 S6)
+    // used to cap the watermark at its row forever: every sync re-downloaded
+    // every newer note (536 of 708 on the reporter's account), silently.
+    const src = readSource('./notes-sync.service.ts');
+    const writePage = src.slice(
+      src.indexOf('async function writeNotesPage'),
+      src.indexOf('// ── Push helpers')
+    );
+    // Only a rejected ciphertext is a candidate; a missing key stays transient.
+    expect(writePage).toMatch(
+      /!\(err instanceof CryptoNotReadyError\) && isCiphertextRejection\(err\)/
+    );
+    // Permanent only while the key is loaded AND reads most of the page.
+    expect(writePage).toMatch(/cryptoManager\.isInitialized\(\) &&\s*\(await loadedKeyReadsPage\(/);
+    // Permanent failures are recorded, not counted as unaccounted.
+    const settle = writePage.slice(writePage.indexOf('if (decryptFailures.length > 0)'));
+    expect(settle).toMatch(/if \(permanent\)[\s\S]*?unreadable\.push/);
+    expect(settle).toMatch(/else[\s\S]*?unaccountedUpdatedAts\.push\(row\.updated_at\)/);
+    // Entries carry what the server row tells (dates, folder, trash, size).
+    expect(settle).toMatch(/unreadable\.push\(toUnreadableNote\(row\)\)/);
+    // A row the Encryption Guard rejects is recorded before saveMany, so the
+    // batch-failure cap is left for IndexedDB errors.
+    const guardIdx = writePage.indexOf('validateEncryptedPayload(note');
+    expect(guardIdx).toBeGreaterThan(-1);
+    expect(guardIdx).toBeLessThan(writePage.indexOf('notesToWrite.push(note)'));
+
+    const pullNotes = src.slice(
+      src.indexOf('async function pullNotes'),
+      src.indexOf('async function writeNotesPage')
+    );
+    // Recorded before the watermark moves; stored ids leave the list and a
+    // reconcile drops ids the server no longer has.
+    const recordIdx = pullNotes.indexOf(
+      'applyUnreadableNotesChange(userId, { unreadable, resolved: changed, serverIds: allIds })'
+    );
+    expect(recordIdx).toBeGreaterThan(-1);
+    expect(recordIdx).toBeLessThan(pullNotes.indexOf('writeWatermark(userId, nextWatermark)'));
+    expect(pullNotes).toMatch(/loadUnreadableNotes\(userId\)/);
+  });
+
+  it('clearing the watermark also forgets the unreadable notes', () => {
+    const src = readSource('./notes-sync.service.ts');
+    const fn = src.slice(
+      src.indexOf('export function clearNotesDeltaWatermark'),
+      src.indexOf('// Variant B orphan-delete gating')
+    );
+    expect(fn).toMatch(/clearUnreadableNotes\(\)/);
+  });
+
+  it('deleting unreadable notes is permanent and only drops what the server confirmed', () => {
+    const src = readSource('./notes-sync.service.ts');
+    const fn = src.slice(
+      src.indexOf('export async function deleteUnreadableNotes'),
+      src.indexOf('async function deleteVersionsRequest')
+    );
+    expect(fn).toMatch(/\?permanent=true/);
+    // One note or all of them, but only ids on the recorded list.
+    expect(fn).toMatch(/recorded\.filter\(\(id\) => only\.includes\(id\)\)/);
+    expect(fn).toMatch(/await ensureOk\(res,/);
+    expect(fn).toMatch(/resolved: deleted/);
+    expect(fn).toMatch(/if \(failed > 0\) throw/);
   });
 
   it('pullNotes batches note writes via saveMany, never per-note save (Android OOM)', () => {
