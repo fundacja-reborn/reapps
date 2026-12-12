@@ -2,5 +2,5 @@
 - Sync no longer re-downloads your notes when one cannot be opened; such notes are listed so you can delete them
 - Open source licenses in Settings → Links
 - The app shows up as "This session" in Active sessions
-- Signing in again no longer mixes the data of two accounts with the same username
+- Smaller fixes, such as translated confirmation dialogs
 - Panels no longer end under the gesture bar
