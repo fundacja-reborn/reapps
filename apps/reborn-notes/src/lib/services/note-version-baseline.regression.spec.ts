@@ -184,3 +184,39 @@ describe('note version history - no version push before the note exists on the s
     expect(silentIdx).toBeGreaterThan(chainIdx);
   });
 });
+
+/**
+ * Folder sync (guideline 67): a file on disk wins over an edit made in the
+ * app, but nothing may vanish without a trace. The importer snapshots a note
+ * before overwriting it, and the open editor neither keeps showing stale text
+ * nor saves it over the file's version unnoticed.
+ */
+describe('note version history - folder sync overwrites', () => {
+  it('the importer snapshots the stored note before overwriting it', () => {
+    const src = readSource('./export-import.service.ts');
+    const fn = sliceServiceFn(src, 'async function writeResolvedNote', '\n}\n');
+    const unchangedIdx = fn.search(/outcome:\s*'unchanged'/);
+    const snapshotIdx = fn.search(/NoteService\.saveBaselineSnapshot\(\s*target\.noteId\s*\)/);
+    const updateIdx = fn.search(/NoteService\.updateNote\(/);
+    // Not for an unchanged file (no write, nothing to keep), always before the write.
+    expect(snapshotIdx).toBeGreaterThan(unchangedIdx);
+    expect(updateIdx).toBeGreaterThan(snapshotIdx);
+    // Best-effort: a failed snapshot must not abort the import.
+    expect(fn).toMatch(/saveBaselineSnapshot\(\s*target\.noteId\s*\)\.catch\(/);
+  });
+
+  it('afterExternalWrite keeps typed text but snapshots the file version first, else refreshes', () => {
+    const method = sliceMethod(noteDetailSrc(), 'async afterExternalWrite(');
+    expect(method).toMatch(/!noteIds\.has\(id\)\)\s*return/);
+    const pendingIdx = method.search(/this\.hasPendingChanges\(\)/);
+    const snapshotIdx = method.search(/saveVersionSnapshot\(\s*id\s*\)/);
+    const refreshIdx = method.search(/this\.refreshFromStorage\(\)/);
+    expect(snapshotIdx).toBeGreaterThan(pendingIdx);
+    expect(refreshIdx).toBeGreaterThan(snapshotIdx);
+  });
+
+  it('refreshFromStorage re-arms the baseline when the stored text changed', () => {
+    const method = sliceMethod(noteDetailSrc(), 'async refreshFromStorage(');
+    expect(method).toMatch(/if\s*\(\s*textChanged\s*\)\s*this\.baselineCaptured\s*=\s*false/);
+  });
+});

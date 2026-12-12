@@ -122,10 +122,35 @@ class NoteDetailService {
     // key epoch). Keep the in-memory plaintext - it is the best copy there is.
     if (note.decrypt_failed) return;
 
+    const textChanged = this.title !== note.title || this.content !== note.content;
     if (this.title !== note.title) this.title = note.title;
     if (this.content !== note.content) this.content = note.content;
     const folderId = note.folder_id ?? null;
     if (this.folderId !== folderId) this.folderId = folderId;
+    // The stored text now comes from elsewhere (another device, a file on
+    // disk): the next edit snapshots it first, like the first edit after
+    // opening a note, so the history keeps it before the edit replaces it.
+    if (textChanged) this.baselineCaptured = false;
+  }
+
+  /**
+   * Folder sync has just rewritten stored notes from files on disk
+   * (`noteIds`: every note the run imported). When the open note is one of
+   * them, the editor shows the file's text. If the user is typing at that
+   * moment, their text stays (it is saved over the file's version, as with
+   * a server pull) - but the file's version goes into the history first, so
+   * nothing is lost without a trace.
+   */
+  async afterExternalWrite(noteIds: ReadonlySet<string>): Promise<void> {
+    const id = this.noteId;
+    if (!id || !noteIds.has(id)) return;
+    if (this.hasPendingChanges() || this.saveStatus === 'saving') {
+      await saveVersionSnapshot(id).catch((e) =>
+        logger.error('Failed to snapshot the version written from disk:', e)
+      );
+      return;
+    }
+    await this.refreshFromStorage();
   }
 
   /**

@@ -163,6 +163,22 @@ vi.mock('./export-import.service', () => ({
 const pushPendingItemsSpy = vi.fn(async () => {});
 vi.mock('./notes-sync.service', () => ({ pushPendingItems: pushPendingItemsSpy }));
 
+// Folder sync marker in the destination folder's encrypted metadata (other
+// devices read it), and the open note in the editor. Spies only: the real
+// writers are covered by their own specs.
+const setFolderSyncMarkerSpy = vi.fn<(id: string, on: boolean) => Promise<boolean>>(
+  async () => true
+);
+vi.mock('./folder.service', () => ({ setFolderSyncMarker: setFolderSyncMarkerSpy }));
+const flushPendingSaveSpy = vi.fn(async () => true);
+const afterExternalWriteSpy = vi.fn<(ids: ReadonlySet<string>) => Promise<void>>(async () => {});
+vi.mock('./note-detail.service.svelte', () => ({
+  noteDetailService: {
+    flushPendingSave: flushPendingSaveSpy,
+    afterExternalWrite: afterExternalWriteSpy
+  }
+}));
+
 // ── Fakes ────────────────────────────────────────────────────────────────
 
 type FakeDirOptions = {
@@ -228,6 +244,9 @@ beforeEach(() => {
   createSpy.mockClear();
   moveSpy.mockClear();
   pushPendingItemsSpy.mockClear();
+  setFolderSyncMarkerSpy.mockClear();
+  flushPendingSaveSpy.mockClear();
+  afterExternalWriteSpy.mockClear();
   refreshSpy.mockReset();
   vi.stubGlobal('window', { showDirectoryPicker: vi.fn() });
   vi.stubGlobal('document', { visibilityState: 'visible' });
@@ -516,6 +535,100 @@ describe('runFolderSync (in-app deletion)', () => {
 });
 
 // ── Add-folder flow ──────────────────────────────────────────────────────
+
+describe('folder sync marker and the open note', () => {
+  it('marks the destination folder after a run, so other devices know it mirrors a directory', async () => {
+    seedConfig({ id: 'a', target_folder_id: 'f1', handle: fakeDir('docs', ['a.md']) });
+    folderRows.push({ id: 'f1', name: 'Docs', parent_id: null });
+    const svc = await loadService();
+
+    await svc.runFolderSync('manual', 'a');
+
+    expect(setFolderSyncMarkerSpy).toHaveBeenCalledWith('f1', true);
+  });
+
+  it('writes the open note before importing and refreshes it with the imported ids after', async () => {
+    seedConfig({ id: 'a', target_folder_id: 'f1', handle: fakeDir('docs', ['a.md', 'b.md']) });
+    folderRows.push({ id: 'f1', name: 'Docs', parent_id: null });
+    const svc = await loadService();
+
+    await svc.runFolderSync('manual', 'a');
+
+    // Pending edits must be stored before the importer snapshots and
+    // overwrites a note, or they would be saved over the file's text later.
+    expect(flushPendingSaveSpy).toHaveBeenCalledTimes(1);
+    expect(flushPendingSaveSpy.mock.invocationCallOrder[0]).toBeLessThan(
+      afterExternalWriteSpy.mock.invocationCallOrder[0]
+    );
+    const ids = afterExternalWriteSpy.mock.calls[0][0];
+    expect([...ids].sort()).toEqual(['note:docs/a.md', 'note:docs/b.md']);
+  });
+
+  it('leaves the editor alone when nothing on disk changed', async () => {
+    seedConfig({
+      id: 'a',
+      target_folder_id: 'f1',
+      last_sync_at: '2030-01-01T00:00:00.000Z',
+      known_paths: ['docs/a.md'],
+      path_note_ids: { 'docs/a.md': 'n1' },
+      handle: fakeDir('docs', ['a.md'])
+    });
+    folderRows.push({ id: 'f1', name: 'Docs', parent_id: null });
+    noteRows.push({ id: 'n1' });
+    const svc = await loadService();
+
+    await svc.runFolderSync('manual', 'a');
+
+    expect(importCalls).toHaveLength(0);
+    expect(flushPendingSaveSpy).not.toHaveBeenCalled();
+    expect(afterExternalWriteSpy).not.toHaveBeenCalled();
+  });
+
+  it('projects the notes that are file copies into the status', async () => {
+    seedConfig({
+      id: 'a',
+      target_folder_id: 'f1',
+      path_note_ids: { 'docs/a.md': 'n1', 'docs/b.md': 'n2' },
+      handle: fakeDir('docs', ['a.md'])
+    });
+    const svc = await loadService();
+
+    await svc.refreshFolderSyncStatus();
+
+    expect([...get(svc.folderSyncStatus)[0].noteIds].sort()).toEqual(['n1', 'n2']);
+  });
+
+  it('removes the marker on unlink', async () => {
+    seedConfig({ id: 'a', target_folder_id: 'f1', handle: fakeDir('docs', []) });
+    const svc = await loadService();
+
+    await svc.unlinkFolder('a');
+
+    expect(setFolderSyncMarkerSpy).toHaveBeenCalledWith('f1', false);
+  });
+
+  it('keeps the marker when another link on this device still targets the folder', async () => {
+    seedConfig({ id: 'a', target_folder_id: 'f1', handle: fakeDir('docs', []) });
+    seedConfig({ id: 'b', target_folder_id: 'f1', handle: fakeDir('more-docs', []) });
+    const svc = await loadService();
+
+    await svc.unlinkFolder('a');
+
+    expect(setFolderSyncMarkerSpy).not.toHaveBeenCalled();
+  });
+
+  it('a failing marker write never breaks the run', async () => {
+    setFolderSyncMarkerSpy.mockRejectedValueOnce(new Error('offline'));
+    seedConfig({ id: 'a', target_folder_id: 'f1', handle: fakeDir('docs', ['a.md']) });
+    folderRows.push({ id: 'f1', name: 'Docs', parent_id: null });
+    const svc = await loadService();
+
+    await svc.runFolderSync('manual', 'a');
+
+    expect(get(svc.folderSyncStatus)[0].state).toBe('idle');
+    expect(rows[0].last_result?.imported).toBe(1);
+  });
+});
 
 describe('pickFolderToLink', () => {
   it('rejects a directory that is already linked (isSameEntry)', async () => {

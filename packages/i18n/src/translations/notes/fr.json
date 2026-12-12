@@ -377,6 +377,7 @@
     "sync_now": "Synchroniser maintenant",
     "sync_done": "Dossier synchronisé",
     "synced_folder": "Dossier synchronisé",
+    "synced_note_notice": "Copie d'un fichier du dossier synchronisé « {folder} » sur le disque. Quand le fichier change, cette note est mise à jour et la version précédente reste dans l'historique des versions.",
     "subfolders": "Sous-dossiers",
     "rename": "Renommer",
     "folder_actions": "Actions sur le dossier",

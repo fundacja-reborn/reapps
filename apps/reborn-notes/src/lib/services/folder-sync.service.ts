@@ -62,6 +62,8 @@ import {
   type ImportProgress
 } from './export-import.service';
 import { pushPendingItems } from './notes-sync.service';
+import { setFolderSyncMarker } from './folder.service';
+import { noteDetailService } from './note-detail.service.svelte';
 import { filterEntriesToSync } from './folder-sync-utils';
 import {
   folderSource,
@@ -143,6 +145,13 @@ export type FolderSyncConfigStatus = {
   autoSync: boolean;
   /** Rewrite inter-note Markdown links to `note:` links on import (opt-in). */
   rewriteLinks: boolean;
+  /**
+   * Ids of the notes that are copies of a file in this directory (the values
+   * of the record's file-to-note manifest). The editor's folder sync notice
+   * uses it on this device: a note the user created in the app inside the
+   * synced folder is not in it and is never replaced.
+   */
+  noteIds: ReadonlySet<string>;
   lastSyncAt: string | null;
   lastResult: FolderSyncConfigRecord['last_result'];
   progress: ImportProgress | null;
@@ -222,11 +231,17 @@ async function projectConfigStatus(cfg: FolderSyncConfigRecord): Promise<FolderS
     state: perm === 'granted' ? 'idle' : 'needs-permission',
     autoSync: cfg.auto_sync === 1,
     rewriteLinks: cfg.rewrite_links === 1,
+    noteIds: manifestNoteIds(cfg),
     lastSyncAt: cfg.last_sync_at,
     lastResult: cfg.last_result,
     progress: null,
     errorKey: null
   };
+}
+
+/** Ids of the notes this config's files map to (see FolderSyncConfigStatus.noteIds). */
+function manifestNoteIds(cfg: FolderSyncConfigRecord): ReadonlySet<string> {
+  return new Set(Object.values(cfg.path_note_ids ?? {}));
 }
 
 /** Recursively find a folder node by id in the decrypted tree. */
@@ -605,14 +620,39 @@ async function moveTargetToPath(
   return { ok: true, targetId };
 }
 
-/** Remove one link. Imported notes/folders/tags are left untouched. */
+/**
+ * Remove one link. Imported notes/folders/tags are left untouched; the
+ * destination folder loses its folder sync marker (unless another link on
+ * this device still targets it), so the other devices stop calling its notes
+ * copies of files. A device that still mirrors into the same folder sets the
+ * marker again on its next run.
+ */
 export async function unlinkFolder(configId: string): Promise<void> {
+  const cfg = await folderSyncStore.get(configId).catch(() => undefined);
   try {
     await folderSyncStore.delete(configId);
   } catch (e: unknown) {
     logger.warn('Failed to delete folder sync config', e);
   }
+  const targetId = cfg?.target_folder_id;
+  if (targetId) {
+    const stillLinked = (await readConfigs()).some((c) => c.target_folder_id === targetId);
+    if (!stillLinked) await setSyncMarker(targetId, false);
+  }
   await refreshFolderSyncStatus();
+}
+
+/**
+ * Set or remove the destination folder's folder sync marker (encrypted folder
+ * metadata), refreshing the folder store when it changed. Best-effort: a
+ * failure costs only the notice on the other devices, never the sync itself.
+ */
+async function setSyncMarker(folderId: string, on: boolean): Promise<void> {
+  try {
+    if (await setFolderSyncMarker(folderId, on)) await foldersStore.refresh();
+  } catch (e: unknown) {
+    logger.warn('Failed to update the folder sync marker', e);
+  }
 }
 
 /** Toggle automatic runs (focus + interval). Manual "Sync now" always works. */
@@ -746,6 +786,7 @@ async function syncOneConfig(
       patchStatus(cfg.id, {
         state: 'idle',
         targetFolderId: latest.target_folder_id ?? null,
+        noteIds: manifestNoteIds(latest),
         autoSync: latest.auto_sync === 1,
         lastSyncAt: latest.last_sync_at,
         lastResult: latest.last_result,
@@ -877,6 +918,11 @@ async function scanAndImport(
     // frontmatter doesn't carry them) would be unrecoverable data loss.
     // Stars / pins live in metadata_encrypted and survive regardless.
     //
+    // Write the open note's pending edits before the import may replace it:
+    // the importer snapshots a note's stored state into the version history
+    // before overwriting it, so the edits must be stored, not still waiting in
+    // the editor's debounce timer.
+    await noteDetailService.flushPendingSave();
     // Read content NOW, only for the changed set: web hands back the File it
     // already holds; native does a one-shot bridge read per file. This is where
     // the walk's laziness pays off - a no-op run materializes nothing.
@@ -905,6 +951,12 @@ async function scanAndImport(
 
   if (result && (result.imported > 0 || result.foldersCreated > 0 || result.tagsCreated > 0)) {
     await Promise.all([notesStore.refresh(), foldersStore.refresh(), tagsStore.refresh()]);
+  }
+  // The open note may be one the import just rewrote: show the file's text,
+  // or keep what the user is typing right now and put the file's version in
+  // the history first (see afterExternalWrite).
+  if (result && result.imported > 0) {
+    await noteDetailService.afterExternalWrite(new Set(Object.values(result.pathToNoteId)));
   }
 
   // Advance the watermark even when some files errored: per-file errors are
@@ -941,6 +993,10 @@ async function scanAndImport(
     }
   };
   await folderSyncStore.save(updated);
+  // Tell the other devices that this folder mirrors a disk directory. A no-op
+  // once set (one metadata read per run); a run on another device that
+  // unlinked meanwhile is corrected here on the next run.
+  await setSyncMarker(targetFolderId, true);
 
   logger.info('Folder sync run complete', {
     config: cfg.root_name,

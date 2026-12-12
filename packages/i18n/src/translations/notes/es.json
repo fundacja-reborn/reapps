@@ -377,6 +377,7 @@
     "sync_now": "Sincronizar ahora",
     "sync_done": "Carpeta sincronizada",
     "synced_folder": "Carpeta sincronizada",
+    "synced_note_notice": "Copia de un archivo de la carpeta sincronizada «{folder}» en el disco. Cuando el archivo cambia, esta nota se actualiza y la versión anterior queda en el historial de versiones.",
     "subfolders": "Subcarpetas",
     "rename": "Renombrar",
     "folder_actions": "Acciones de carpeta",

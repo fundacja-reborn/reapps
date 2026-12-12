@@ -8,6 +8,8 @@ import {
   mergeFolderAppearance,
   padFolderMetadataJson,
   readFolderAppearance,
+  readFolderSyncMarker,
+  withFolderSyncMarker,
   type FolderMetadataBundle,
   type FolderMetadataCrypto
 } from './folder-metadata';
@@ -66,6 +68,18 @@ describe('padFolderMetadataJson', () => {
       expect(byteLength(archived)).toBe(byteLength(active));
       expect(JSON.parse(archived).archived_at).toBe(at);
       expect(JSON.parse(active)).not.toHaveProperty('archived_at');
+    }
+  });
+
+  it('gives a synced folder the same length as any other, even the largest bundle', () => {
+    const longestColor = [...APPEARANCE_COLORS].sort((a, b) => b.length - a.length)[0];
+    const longestIcon = [...FOLDER_ICONS].sort((a, b) => b.length - a.length)[0];
+    const appearance: FolderMetadataBundle = { color: longestColor, icon: longestIcon };
+    const largest = withArchivedAt(appearance, '2026-11-13T09:27:41.123Z');
+    for (const bundle of [{}, largest]) {
+      const synced = padFolderMetadataJson(withFolderSyncMarker(bundle, true));
+      expect(byteLength(synced)).toBe(FOLDER_METADATA_BLOCK_BYTES);
+      expect(byteLength(padFolderMetadataJson(bundle))).toBe(FOLDER_METADATA_BLOCK_BYTES);
     }
   });
 
@@ -183,5 +197,25 @@ describe('compareFolderMetadataOnPull', () => {
   it('reports equal values as the same', () => {
     expect(compareFolderMetadataOnPull('iv:a', 'iv:a')).toBe('same');
     expect(compareFolderMetadataOnPull(undefined, null)).toBe('same');
+  });
+});
+
+describe('folder sync marker', () => {
+  it('reads only a literal true', () => {
+    expect(readFolderSyncMarker({ folder_sync: true })).toBe(true);
+    expect(readFolderSyncMarker({ folder_sync: 'yes' } as unknown as FolderMetadataBundle)).toBe(
+      false
+    );
+    expect(readFolderSyncMarker({})).toBe(false);
+    expect(readFolderSyncMarker(null)).toBe(false);
+  });
+
+  it('sets and removes the marker, keeping every other field', () => {
+    const bundle: FolderMetadataBundle = { color: 'red', future: 1 };
+    const on = withFolderSyncMarker(bundle, true);
+    expect(on).toEqual({ color: 'red', future: 1, folder_sync: true });
+    expect(withFolderSyncMarker(on, false)).toEqual({ color: 'red', future: 1 });
+    // The input is not mutated.
+    expect(bundle).toEqual({ color: 'red', future: 1 });
   });
 });
