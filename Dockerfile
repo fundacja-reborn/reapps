@@ -25,6 +25,14 @@ ENV DATABASE_URL="postgresql://dummy:dummy@localhost:5432/dummy" \
     NX_DAEMON=false
 COPY . .
 RUN pnpm install --frozen-lockfile
+# Each app's tsconfig.json extends its generated .svelte-kit/tsconfig.json, and
+# the root tsconfig.json references both apps, so Vite resolves both of them while
+# building either one ("Tsconfig not found .../reborn-task/.svelte-kit/..." in the
+# notes build). Generate both here, as CI does before its build step. The builds
+# used to pass only because .dockerignore let a .svelte-kit left on the host into
+# the context. `vite build` syncs its own app again with the stage's env.
+RUN cd apps/reborn-task && pnpm exec svelte-kit sync \
+    && cd ../reborn-notes && pnpm exec svelte-kit sync
 # @reborn/database ships as compiled dist (apps resolve via package.json main),
 # so it must be built explicitly before building the SvelteKit apps.
 RUN pnpm nx build @reborn/database
