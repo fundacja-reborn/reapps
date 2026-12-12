@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import {
   extractShadowIndexes,
   CryptoNotReadyError,
+  isCiphertextRejection,
   type ShadowIndexCryptoBackend
 } from './shadow-index-extractor';
 
@@ -58,5 +59,62 @@ describe('extractShadowIndexes', () => {
     });
     const empty = await extractShadowIndexes('iv:cipher', cryptoNoTags);
     expect(empty).toEqual({ is_pinned: false, is_starred: false, tagIds: [] });
+  });
+});
+
+describe('isCiphertextRejection', () => {
+  /** A real AES-GCM tag failure: encrypted under one key, decrypted under another. */
+  async function wrongKeyError(): Promise<unknown> {
+    const algo = { name: 'AES-GCM', length: 256 } as const;
+    const keyA = await crypto.subtle.generateKey(algo, false, ['encrypt', 'decrypt']);
+    const keyB = await crypto.subtle.generateKey(algo, false, ['encrypt', 'decrypt']);
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const ciphertext = await crypto.subtle.encrypt(
+      { name: 'AES-GCM', iv },
+      keyA,
+      new TextEncoder().encode('{"is_pinned":false}')
+    );
+    try {
+      await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, keyB, ciphertext);
+    } catch (e) {
+      return e;
+    }
+    throw new Error('decrypt under the wrong key unexpectedly succeeded');
+  }
+
+  it('recognises an AES-GCM rejection wrapped the way CryptoManager wraps it', async () => {
+    const platformError = await wrongKeyError();
+    // encryption.ts decryptData wraps it, CryptoManager.decrypt wraps that again.
+    const wrapped = new Error('Failed to decrypt data', {
+      cause: new Error('Failed to decrypt data', { cause: platformError })
+    });
+    expect(isCiphertextRejection(wrapped)).toBe(true);
+  });
+
+  it('recognises decrypted bytes that are not JSON and a value that is not iv:ciphertext', () => {
+    const notJson = new Error('Failed to decrypt data', {
+      cause: new Error('Failed to parse decrypted data as JSON', { cause: new SyntaxError('x') })
+    });
+    expect(isCiphertextRejection(notJson)).toBe(true);
+    expect(isCiphertextRejection(new Error('Invalid encrypted value format'))).toBe(true);
+  });
+
+  it('treats a missing key as transient - it says nothing about the note', () => {
+    expect(
+      isCiphertextRejection(new Error('CryptoManager not initialized with a master key'))
+    ).toBe(false);
+    expect(isCiphertextRejection(new CryptoNotReadyError())).toBe(false);
+    // Key cleared between the check and WebCrypto: a TypeError, not a rejection.
+    expect(
+      isCiphertextRejection(new Error('Failed to decrypt data', { cause: new TypeError('key') }))
+    ).toBe(false);
+  });
+
+  it('handles non-errors and stops on a cause cycle', () => {
+    expect(isCiphertextRejection(undefined)).toBe(false);
+    expect(isCiphertextRejection('OperationError')).toBe(false);
+    const a: { name: string; cause?: unknown } = { name: 'Error' };
+    a.cause = a;
+    expect(isCiphertextRejection(a)).toBe(false);
   });
 });

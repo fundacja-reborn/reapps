@@ -36,7 +36,20 @@ import type {
   SyncErrorCode
 } from '@reborn/types';
 import { cryptoManager, isEncryptedDataReadable } from '@reborn/crypto';
-import { extractShadowIndexes } from './shadow-index-extractor';
+import {
+  extractShadowIndexes,
+  CryptoNotReadyError,
+  isCiphertextRejection
+} from './shadow-index-extractor';
+import {
+  unreadableNotes,
+  loadedKeyReadsPage,
+  loadUnreadableNotes,
+  applyUnreadableNotesChange,
+  clearUnreadableNotes,
+  toUnreadableNote,
+  type UnreadableNote
+} from './unreadable-notes';
 import { get } from 'svelte/store';
 import { API_BASE } from '$lib/utils/api-base';
 import { singleFlight } from '$lib/utils/single-flight';
@@ -696,7 +709,11 @@ function writeWatermark(userId: string, iso: string): void {
     /* private mode / quota - delta just degrades to a full pull next time */
   }
 }
-/** Drop every account's delta watermark. Called from the logout/clear path. */
+/**
+ * Drop every account's delta watermark. Called from the logout/clear path.
+ * The unreadable-notes list goes with it: it describes the data set the
+ * watermark belongs to, and the full pull that follows checks every note again.
+ */
 export function clearNotesDeltaWatermark(): void {
   try {
     const keys: string[] = [];
@@ -708,6 +725,7 @@ export function clearNotesDeltaWatermark(): void {
   } catch {
     /* ignore */
   }
+  clearUnreadableNotes();
 }
 
 // Variant B orphan-delete gating: request the full id set (all_ids) only on the
@@ -738,7 +756,16 @@ async function pullNotes(): Promise<string[]> {
   // Ignore a stale watermark when IDB holds no notes (wiped but localStorage
   // survived) - force a full pull so we don't skip unchanged notes we don't have.
   const hasLocalNotes = (await noteStore.count()) > 0;
-  const since = hasLocalNotes ? readWatermark(userId) : null;
+  const storedWatermark = readWatermark(userId);
+  const since = hasLocalNotes ? storedWatermark : null;
+  if (!hasLocalNotes && storedWatermark) {
+    // A full pull re-downloads every note. Expected after a wiped database;
+    // anything else (a count that read an unavailable connection as empty)
+    // should show up in the console instead of passing as an ordinary sync.
+    logger.warn('Local notes table reads empty while a delta watermark exists - pulling every note');
+  }
+  // The recorded unreadable notes of this account, published for the sync footer.
+  loadUnreadableNotes(userId);
 
   // Pre-pull snapshot of already-synced ids - see pullFolders() for the full
   // rationale. The orphan-delete below may only remove notes that were synced
@@ -775,11 +802,18 @@ async function pullNotes(): Promise<string[]> {
   // from a partial delta page (that would wipe every unchanged note).
   let allIds: Set<string> | null = null;
   let maxUpdatedAt = since ?? '';
-  // Earliest server row we failed to persist across all pages (shadow-index
-  // throw / batched-write failure). The watermark is capped here so the next
-  // pull re-fetches from it instead of skipping it forever. Null when every
-  // row was accounted for (the common path - watermark then advances normally).
+  // Earliest server row we failed to persist for a TRANSIENT reason (key not
+  // loaded yet, key not verified, batched-write failure). The watermark is
+  // capped here so the next pull re-fetches from it instead of skipping it
+  // forever. Null when every row was accounted for (the common path - watermark
+  // then advances normally).
   let earliestUnaccounted: string | null = null;
+  // Rows no device of this account can store (metadata under another key while
+  // the loaded key reads the account, or a row the Encryption Guard rejects).
+  // They do NOT hold the watermark: retrying never helps, and holding it made
+  // every sync re-download everything newer than such a note, forever. They are
+  // recorded and shown instead (unreadable-notes.ts).
+  const unreadable: UnreadableNote[] = [];
 
   try {
     do {
@@ -816,9 +850,11 @@ async function pullNotes(): Promise<string[]> {
       const {
         changed: pageChanged,
         maxUpdatedAt: pageMax,
-        minUnaccounted: pageUnaccounted
+        minUnaccounted: pageUnaccounted,
+        unreadable: pageUnreadable
       } = await writeNotesPage(data, userId);
       changed.push(...pageChanged);
+      unreadable.push(...pageUnreadable);
       if (pageMax > maxUpdatedAt) maxUpdatedAt = pageMax;
       if (pageUnaccounted && (earliestUnaccounted === null || pageUnaccounted < earliestUnaccounted)) {
         earliestUnaccounted = pageUnaccounted;
@@ -865,13 +901,20 @@ async function pullNotes(): Promise<string[]> {
     }
   }
 
+  // Record this pull's unreadable notes: stored ones leave the list, new
+  // failures join, and a reconcile drops entries the server no longer has
+  // (deleted from another device).
+  applyUnreadableNotesChange(userId, { unreadable, resolved: changed, serverIds: allIds });
+
   // Advance the delta watermark (server-authoritative, monotonic). Next pull
   // fetches only rows updated at/after this instant. Cap at the earliest row we
-  // failed to persist so it is re-fetched next time (`since` is gte-inclusive on
-  // the first page, so a watermark equal to that row's updated_at re-includes
-  // it); otherwise advance to the highest updated_at we saw. `earliestUnaccounted`
-  // is always <= maxUpdatedAt (it is one of the page rows), so this only ever
-  // holds the watermark back, never pushes it forward past unseen rows.
+  // failed to persist for a transient reason so it is re-fetched next time
+  // (`since` is gte-inclusive on the first page, so a watermark equal to that
+  // row's updated_at re-includes it); otherwise advance to the highest
+  // updated_at we saw - past unreadable rows too, which are recorded above.
+  // `earliestUnaccounted` is always <= maxUpdatedAt (it is one of the page
+  // rows), so this only ever holds the watermark back, never pushes it forward
+  // past unseen rows.
   const nextWatermark = earliestUnaccounted ?? maxUpdatedAt;
   if (nextWatermark && nextWatermark !== since) writeWatermark(userId, nextWatermark);
   reconciledThisSession = true;
@@ -883,12 +926,19 @@ async function pullNotes(): Promise<string[]> {
  * Decode, reconcile and persist one page of server notes in a single batched
  * write (one saveMany per page, not save()-per-note - the O(n²) refresh trap of
  * PR #353, now bounded to a page). Applies the page's note-tag deltas too.
- * Returns the ids that advanced plus the highest server updated_at in the page.
+ * Returns the ids that advanced plus the highest server updated_at in the page,
+ * the earliest row skipped for a transient reason, and the rows that cannot be
+ * stored for good.
  */
 async function writeNotesPage(
   data: ServerNote[],
   userId: string
-): Promise<{ changed: string[]; maxUpdatedAt: string; minUnaccounted: string | null }> {
+): Promise<{
+  changed: string[];
+  maxUpdatedAt: string;
+  minUnaccounted: string | null;
+  unreadable: UnreadableNote[];
+}> {
   // Highest server updated_at in this page (ISO strings sort chronologically).
   // Computed over ALL rows, including ones the sync_version guard skips below -
   // we still saw them at that timestamp, so the next ?since must cover them.
@@ -905,12 +955,20 @@ async function writeNotesPage(
   const notesToWrite: NoteStoredLocal[] = [];
   const tagAdds: Array<{ noteId: string; tagId: string }> = [];
   const tagRemoves: Array<{ noteId: string; tagId: string }> = [];
-  // Server rows we did NOT persist this page (shadow-index derivation threw, or
-  // the batched write dropped them). The delta watermark MUST NOT be advanced
-  // past their updated_at, or the next `?since` pull skips them forever - which
-  // would silently break the "will retry on next successful sync" promise below.
-  // pullNotes caps the watermark at the earliest of these. See guideline 36.
+  // Server rows we did NOT persist this page for a transient reason (key not
+  // loaded, key not verified, or the batched write dropped them). The delta
+  // watermark MUST NOT be advanced past their updated_at, or the next `?since`
+  // pull skips them forever - which would silently break the "will retry on
+  // next successful sync" promise below. pullNotes caps the watermark at the
+  // earliest of these. See guideline 36.
   const unaccountedUpdatedAts: string[] = [];
+  // Rows that cannot be stored for good (see pullNotes): recorded, not retried.
+  const unreadable: UnreadableNote[] = [];
+  // Metadata rejected by AES-GCM with the key loaded, classified after the page:
+  // unreadable when the loaded key reads most of this page, else transient.
+  const decryptFailures: Array<{ row: ServerNote; error: unknown }> = [];
+  // Rows of this page whose metadata decrypted under the loaded key.
+  const metadataDecrypted = new Set<string>();
   // updated_at of the fresh server upserts queued for saveMany, used to bound the
   // watermark conservatively if the batched write reports failures (BatchResult
   // does not say WHICH rows failed).
@@ -986,7 +1044,7 @@ async function writeNotesPage(
       // skip the save entirely instead of writing default `false/false` shadow indexes
       // with a preserved ciphertext, which would be locked-in corruption (pull-side
       // sync_version guard above would skip re-decrypt on every subsequent sync until
-      // the next logout+login wipes IDB). The next successful pull will retry.
+      // the next logout+login wipes IDB).
       let is_pinned: boolean;
       let is_starred: boolean;
       let metaTagIds: string[];
@@ -995,16 +1053,25 @@ async function writeNotesPage(
         is_pinned = shadow.is_pinned;
         is_starred = shadow.is_starred;
         metaTagIds = shadow.tagIds;
+        if (n.metadata_encrypted) metadataDecrypted.add(n.id);
       } catch (err) {
-        logger.warn(
-          `Skipping save of note ${n.id} - shadow indexes could not be derived. Will retry on next successful sync.`,
-          err
-        );
-        // Not persisted: hold the watermark at/below this row so the next pull
-        // re-fetches it (the retry promise above only holds if we do). Without
-        // this, a crypto-not-ready race during a pull would strand the note stale
-        // forever - the `?since` gate would never re-include it. See guideline 36.
-        unaccountedUpdatedAts.push(n.updated_at);
+        if (!(err instanceof CryptoNotReadyError) && isCiphertextRejection(err)) {
+          // The ciphertext was rejected (AES-GCM tag, not JSON, not iv:ct): another
+          // key wrote it, it is damaged, or the loaded key is wrong. Settled after
+          // the page.
+          decryptFailures.push({ row: n, error: err });
+        } else {
+          logger.warn(
+            `Skipping save of note ${n.id} - shadow indexes could not be derived (key not loaded). Will retry on next successful sync.`,
+            err
+          );
+          // Not persisted: hold the watermark at/below this row so the next pull
+          // re-fetches it (the retry promise above only holds if we do). Without
+          // this, a crypto-not-ready race during a pull (or a key cleared by a
+          // lock mid-pull) would strand the note stale forever - the `?since`
+          // gate would never re-include it. See guideline 36.
+          unaccountedUpdatedAts.push(n.updated_at);
+        }
         return null;
       }
 
@@ -1023,6 +1090,19 @@ async function writeNotesPage(
         created_at: n.created_at,
         updated_at: n.updated_at
       };
+      // The same Encryption Guard saveMany runs, checked here per row: a server
+      // row that fails it can never be stored, and saveMany would only report
+      // "some write failed" - holding the watermark at the page for good.
+      try {
+        validateEncryptedPayload(note as unknown as Record<string, unknown>);
+      } catch (err) {
+        logger.warn(
+          `Note ${n.id} fails the Encryption Guard - recorded as unreadable, sync moves past it.`,
+          err
+        );
+        unreadable.push(toUnreadableNote(n));
+        return null;
+      }
       notesToWrite.push(note);
       freshUpsertUpdatedAts.push(n.updated_at);
 
@@ -1045,6 +1125,38 @@ async function writeNotesPage(
     })
   );
 
+  // Settle the metadata decryption failures. If the loaded key reads more rows
+  // of this page than it rejects, it is this account's key and the rejected
+  // notes were written under another one (or are damaged): no retry will ever
+  // store them, so they are recorded and the watermark moves on. Otherwise the
+  // key itself may be the problem (wrong or half-loaded): hold the watermark
+  // and retry, as before. A key cleared since (lock, sign-out) proves nothing.
+  if (decryptFailures.length > 0) {
+    const permanent =
+      cryptoManager.isInitialized() &&
+      (await loadedKeyReadsPage({
+        rejectedIds: new Set(decryptFailures.map((f) => f.row.id)),
+        decryptedIds: metadataDecrypted,
+        rows: data,
+        decrypt: (ciphertext) => cryptoManager.decryptObject(ciphertext)
+      }));
+    for (const { row, error } of decryptFailures) {
+      if (permanent) {
+        logger.warn(
+          `Note ${row.id} cannot be decrypted with this account's key - recorded as unreadable, sync moves past it.`,
+          error
+        );
+        unreadable.push(toUnreadableNote(row));
+      } else {
+        logger.warn(
+          `Skipping save of note ${row.id} - its metadata did not decrypt and the loaded key does not read the rest of the page. Will retry on next successful sync.`,
+          error
+        );
+        unaccountedUpdatedAts.push(row.updated_at);
+      }
+    }
+  }
+
   // Flush every note upsert / reconciliation of this page in a single
   // transaction. saveMany runs the same pre-save encryption guard per record
   // as save(); a record that fails it is counted and skipped rather than
@@ -1058,8 +1170,8 @@ async function writeNotesPage(
       );
       // BatchResult carries no row ids, so we cannot tell WHICH upsert failed.
       // Conservatively hold the watermark at the earliest fresh upsert so the
-      // next pull re-fetches the whole batch (rare - the server ciphertext was
-      // valid when stored; a failure here means local re-encoding/guard).
+      // next pull re-fetches the whole batch (rare - every row already passed
+      // the Encryption Guard above, so a failure here is an IndexedDB one).
       if (freshUpsertUpdatedAts.length > 0) {
         unaccountedUpdatedAts.push(freshUpsertUpdatedAts.reduce((m, u) => (u < m ? u : m)));
       }
@@ -1093,7 +1205,8 @@ async function writeNotesPage(
   return {
     changed: changedResults.filter((id): id is string => id !== null),
     maxUpdatedAt,
-    minUnaccounted
+    minUnaccounted,
+    unreadable
   };
 }
 
@@ -2222,6 +2335,41 @@ async function markVersionSyncedOrReap(entry: NoteHistoryEntry): Promise<void> {
 /** Whether version deletes must also reach the server (signed-in account). */
 export function historyDeletesNeedServer(): boolean {
   return isAuthenticated();
+}
+
+/**
+ * Delete recorded unreadable notes from the server for good - the sync
+ * footer's action (guideline 36, "Unreadable notes"), for one note or for all
+ * of them. No device of the account can open them, so this only removes dead
+ * rows. Only ids on the recorded list are deleted. Each DELETE is permanent and
+ * idempotent (a note already gone answers 200); deleted ids leave the list.
+ * Throws when any delete failed - those stay listed for another try.
+ */
+export async function deleteUnreadableNotes(only?: readonly string[]): Promise<void> {
+  const userId = get(authStore).userId;
+  if (!userId || !isAuthenticated()) throw new Error('Not signed in');
+  const recorded = get(unreadableNotes).map((n) => n.id);
+  const ids = only ? recorded.filter((id) => only.includes(id)) : recorded;
+  const deleted: string[] = [];
+  let failed = 0;
+  for (const id of ids) {
+    try {
+      const res = await authFetch(
+        `${API_BASE}/notes/${encodeURIComponent(id)}?permanent=true`,
+        { method: 'DELETE' }
+      );
+      await ensureOk(res, `DELETE /api/notes/${id}`);
+      deleted.push(id);
+    } catch (e: unknown) {
+      failed++;
+      logger.warn(`Could not delete unreadable note ${id}`, e);
+    }
+  }
+  if (deleted.length > 0) {
+    applyUnreadableNotesChange(userId, { unreadable: [], resolved: deleted });
+    void refreshQuota();
+  }
+  if (failed > 0) throw new Error(`${failed} unreadable note(s) could not be deleted`);
 }
 
 async function deleteVersionsRequest(path: string): Promise<void> {
