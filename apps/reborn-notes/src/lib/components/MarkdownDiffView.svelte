@@ -4,37 +4,57 @@
 
   let {
     oldText,
-    newText
+    newText,
+    oldTitle = '',
+    newTitle = ''
   }: {
     oldText: string;
     newText: string;
+    /** Compared too: a version that only renamed the note is a change. */
+    oldTitle?: string;
+    newTitle?: string;
   } = $props();
 
   const diffLines = $derived(computeLineDiff(oldText, newText));
   const stats = $derived(computeDiffStats(diffLines));
-  const hasChanges = $derived(stats.additions > 0 || stats.deletions > 0);
+  const textChanged = $derived(stats.additions > 0 || stats.deletions > 0);
+  const titleChanged = $derived(oldTitle !== newTitle);
+  const titleLines = $derived(titleChanged ? computeLineDiff(oldTitle, newTitle) : []);
+  const hasChanges = $derived(textChanged || titleChanged);
 </script>
 
+<!-- w-full + flex-1: the parent is a flex row, so without them this view
+     shrank to its content and sat at the start edge. -->
 {#if !hasChanges}
-  <div class="flex h-full items-center justify-center text-sm text-muted-foreground">
+  <div
+    class="flex h-full w-full min-w-0 flex-1 items-center justify-center text-sm text-muted-foreground"
+  >
     {$t('history.no_changes')}
   </div>
 {:else}
-  <div class="flex flex-col h-full">
-    <!-- Stats bar -->
-    <div class="flex shrink-0 items-center gap-3 border-b px-4 py-1.5 text-xs text-muted-foreground">
-      <span class="text-green-600 dark:text-green-400">
-        +{$t('history.additions', { values: { count: stats.additions } })}
-      </span>
-      <span class="text-red-600 dark:text-red-400">
-        -{$t('history.deletions', { values: { count: stats.deletions } })}
-      </span>
-    </div>
+  <div class="flex h-full w-full min-w-0 flex-1 flex-col">
+    {#if titleChanged}
+      <div class="shrink-0 border-b py-1.5">
+        <div class="px-4 pb-1 text-xs text-muted-foreground">{$t('notes.note_title_label')}</div>
+        <pre class="diff-text min-w-0 font-mono">{#each titleLines as line, i (i)}{@render diffLine(line, i)}{/each}</pre>
+      </div>
+    {/if}
+    {#if textChanged}
+      <!-- Stats bar -->
+      <div class="flex shrink-0 items-center gap-3 border-b px-4 py-1.5 text-xs text-muted-foreground">
+        <span class="text-green-600 dark:text-green-400">
+          +{$t('history.additions', { values: { count: stats.additions } })}
+        </span>
+        <span class="text-red-600 dark:text-red-400">
+          -{$t('history.deletions', { values: { count: stats.deletions } })}
+        </span>
+      </div>
 
-    <!-- Diff content -->
-    <div class="flex-1 overflow-auto">
-      <pre class="diff-text min-w-0 font-mono">{#each diffLines as line, i (i)}{@render diffLine(line, i)}{/each}</pre>
-    </div>
+      <!-- Diff content -->
+      <div class="flex-1 overflow-auto">
+        <pre class="diff-text min-w-0 font-mono">{#each diffLines as line, i (i)}{@render diffLine(line, i)}{/each}</pre>
+      </div>
+    {/if}
   </div>
 {/if}
 
