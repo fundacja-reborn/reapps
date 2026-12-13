@@ -161,3 +161,102 @@ describe('refreshFromStorage - a late read stays with its note', () => {
     expect(service.content).toBe('A text, typed during the read');
   });
 });
+
+describe('isLoading - nothing is saved before the note is in the buffer (2026-12-13)', () => {
+  // A long note takes a while to read and decrypt (1-2 s on a phone). The
+  // buffer holds the previous note, or nothing after the list cleared it, so an
+  // edit or a flush in that gap would write the wrong title and text - an
+  // empty note body - under the new id.
+
+  it('is set while the note is read and cleared once its text is in', async () => {
+    const big = pendingRead();
+    loadNote.mockReturnValue(big.promise);
+
+    const load = service.loadNote('big');
+    await flush();
+    expect(service.isLoading).toBe(true);
+
+    big.resolve(note('big', 'BIG-TEST', '# a very long note'));
+    await load;
+    expect(service.isLoading).toBe(false);
+    expect(service.content).toBe('# a very long note');
+  });
+
+  it('ignores a title edit made during the read and never saves the empty buffer', async () => {
+    const big = pendingRead();
+    loadNote.mockReturnValue(big.promise);
+
+    const load = service.loadNote('big');
+    await flush();
+    service.setTitleDebounced('typed too early');
+    expect(service.title).toBe('');
+    expect(await service.flushPendingSave()).toBe(true);
+    expect(update).not.toHaveBeenCalled();
+
+    big.resolve(note('big', 'BIG-TEST', '# a very long note'));
+    await load;
+    expect(service.title).toBe('BIG-TEST');
+    expect(service.hasPendingChanges()).toBe(false);
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('a tap on a third note during the read writes nothing into the second', async () => {
+    loadNote.mockResolvedValueOnce(note('a', 'Note A', 'A text'));
+    await service.loadNote('a');
+
+    const big = pendingRead();
+    loadNote.mockReturnValueOnce(big.promise);
+    const second = service.loadNote('big');
+    await flush();
+    service.setContentDebounced('');
+    service.setTitleDebounced('');
+
+    loadNote.mockResolvedValueOnce(note('c', 'Note C', 'C text'));
+    await service.loadNote('c');
+    big.resolve(note('big', 'BIG-TEST', '# a very long note'));
+    await second;
+
+    expect(update).not.toHaveBeenCalled();
+    expect(service.getNoteId()).toBe('c');
+    expect(service.content).toBe('C text');
+  });
+
+  it('a debounce timer from the previous note does not fire into the next one', async () => {
+    vi.useFakeTimers();
+    loadNote.mockResolvedValueOnce(note('a', 'Note A', 'A text'));
+    await service.loadNote('a');
+    service.setTitleDebounced('Note A, renamed');
+    // Saving A on the switch and the timer both happen; the timer must not save
+    // A's buffer under B's id.
+    const big = pendingRead();
+    loadNote.mockReturnValueOnce(big.promise);
+    const second = service.loadNote('big');
+    await vi.advanceTimersByTimeAsync(5000);
+
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(update).toHaveBeenCalledWith('a', 'Note A, renamed', 'A text');
+
+    big.resolve(note('big', 'BIG-TEST', '# a very long note'));
+    await second;
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(update).toHaveBeenCalledTimes(1);
+  });
+
+  it('a failed read does not leave the note read-only', async () => {
+    loadNote.mockRejectedValueOnce(new Error('IndexedDB closed'));
+    await expect(service.loadNote('a')).rejects.toThrow('IndexedDB closed');
+    expect(service.isLoading).toBe(false);
+  });
+
+  it('reset() during the read clears the flag', async () => {
+    const big = pendingRead();
+    loadNote.mockReturnValue(big.promise);
+    const load = service.loadNote('big');
+    await flush();
+    service.reset();
+    expect(service.isLoading).toBe(false);
+    big.resolve(note('big', 'BIG-TEST', '# a very long note'));
+    await load;
+    expect(service.isLoading).toBe(false);
+  });
+});
