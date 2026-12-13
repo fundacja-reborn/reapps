@@ -22,6 +22,23 @@ import {
 const ROOT = 'apps/reborn-notes/src';
 
 describe('UI source guards (apps/reborn-notes/src)', () => {
+  it('has no class with a general sibling of any element (svg ~ *)', () => {
+    // `~ *` in a selector makes Chromium restyle every following sibling of an
+    // element changed anywhere in the page: the Alert's padding for the
+    // children after its icon cost 120 ms per edit in the preview of a long
+    // note (2026-12-13). Put the spacing on the parent instead (has + ps).
+    // Comments count: Tailwind generates a class it finds in one too.
+    const SIBLING_OF_ANY = /\[[^\]\s"'`]*~_?\*[^\]\s"'`]*\]:/;
+    const hits = listSourceFiles([ROOT]).flatMap((file) =>
+      readFileSync(file, 'utf-8')
+        .split('\n')
+        .flatMap((line, i) =>
+          SIBLING_OF_ANY.test(line) ? [`${repoRelative(file)}:${i + 1}`] : []
+        )
+    );
+    expect(hits).toEqual([]);
+  });
+
   it('uses logical direction utilities, not physical ones (RTL)', () => {
     // Fix: `node scripts/check-rtl-direction.mjs --fix apps/reborn-notes/src`, or mark a
     // deliberately physical value with `rtl-ignore-next-line: <reason>`.
