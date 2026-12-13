@@ -1,3 +1,9 @@
+## 0.66.3 (2026-12-13)
+
+### 🩹 Fixes
+
+- **notes:** open long notes with a status line and a windowed lexer ([#777](https://github.com/fundacja-reborn/reapps/pull/777))
+
 ## 0.66.2 (2026-12-13)
 
 ### 🩹 Fixes
