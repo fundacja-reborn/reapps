@@ -34,10 +34,12 @@
   import {
     mayHaveExternalImages,
     PREVIEW_RENDER_REQUEST_EVENT,
+    yieldToMain,
     type PreviewRenderRequest,
     type PreviewUnit
   } from '$lib/utils/preview-blocks';
   import { PreviewRenderer, type PreviewSlice } from '$lib/utils/preview-renderer';
+  import { lexNote } from '$lib/utils/window-lexer';
   import { selectAllScope } from '$lib/utils/select-all-scope';
 
   /** Stable "nothing folded" default, so the fold effect does not re-run on it. */
@@ -52,6 +54,16 @@
   const DEFER_MS = 250;
   /** Rendering for longer than this says so under the note. */
   const SLOW_RENDER_MS = 300;
+  /**
+   * Another note at least this long says "Opening the note…" where its text
+   * will be, and the browser paints that before the note is read and its
+   * first blocks are rendered. That work is one piece nothing can interrupt:
+   * about 100 ms for 400 KB on a Mac and 340 ms on an iPad Pro 2018 (7.3 s
+   * there before the lexer went through windows, window-lexer.ts), and until
+   * 2026-12-13 the place of the text stayed empty for all of it. The price is
+   * one frame (16 ms) before the first blocks of such a note.
+   */
+  const OPENING_STATUS_MIN_LENGTH = 100_000;
 
   // Toolbar icons for the owner's in-note table of contents (refresh + remove).
   // Static, self-contained Lucide-style SVGs (16px, `stroke="currentColor"` so
@@ -211,6 +223,14 @@
   let rendering = $state(false);
   /** Rendering has taken long enough to say so under the note. */
   let slowRender = $state(false);
+  /** A long note is about to be read: its status line is up, its blocks are not ({@link OPENING_STATUS_MIN_LENGTH}). */
+  let opening = $state(false);
+  /**
+   * The update of a long note that waits for its status line to be painted.
+   * A newer update drops it; whoever needs the note's blocks now runs it at
+   * once ({@link handleRenderRequest}).
+   */
+  let waitingUpdate: (() => void) | null = null;
   /** When the running update started (performance.now), for the status row. */
   let renderStartedAt = 0;
   /** Load-button placeholders in the rendered blocks (for "Load all images"). */
@@ -239,6 +259,7 @@
       el.removeEventListener(FOLD_REVEAL_EVENT, handleFoldReveal);
       el.removeEventListener(PREVIEW_RENDER_REQUEST_EVENT, handleRenderRequest);
       clearTimeout(updateTimer);
+      waitingUpdate = null;
       previewRenderer?.destroy();
       previewRenderer = null;
       scrollEl = null;
@@ -380,7 +401,9 @@
   }
 
   function lexPreview(source: string) {
-    const tokens = md.lexer(source);
+    // marked's tokens; a long note is read through windows, which keeps the
+    // lexer linear in every engine (window-lexer.ts).
+    const tokens = lexNote(md, source);
     annotateTopLevelLines(tokens);
     if (preserveBlankLines) markExtraBlankLines(tokens);
     return tokens;
@@ -512,7 +535,10 @@
 
   function runUpdate(source: string, headingSource: string, context: string) {
     clearTimeout(updateTimer);
+    waitingUpdate = null;
     if (!bodyEl) return;
+    opening = false;
+    bodyEl.hidden = false;
     renderedSource = source;
     renderedContext = context;
     previewRenderer ??= new PreviewRenderer(bodyEl, {
@@ -544,17 +570,37 @@
         context === renderedContext &&
         looksLikeEdit(renderedSource, source);
       clearTimeout(updateTimer);
+      waitingUpdate = null;
       if (defer) {
         updateTimer = setTimeout(() => runUpdate(source, headingSource, context), DEFER_MS);
-      } else {
-        runUpdate(source, headingSource, context);
+        return;
       }
+      const anotherNote = renderedSource === null || !looksLikeEdit(renderedSource, source);
+      if (anotherNote && source.length >= OPENING_STATUS_MIN_LENGTH) {
+        // The status line first, in a painted frame, then the work. What is
+        // left of the note shown before (when the new one came without an
+        // empty one in between) goes out of sight with it: the status line
+        // stands where the new text will be, not above the old one.
+        opening = true;
+        bodyEl.hidden = true;
+        const start = () => runUpdate(source, headingSource, context);
+        waitingUpdate = start;
+        void yieldToMain(true).then(() => {
+          if (waitingUpdate === start) start();
+        });
+        return;
+      }
+      runUpdate(source, headingSource, context);
     });
   });
 
   // Blocks not rendered yet are needed now: a jump to a heading renders up to
   // it, anything else (search, "Select all", "Load all images") the rest.
   function handleRenderRequest(e: Event) {
+    // The note itself is still waiting behind its status line: the asker
+    // (Back to a saved place in a long note, a jump to a heading) reads the
+    // page right after this call, so the note starts now.
+    waitingUpdate?.();
     if (!previewRenderer || previewRenderer.complete) return;
     const slug = (e as CustomEvent<PreviewRenderRequest>).detail?.slug;
     const line = slug ? previewRenderer.headingLine(slug) : undefined;
@@ -819,6 +865,13 @@
   {/if}
   <!-- The note's blocks, put in by the renderer (sanitized with DOMPurify). -->
   <div bind:this={bodyEl} class="preview-body"></div>
+  {#if opening}
+    <!-- A long note is being read: said where its text will be, before the
+         work that cannot be interrupted (OPENING_STATUS_MIN_LENGTH). -->
+    <div class="preview-rendering preview-opening" role="status" aria-live="polite" data-preview-status>
+      {$t('notes.opening_note')}
+    </div>
+  {/if}
   {#if slowRender}
     <!-- The rest of a long note is on its way: said under the part already
          shown, where a reader scrolling down gets to. Not part of the note:
@@ -844,6 +897,13 @@
        of this device times what the note font asks for (issue #546), 1 by
        default. Code blocks keep their own line height. */
     line-height: calc(1.625 * var(--rn-note-leading, 1));
+    /* A word longer than the line (a file path in inline code, a URL) breaks
+       where the line ends. Without it one such word made the whole note wider
+       than a phone screen, and the note then also scrolled sideways
+       (2026-12-13). `break-word`, not `anywhere`: the narrowest width of a
+       table cell still counts whole words, so a wide table keeps its own
+       scrollbar (`.table-wrap`). Code blocks do not wrap (`white-space: pre`). */
+    overflow-wrap: break-word;
   }
   @media (min-width: 768px) {
     .preview {
@@ -1584,6 +1644,10 @@
     padding: 0.5em 0;
     text-align: center;
     user-select: none;
+  }
+  /* Before the first block of a long note: at the top, where the text will be. */
+  .preview-opening {
+    margin-top: 0;
   }
 
   .load-all-images-row {
