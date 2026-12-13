@@ -98,6 +98,7 @@ scripts/*
 !scripts/capture-screenshots.mjs
 !scripts/capture-native-screenshots.mjs
 !scripts/gen-rust-notices.mjs
+!scripts/check-ios-web-bundle.sh
 !scripts/project.json
 tmp/
 patches/
