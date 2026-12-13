@@ -1,3 +1,10 @@
+## 0.66.1 (2026-12-13)
+
+### 🩹 Fixes
+
+- **notes:** keep each note's text in that note when switching notes ([#768](https://github.com/fundacja-reborn/reapps/pull/768))
+- **notes:** no more versions without changes in note history ([#769](https://github.com/fundacja-reborn/reapps/pull/769), [#521](https://github.com/fundacja-reborn/reapps/issues/521))
+
 ## 0.66.0 (2026-12-12)
 
 ### 🚀 Features
