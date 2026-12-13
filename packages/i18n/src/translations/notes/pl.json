@@ -152,6 +152,7 @@
     "delete_note": "Usuń notatkę",
     "save_note": "Zapisz notatkę",
     "untitled": "Bez tytułu",
+    "opening_note": "Otwieranie notatki…",
     "default_title": "Notatka {date}",
     "search_placeholder": "Szukaj notatek…",
     "no_notes": "Brak notatek. Utwórz swoją pierwszą notatkę!",
@@ -217,7 +218,7 @@
       "quota_exceeded": "Przekroczono limit storage. Usuń lub zmniejsz notatki aby kontynuować."
     },
     "size_indicator": "{used} / {max}",
-    "size_warning": "Rozmiar notatki zbliża się do limitu",
+    "size_near_limit": "Rozmiar notatki zbliża się do limitu ({size} z {max}). Po jego przekroczeniu zmiany nie będą zapisywane.",
     "color": {
       "action": "Kolor…",
       "title": "Kolor notatki",
@@ -568,6 +569,7 @@
     "link_text": "tekst linku",
     "note_editor": "Edytor notatek",
     "markdown_preview": "Podgląd Markdown",
+    "preview_rendering_rest": "Ładowanie reszty notatki…",
     "code_copy": "Skopiuj kod",
     "code_copied": "Skopiowano",
     "copy_heading_link": "Kopiuj link do nagłówka",

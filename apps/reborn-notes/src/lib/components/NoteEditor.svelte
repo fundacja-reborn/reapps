@@ -81,6 +81,7 @@
     content = '',
     placeholder = 'Start writing...',
     readonly = false,
+    locked = false,
     parentScroll = false,
     isMobile = false,
     splitView = false,
@@ -100,6 +101,11 @@
     content?: string;
     placeholder?: string;
     readonly?: boolean;
+    /**
+     * The note is still being read: typing is refused until its text is in
+     * (it would be replaced by it), and the toolbar stays where it is.
+     */
+    locked?: boolean;
     /** When true, the editor grows to content height (no own scroll) and toolbar becomes sticky + centered. */
     parentScroll?: boolean;
     /** When true, the editor renders the mobile toolbar (sticky on top of editor). */
@@ -625,7 +631,7 @@
         }),
         customKeymap,
         themeCompartment.of(isDark() ? oneDark : []),
-        readonlyCompartment.of(EditorState.readOnly.of(readonly)),
+        readonlyCompartment.of(EditorState.readOnly.of(readonly || locked)),
         placeholderCompartment.of(placeholderExt(placeholder)),
         autocompleteCompartment.of(noteLinkAutocomplete(() => availableNotes, currentNoteId)),
         livePreviewCompartment.of(
@@ -844,7 +850,7 @@
   // Sync readonly prop
   $effect(() => {
     view?.dispatch({
-      effects: readonlyCompartment.reconfigure(EditorState.readOnly.of(readonly))
+      effects: readonlyCompartment.reconfigure(EditorState.readOnly.of(readonly || locked))
     });
   });
 

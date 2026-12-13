@@ -78,6 +78,7 @@
   import ShareDetailPanel from '$lib/components/shares/ShareDetailPanel.svelte';
   import ArchivedNoteBar from '$lib/components/archive/ArchivedNoteBar.svelte';
   import FolderSyncedNoteBar from '$lib/components/editor/FolderSyncedNoteBar.svelte';
+  import NoteSizeNotice from '$lib/components/editor/NoteSizeNotice.svelte';
   import { archiveNote, restoreNote, restoreFolder } from '$lib/services/archive-actions';
   import type { ArchiveRoot } from '$lib/utils/archive-scope';
 
@@ -147,6 +148,7 @@
   import { goto } from '$lib/utils/navigation';
   import { createScrollSync } from '$lib/utils/scroll-sync';
   import { scrollToHeading } from '$lib/utils/heading-scroll';
+  import { requestPreviewRender } from '$lib/utils/preview-blocks';
   import { isFoldHidden, revealFolded } from '$lib/utils/preview-heading-fold';
   import { headingFolds } from '$lib/stores/heading-folds.store';
   import { extractHeadings, type DocHeading } from '$lib/utils/heading-outline';
@@ -1173,7 +1175,14 @@
       viewMode = get(noteOpenMode);
       pendingNewNoteFocus = false;
     }
-    untrack(() => noteDetailService.loadNote(id));
+    untrack(() => {
+      // The title and folder the list knows show while the note is read.
+      const listed = noteIndex.getItem(id);
+      void noteDetailService.loadNote(
+        id,
+        listed ? { title: listed.title, folderId: listed.folder_id ?? null } : undefined
+      );
+    });
   });
 
   // Auto-focus a freshly created blank note so the user can start typing
@@ -1186,7 +1195,8 @@
     if (effectiveViewMode === 'preview') return;
     const view = editorView;
     if (!view) return;
-    if (noteDetailService.content !== '') return;
+    // Empty while the note is read too: wait for its own content.
+    if (noteDetailService.isLoading || noteDetailService.content !== '') return;
     view.focus();
     pendingNewNoteFocus = false;
   });
@@ -1641,7 +1651,15 @@
     const target = pendingScrollRestore;
     if (!target || target.noteId !== $activeNoteId) return;
     const el = activeNoteScrollEl();
-    if (el) el.scrollTop = target.top;
+    if (el) {
+      el.scrollTop = target.top;
+      // A long note renders in pieces: the place to go back to may be below
+      // what is rendered yet.
+      if (el.scrollTop < target.top - 1 && previewContentEl && el.contains(previewContentEl)) {
+        requestPreviewRender(previewContentEl);
+        el.scrollTop = target.top;
+      }
+    }
     pendingScrollRestore = null;
   }
 
@@ -2116,6 +2134,8 @@
     const caseSensitive = searchCaseSensitive;
     if (effectiveViewMode === 'preview') {
       void previewRenderTick; // re-run after each preview re-render
+      // A long note may still be rendering: the matches count all of it.
+      if (query) requestPreviewRender(previewContentEl);
       domMatches = findDomMatchRanges(previewContentEl, query, caseSensitive);
       cmMatches = [];
     } else {
@@ -2993,6 +3013,10 @@
               />
             {/if}
 
+            {#if !activeTrash}
+              <NoteSizeNotice editing={effectiveViewMode !== 'preview'} />
+            {/if}
+
             <!-- Scroll container + X-Ray overlay share one positioned box so the
                  overlay pins to the visible editor region, not the scroll
                  content (which grows with note length under parentScroll). -->
@@ -3013,6 +3037,7 @@
                   {isMobile}
                   {activeTrash}
                   title={noteDetailService.title}
+                  locked={noteDetailService.isLoading}
                   folderName={activeNoteFolderName}
                   noteId={$activeNoteId}
                   updatedAt={detailMenuNote?.updated_at ?? null}
@@ -3355,6 +3380,10 @@
             />
           {/if}
 
+          {#if !activeTrash}
+            <NoteSizeNotice editing={effectiveViewMode !== 'preview'} />
+          {/if}
+
           <!-- Scroll container + X-Ray overlay share one positioned box so the
                overlay pins to the visible editor region (not the scroll
                content) and fills it regardless of note length / scroll pos. -->
@@ -3374,6 +3403,7 @@
                 {isMobile}
                 {activeTrash}
                 title={noteDetailService.title}
+                locked={noteDetailService.isLoading}
                 folderName={activeNoteFolderName}
                 noteId={$activeNoteId}
                 updatedAt={detailMenuNote?.updated_at ?? null}

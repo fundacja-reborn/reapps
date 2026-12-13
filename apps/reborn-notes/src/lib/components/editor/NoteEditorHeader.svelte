@@ -19,8 +19,9 @@
     Trash2,
     AlertTriangle
   } from '@lucide/svelte';
-  import { t } from '$lib/stores/i18n.store';
+  import { locale, t } from '$lib/stores/i18n.store';
   import { noteDetailService } from '$lib/services/note-detail.service.svelte';
+  import { formatByteSize } from '$lib/utils/byte-size';
   import EditorModeButton from './EditorModeButton.svelte';
   import NoteShareIndicator from '../notes/NoteShareIndicator.svelte';
   import type { Snippet } from 'svelte';
@@ -110,17 +111,8 @@
     { mode: 'preview', label: $t('view_mode.preview'), icon: Eye }
   ]);
 
-  /** Show size indicator when note exceeds 80% of limit. */
-  const sizePercent = $derived(
-    noteDetailService.contentLimitBytes > 0
-      ? (noteDetailService.contentSize / noteDetailService.contentLimitBytes) * 100
-      : 0
-  );
-  const showSizeIndicator = $derived(sizePercent >= 80);
-
-  function formatKB(bytes: number): string {
-    return `${Math.round(bytes / 1024)} KB`;
-  }
+  // The size against the limit is a line under the header (NoteSizeNotice).
+  const sizeLimit = $derived(formatByteSize(noteDetailService.contentLimitBytes, $locale));
 
   // ── Narrow header (text size, issue #511) ──────────────────────────────
   // The header is an `@container`. With a larger interface scale (font-size %
@@ -237,9 +229,7 @@
     {:else if noteDetailService.saveStatus === 'over_limit'}
       <span
         class="flex h-7 w-7 shrink-0 items-center justify-center text-destructive"
-        title={$t('notes.errors.size_limit_exceeded', {
-          max: formatKB(noteDetailService.contentLimitBytes)
-        })}
+        title={$t('notes.errors.size_limit_exceeded', { values: { max: sizeLimit } })}
       >
         <AlertTriangle class="h-4 w-4" />
       </span>
@@ -263,19 +253,6 @@
         title={$t('save_status.saved')}
       >
         <CheckCircle2 class="h-4 w-4" />
-      </span>
-    {/if}
-
-    <!-- Size indicator (visible when ≥ 80% of limit) -->
-    {#if showSizeIndicator}
-      <span
-        class="shrink-0 rounded px-1.5 py-0.5 text-[0.625rem] font-medium tabular-nums
-          {noteDetailService.isOverLimit
-          ? 'bg-destructive/10 text-destructive'
-          : 'bg-amber-500/10 text-amber-600 dark:text-amber-400'}"
-        title={$t('notes.size_warning')}
-      >
-        {formatKB(noteDetailService.contentSize)} / {formatKB(noteDetailService.contentLimitBytes)}
       </span>
     {/if}
   {/if}

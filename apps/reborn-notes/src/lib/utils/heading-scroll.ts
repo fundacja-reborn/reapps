@@ -1,3 +1,4 @@
+import { requestPreviewRender } from './preview-blocks';
 import { revealFolded } from './preview-heading-fold';
 
 /**
@@ -14,19 +15,27 @@ import { revealFolded } from './preview-heading-fold';
  * German / French / Spanish headings produce ids like `bezpieczeństwo`.
  *
  * A heading inside a folded section (collapsible sections, #582) has no box to
- * scroll to, so the preview is asked to open that section first.
+ * scroll to, so the preview is asked to open that section first. A heading not
+ * rendered yet (a long note renders in pieces) is asked for the same way.
  *
  * @returns true when a matching heading was found and scrolled.
  */
 export function scrollToHeading(container: HTMLElement | null, slug: string): boolean {
   if (!container || !slug) return false;
-  const headings = container.querySelectorAll<HTMLElement>('h1, h2, h3, h4, h5, h6');
-  for (const heading of headings) {
-    if (heading.id === slug) {
-      revealFolded(heading);
-      heading.scrollIntoView({ block: 'start', behavior: 'smooth' });
-      return true;
-    }
+  let heading = findHeading(container, slug);
+  if (!heading) {
+    requestPreviewRender(container, slug);
+    heading = findHeading(container, slug);
   }
-  return false;
+  if (!heading) return false;
+  revealFolded(heading);
+  heading.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  return true;
+}
+
+function findHeading(container: HTMLElement, slug: string): HTMLElement | null {
+  for (const heading of container.querySelectorAll<HTMLElement>('h1, h2, h3, h4, h5, h6')) {
+    if (heading.id === slug) return heading;
+  }
+  return null;
 }

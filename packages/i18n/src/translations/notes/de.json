@@ -152,6 +152,7 @@
     "delete_note": "Notiz löschen",
     "save_note": "Notiz speichern",
     "untitled": "Ohne Titel",
+    "opening_note": "Notiz wird geöffnet…",
     "default_title": "Notiz {date}",
     "search_placeholder": "Notizen durchsuchen…",
     "no_notes": "Noch keine Notizen. Erstellen Sie Ihre erste Notiz!",
@@ -217,7 +218,7 @@
       "quota_exceeded": "Speicherkontingent überschritten. Löschen oder reduzieren Sie Notizen, um fortzufahren."
     },
     "size_indicator": "{used} / {max}",
-    "size_warning": "Die Notizgröße nähert sich dem Limit",
+    "size_near_limit": "Die Notizgröße nähert sich dem Limit ({size} von {max}). Darüber werden Änderungen nicht gespeichert.",
     "color": {
       "action": "Farbe…",
       "title": "Notizfarbe",
@@ -568,6 +569,7 @@
     "link_text": "Linktext",
     "note_editor": "Notiz-Editor",
     "markdown_preview": "Markdown-Vorschau",
+    "preview_rendering_rest": "Rest der Notiz wird geladen…",
     "code_copy": "Code kopieren",
     "code_copied": "Kopiert",
     "copy_heading_link": "Link zur Überschrift kopieren",

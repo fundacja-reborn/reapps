@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  addHeadingFoldControls,
+  appendHeadingFolds,
   applyHeadingFolds,
   FOLD_CONTROL_SELECTOR,
   FOLD_HIDDEN_ATTR,
@@ -297,5 +299,99 @@ describe('collectPreviewAnchors with a folded section', () => {
     expect(collectPreviewAnchors(root).map((a) => a.startLine)).toEqual([1, 2, 4, 5]);
     applyHeadingFolds(root, new Set(['a']), labels);
     expect(collectPreviewAnchors(root).map((a) => a.startLine)).toEqual([1, 4, 5]);
+  });
+});
+
+describe('appendHeadingFolds - a note rendered in pieces', () => {
+  const NESTED = `
+    <h2 id="a" dir="auto">A</h2>
+    <p id="a-body">a</p>
+    <div class="md-blank-lines" id="a-gap"><br></div>
+    <div class="md-blank-lines" id="a-gap2"><br></div>
+    <h3 id="b" dir="auto">B</h3>
+    <div class="md-blank-lines" id="b-gap"><br></div>
+    <blockquote id="quote"><h4 id="q" dir="auto">Q</h4><p id="q-body">q</p></blockquote>
+    <h2 id="c" dir="auto">C</h2>
+    <h3 id="d" dir="auto">D</h3>
+    <div class="md-blank-lines" id="d-gap"><br></div>
+    <h4 id="e" dir="auto">E</h4>
+    <p id="e-body">e</p>
+    <h1 id="f" dir="auto">F</h1>
+    <p id="f-body">f</p>
+  `;
+  const FOLDS = [
+    [],
+    ['first'],
+    ['detail'],
+    ['title'],
+    ['first', 'second'],
+    ['empty', 'last'],
+    ['detail', 'second'],
+    ['a'],
+    ['b'],
+    ['q'],
+    ['c', 'e'],
+    ['d'],
+    ['a', 'b', 'd', 'f']
+  ];
+
+  const blocksOf = (html: string): Element[] => {
+    const template = document.createElement('div');
+    template.innerHTML = html;
+    return [...template.children];
+  };
+  const controls = (root: HTMLElement) =>
+    [...root.querySelectorAll<HTMLElement>('h1, h2, h3, h4')].map(
+      (h) =>
+        `${h.id}:${h.querySelector('.md-head-fold') ? 'chevron' : ''}` +
+        `${h.querySelector('.md-head-fold-mark') ? '+mark' : ''}` +
+        `${h.querySelector('.md-head-fold')?.getAttribute('aria-expanded') ?? ''}`
+    );
+
+  for (const html of [NOTE, NESTED]) {
+    for (const folds of FOLDS) {
+      for (const size of [1, 2, 3, 5]) {
+        it(`matches the whole-note result (${folds.join(',') || 'nothing folded'}, ${size} per piece)`, () => {
+          const expected = mount(html);
+          applyHeadingFolds(expected, new Set(folds), labels);
+
+          const root = mount('');
+          const blocks = blocksOf(html);
+          for (let i = 0; i < blocks.length; i += size) {
+            const piece = blocks.slice(i, i + size);
+            root.append(...piece);
+            appendHeadingFolds(piece, new Set(folds), labels);
+          }
+          expect(hiddenIds(root)).toEqual(hiddenIds(expected));
+          expect(controls(root)).toEqual(controls(expected));
+        });
+      }
+    }
+  }
+
+  it('leaves blank lines at the very end of a folded section to the closing pass', () => {
+    const html = '<h2 id="x">X</h2><p id="x-body">x</p><div class="md-blank-lines" id="end"><br></div>';
+    const root = mount('');
+    const blocks = blocksOf(html);
+    root.append(...blocks);
+    appendHeadingFolds(blocks, new Set(['x']), labels);
+    expect(hiddenIds(root)).toEqual(['x-body', 'end']);
+    applyHeadingFolds(root, new Set(['x']), labels);
+    expect(hiddenIds(root)).toEqual(['x-body']);
+  });
+});
+
+describe('addHeadingFoldControls', () => {
+  it('gives headings rendered again where they stand their chevrons', () => {
+    const root = mount();
+    applyHeadingFolds(root, new Set(), labels);
+    const fresh = document.createElement('h2');
+    fresh.id = 'first';
+    fresh.textContent = 'First';
+    byId(root, 'first').replaceWith(fresh);
+    expect(toggleOf(root, 'first')).toBeNull();
+    addHeadingFoldControls([fresh], labels);
+    expect(toggleOf(root, 'first')).not.toBeNull();
+    expect(toggleOf(root, 'empty')).toBeNull();
   });
 });

@@ -10,7 +10,7 @@
  * The rendered note is flat HTML (`<h2>` followed by its paragraphs as
  * siblings), so folding marks the siblings up to the next heading of the same
  * or a higher level with {@link FOLD_HIDDEN_ATTR}; CSS hides them. The content
- * stays in the DOM: `{@html}` owns it, and a fold has to survive without
+ * stays in the DOM: the renderer owns it, and a fold has to survive without
  * re-rendering the note. The function is idempotent - it is run again after
  * every render and every change of the folded set.
  *
@@ -116,6 +116,64 @@ function setLabel(button: HTMLButtonElement, label: string): void {
 }
 
 /**
+ * Chevron (and, when folded, the "…" mark) of one heading. Adds the section
+ * of a folded heading to `hide`.
+ */
+function updateHeadingControls(
+  heading: HTMLElement,
+  folded: ReadonlySet<string>,
+  labels: PreviewFoldLabels,
+  hide: Set<Element>
+): void {
+  const section = headingSection(heading);
+  let toggle = childControl(heading, TOGGLE_CLASS);
+  let mark = childControl(heading, MARK_CLASS);
+  if (section.length === 0) {
+    toggle?.remove();
+    mark?.remove();
+    // Nothing left in it (no copy-link button either): drop the holder too.
+    const tail = existingTail(heading);
+    if (tail && tail.childElementCount === 0) tail.remove();
+    return;
+  }
+
+  const isFolded = heading.id !== '' && folded.has(heading.id);
+  if (!toggle) {
+    toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = TOGGLE_CLASS;
+    // Trusted constant, never note content.
+    toggle.innerHTML = FOLD_CHEVRON_ICON;
+    // The heading's own text decides which way a folded chevron points
+    // (`dir="auto"` on the heading: first strong character). Read before the
+    // controls are in, although they carry no text.
+    toggle.classList.toggle('is-rtl', detectTextDirection(heading.textContent ?? '') === 'rtl');
+    headingTail(heading).appendChild(toggle);
+  }
+  toggle.classList.toggle('is-folded', isFolded);
+  toggle.setAttribute('aria-expanded', isFolded ? 'false' : 'true');
+  setLabel(toggle, isFolded ? labels.unfold : labels.fold);
+
+  if (isFolded) {
+    if (!mark) {
+      // The "…" itself is drawn in CSS, so the heading's text stays the
+      // heading's text (search in the note reads text nodes).
+      mark = document.createElement('button');
+      mark.type = 'button';
+      mark.className = MARK_CLASS;
+      headingTail(heading).appendChild(mark);
+    }
+    setLabel(mark, labels.unfold);
+    for (const el of section) hide.add(el);
+  } else if (mark) {
+    // Opened from the mark with the keyboard: the mark goes away, so hand the
+    // focus to the chevron instead of dropping it on the page.
+    if (mark === document.activeElement) toggle.focus();
+    mark.remove();
+  }
+}
+
+/**
  * Give every heading with a section its chevron and hide the sections whose
  * heading id is in `folded`. Run after the heading ids are stamped.
  *
@@ -130,52 +188,7 @@ export function applyHeadingFolds(
   const hide = new Set<Element>();
 
   for (const heading of root.querySelectorAll<HTMLElement>(HEADING_SELECTOR)) {
-    const section = headingSection(heading);
-    let toggle = childControl(heading, TOGGLE_CLASS);
-    let mark = childControl(heading, MARK_CLASS);
-    if (section.length === 0) {
-      toggle?.remove();
-      mark?.remove();
-      // Nothing left in it (no copy-link button either): drop the holder too.
-      const tail = existingTail(heading);
-      if (tail && tail.childElementCount === 0) tail.remove();
-      continue;
-    }
-
-    const isFolded = heading.id !== '' && folded.has(heading.id);
-    if (!toggle) {
-      toggle = document.createElement('button');
-      toggle.type = 'button';
-      toggle.className = TOGGLE_CLASS;
-      // Trusted constant, never note content.
-      toggle.innerHTML = FOLD_CHEVRON_ICON;
-      // The heading's own text decides which way a folded chevron points
-      // (`dir="auto"` on the heading: first strong character). Read before the
-      // controls are in, although they carry no text.
-      toggle.classList.toggle('is-rtl', detectTextDirection(heading.textContent ?? '') === 'rtl');
-      headingTail(heading).appendChild(toggle);
-    }
-    toggle.classList.toggle('is-folded', isFolded);
-    toggle.setAttribute('aria-expanded', isFolded ? 'false' : 'true');
-    setLabel(toggle, isFolded ? labels.unfold : labels.fold);
-
-    if (isFolded) {
-      if (!mark) {
-        // The "…" itself is drawn in CSS, so the heading's text stays the
-        // heading's text (search in the note reads text nodes).
-        mark = document.createElement('button');
-        mark.type = 'button';
-        mark.className = MARK_CLASS;
-        headingTail(heading).appendChild(mark);
-      }
-      setLabel(mark, labels.unfold);
-      for (const el of section) hide.add(el);
-    } else if (mark) {
-      // Opened from the mark with the keyboard: the mark goes away, so hand the
-      // focus to the chevron instead of dropping it on the page.
-      if (mark === document.activeElement) toggle.focus();
-      mark.remove();
-    }
+    updateHeadingControls(heading, folded, labels, hide);
   }
 
   let changed = false;
@@ -192,6 +205,112 @@ export function applyHeadingFolds(
     }
   }
   return changed;
+}
+
+function setHidden(el: Element, hidden: boolean): void {
+  if (hidden === el.hasAttribute(FOLD_HIDDEN_ATTR)) return;
+  if (hidden) el.setAttribute(FOLD_HIDDEN_ATTR, '');
+  else el.removeAttribute(FOLD_HIDDEN_ATTR);
+}
+
+/** Headings nested in `el` (a quote, a list item, raw HTML): their sections are inside it. */
+function updateNestedHeadings(
+  el: Element,
+  folded: ReadonlySet<string>,
+  labels: PreviewFoldLabels
+): void {
+  const nested = el.querySelectorAll<HTMLElement>(HEADING_SELECTOR);
+  if (nested.length === 0) return;
+  const hide = new Set<Element>();
+  for (const heading of nested) updateHeadingControls(heading, folded, labels, hide);
+  for (const inner of el.querySelectorAll(`[${FOLD_HIDDEN_ATTR}]`)) {
+    if (!hide.has(inner)) inner.removeAttribute(FOLD_HIDDEN_ATTR);
+  }
+  for (const inner of hide) setHidden(inner, true);
+}
+
+/**
+ * {@link applyHeadingFolds} for blocks just added at the end of the preview (a
+ * long note is rendered in pieces): only these blocks and the heading the
+ * previous piece ended with are looked at, not the whole note. The rendered
+ * note must not have changed above them since the last call.
+ *
+ * Blank-line spacers at the very end of the note are hidden like the blocks
+ * around them until the note is complete; run {@link applyHeadingFolds} once
+ * then.
+ *
+ * @param added top-level blocks added at the end, in document order.
+ */
+export function appendHeadingFolds(
+  added: readonly Element[],
+  folded: ReadonlySet<string>,
+  labels: PreviewFoldLabels
+): void {
+  if (added.length === 0) return;
+  const unused = new Set<Element>();
+  const isFolded = (heading: Element) => heading.id !== '' && folded.has(heading.id);
+
+  // The heading the previous piece ended with (spacers aside): its section
+  // may have been empty until now.
+  let before = added[0].previousElementSibling;
+  while (before && before.classList.contains(BLANK_LINES_CLASS)) {
+    before = before.previousElementSibling;
+  }
+  if (before && headingLevel(before) != null) {
+    updateHeadingControls(before as HTMLElement, folded, labels, unused);
+  }
+
+  // The headings whose sections are still open where the new blocks start,
+  // outermost first: walking back, each one of a higher level than the ones
+  // found after it.
+  const scope: { level: number; folded: boolean }[] = [];
+  let minLevel = 7;
+  for (let el = added[0].previousElementSibling; el && minLevel > 1; el = el.previousElementSibling) {
+    const level = headingLevel(el);
+    if (level != null && level < minLevel) {
+      scope.unshift({ level, folded: isFolded(el) });
+      minLevel = level;
+    }
+  }
+  const hidden = () => scope.some((s) => s.folded);
+
+  for (const el of added) {
+    const level = headingLevel(el);
+    if (level != null) {
+      while (scope.length && scope[scope.length - 1].level >= level) scope.pop();
+      // Spacers right before the heading end the sections it closes (they
+      // stay visible, see headingSection); the sections around it go on.
+      for (
+        let spacer = el.previousElementSibling;
+        spacer && spacer.classList.contains(BLANK_LINES_CLASS);
+        spacer = spacer.previousElementSibling
+      ) {
+        setHidden(spacer, hidden());
+      }
+      setHidden(el, hidden());
+      scope.push({ level, folded: isFolded(el) });
+      updateHeadingControls(el as HTMLElement, folded, labels, unused);
+    } else {
+      setHidden(el, hidden());
+      updateNestedHeadings(el, folded, labels);
+    }
+  }
+}
+
+/**
+ * Chevrons for headings in blocks rendered again where they stand (same
+ * blocks as before, so the sections are the same), while nothing is folded.
+ * With folded sections, use {@link applyHeadingFolds}.
+ */
+export function addHeadingFoldControls(added: readonly Element[], labels: PreviewFoldLabels): void {
+  const none = new Set<string>();
+  const unused = new Set<Element>();
+  for (const el of added) {
+    if (headingLevel(el) != null) updateHeadingControls(el as HTMLElement, none, labels, unused);
+    for (const heading of el.querySelectorAll<HTMLElement>(HEADING_SELECTOR)) {
+      updateHeadingControls(heading, none, labels, unused);
+    }
+  }
 }
 
 /** True when `el` is inside (or is) something a folded section hides. */

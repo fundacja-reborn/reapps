@@ -172,6 +172,7 @@ export {
 } from './table-widget';
 export {
   highlightCodeToHtml,
+  isCodeLanguageLoaded,
   triggerLanguageLoad,
   escapeHtml,
   normalizeCodeText

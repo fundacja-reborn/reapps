@@ -20,6 +20,7 @@
  * outside a text field, without a press inside it first.
  */
 import { isTextEntryTarget } from '@reborn/utils';
+import { requestPreviewRender } from './preview-blocks';
 
 export const SELECT_SCOPE_ATTR = 'data-select-scope';
 export const SELECT_SCOPE_ROOT_ATTR = 'data-select-scope-root';
@@ -127,7 +128,13 @@ function isShown(el: HTMLElement): boolean {
 }
 
 function onKeyDown(e: KeyboardEvent): void {
-  if (active || e.defaultPrevented || !isSelectAllShortcut(e)) return;
+  if (e.defaultPrevented || !isSelectAllShortcut(e)) return;
+  if (active) {
+    // A long note still rendering: all of it is there before the browser
+    // selects (keydown comes first).
+    requestPreviewRender(active);
+    return;
+  }
   // A text field keeps the command to itself.
   if (isTextEntryTarget(e.target)) return;
   if (e.target instanceof Element && e.target.closest(OVERLAY_SELECTOR)) return;
@@ -135,6 +142,7 @@ function onKeyDown(e: KeyboardEvent): void {
     if (primary && isShown(root)) {
       // No preventDefault: the browser selects, the CSS limits it to `root`.
       activate(root);
+      requestPreviewRender(root);
       return;
     }
   }

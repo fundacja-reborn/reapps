@@ -125,14 +125,26 @@ export function createEditorAdapter(view: EditorView, scrollEl: HTMLElement): Li
  * for desktop single-pane parentScroll it's an ancestor.
  *
  * Anchor map (`[startLine, endLine] ↔ [top, bottom]` intervals) is rebuilt
- * on `refresh()` only, since walking ~dozens of nodes on every scroll
- * would burn frames on long notes.
+ * after `refresh()` only, since walking ~dozens of nodes on every scroll
+ * would burn frames on long notes - and lazily, on the next scroll that
+ * needs it: measuring every block forces a layout of the whole preview
+ * (~150 ms for a 400 KB note on a Mac), which a render that nobody scrolls
+ * after should not pay.
  */
 export function createPreviewAdapter(
   contentEl: HTMLElement,
   scrollEl: HTMLElement
 ): LineAdapter {
   let anchors: PreviewAnchor[] = [];
+  let stale = true;
+
+  function current(): PreviewAnchor[] {
+    if (stale) {
+      anchors = collectPreviewAnchors(contentEl);
+      stale = false;
+    }
+    return anchors;
+  }
 
   function contentOffset(): number {
     if (contentEl === scrollEl) return 0;
@@ -146,14 +158,14 @@ export function createPreviewAdapter(
     topLine() {
       // `relTop` is the y inside contentEl that aligns with the viewport top.
       const relTop = scrollEl.scrollTop - contentOffset();
-      return topLineFor(anchors, Math.max(0, relTop));
+      return topLineFor(current(), Math.max(0, relTop));
     },
     scrollToLine(line) {
-      const offset = offsetForLine(anchors, line);
+      const offset = offsetForLine(current(), line);
       scrollEl.scrollTop = contentOffset() + offset;
     },
     refresh() {
-      anchors = collectPreviewAnchors(contentEl);
+      stale = true;
     }
   };
 }

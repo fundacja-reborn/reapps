@@ -244,7 +244,7 @@ export function tocInnerMarkdown(content: string): string | null {
  * Why atomic: `marked` renders an inline HTML block (no blank lines inside) as
  * exactly ONE token, which becomes ONE DOM node - mirroring how a fenced code
  * block is one token / one `.code-block` node carrying the copy button. The
- * preview's source-line mapping (`applySourceLineAttrs`) zips top-level DOM
+ * preview's source-line mapping (`stampSourceLines`) zips top-level DOM
  * children to top-level tokens by position; wrapping the title + list (multiple
  * tokens) in a `<nav>` would collapse them into one node and drift the line map
  * for every block AFTER the TOC. One token / one node keeps the zip aligned.

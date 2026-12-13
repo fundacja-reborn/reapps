@@ -182,6 +182,36 @@ describe('isLoading - nothing is saved before the note is in the buffer (2026-12
     expect(service.content).toBe('# a very long note');
   });
 
+  it('shows the title and folder the list knows, and no text of the previous note', async () => {
+    loadNote.mockResolvedValueOnce(note('a', 'Note A', 'A text'));
+    await service.loadNote('a');
+
+    const big = pendingRead();
+    loadNote.mockReturnValueOnce(big.promise);
+    const load = service.loadNote('big', { title: 'BIG-TEST', folderId: 'f1' });
+    await flush();
+    expect(service.title).toBe('BIG-TEST');
+    expect(service.folderId).toBe('f1');
+    expect(service.content).toBe('');
+
+    big.resolve(note('big', 'BIG-TEST', '# a very long note'));
+    await load;
+    expect(service.content).toBe('# a very long note');
+    expect(update).not.toHaveBeenCalled();
+  });
+
+  it('keeps the text while the same note is read again', async () => {
+    loadNote.mockResolvedValueOnce(note('a', 'Note A', 'A text'));
+    await service.loadNote('a');
+    const again = pendingRead();
+    loadNote.mockReturnValueOnce(again.promise);
+    const load = service.loadNote('a', { title: 'Note A', folderId: null });
+    await flush();
+    expect(service.content).toBe('A text');
+    again.resolve(note('a', 'Note A', 'A text'));
+    await load;
+  });
+
   it('ignores a title edit made during the read and never saves the empty buffer', async () => {
     const big = pendingRead();
     loadNote.mockReturnValue(big.promise);

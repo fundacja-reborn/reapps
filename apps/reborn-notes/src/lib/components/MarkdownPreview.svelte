@@ -2,40 +2,56 @@
   import { onMount, untrack } from 'svelte';
   import { Marked, type Tokens, type RendererObject } from 'marked';
 
-  import { t } from '$lib/stores/i18n.store';
+  import { locale, t } from '$lib/stores/i18n.store';
   import type { ImageLoadMode } from '@reborn/storage';
   import {
     highlightCodeToHtml,
+    isCodeLanguageLoaded,
     triggerLanguageLoad,
     CODE_COPY_ICON,
     copyCodeFromButton,
     HEADING_LINK_ICON
   } from '$lib/editor/live-preview';
-  import {
-    annotateTopLevelLines,
-    applySourceLineAttrs
-  } from '$lib/utils/source-line';
+  import { annotateTopLevelLines } from '$lib/utils/source-line';
   import {
     createMarkdownListRenderers,
     createMarkdownImageRenderer
   } from '$lib/utils/markdown-to-html';
-  import { NOTE_LINK_RE, sanitizePreviewHtml } from '$lib/utils/preview-sanitize';
+  import { NOTE_LINK_RE, sanitizePreviewFragment } from '$lib/utils/preview-sanitize';
   import { newTabLinkUrl } from '$lib/utils/preview-link';
-  import { extractHeadings, assignHeadingSlugs } from '$lib/utils/heading-outline';
   import { scrollToHeading } from '$lib/utils/heading-scroll';
   import { hasToc, tocInnerMarkdown, toEditableTocBlock } from '$lib/utils/toc';
   import { markExtraBlankLines } from '$lib/utils/blank-lines';
   import {
+    addHeadingFoldControls,
+    appendHeadingFolds,
     applyHeadingFolds,
     foldsHiding,
     FOLD_CONTROL_SELECTOR,
     FOLD_REVEAL_EVENT,
     headingTail
   } from '$lib/utils/preview-heading-fold';
+  import {
+    mayHaveExternalImages,
+    PREVIEW_RENDER_REQUEST_EVENT,
+    type PreviewRenderRequest,
+    type PreviewUnit
+  } from '$lib/utils/preview-blocks';
+  import { PreviewRenderer, type PreviewSlice } from '$lib/utils/preview-renderer';
   import { selectAllScope } from '$lib/utils/select-all-scope';
 
   /** Stable "nothing folded" default, so the fold effect does not re-run on it. */
   const NO_FOLDS: readonly string[] = [];
+
+  /**
+   * With `deferUpdates`, an edit of a note longer than this is shown after a
+   * pause in typing ({@link DEFER_MS}) instead of at every key: the preview
+   * reads the whole note again for each update.
+   */
+  const DEFER_MIN_LENGTH = 20_000;
+  const DEFER_MS = 250;
+  /** Rendering for longer than this says so under the note. */
+  const SLOW_RENDER_MS = 300;
 
   // Toolbar icons for the owner's in-note table of contents (refresh + remove).
   // Static, self-contained Lucide-style SVGs (16px, `stroke="currentColor"` so
@@ -69,16 +85,18 @@
     headingLinkLabel,
     foldedHeadings = NO_FOLDS,
     onHeadingFoldsChange,
-    selectAllTarget = false
+    selectAllTarget = false,
+    deferUpdates = false
   }: {
     content: string;
     class?: string;
     scrollEl?: HTMLElement | null;
     /**
-     * The element that holds the rendered HTML and the `data-source-line`
-     * markers. Same as `scrollEl` when this component owns its scroll
-     * (split view); different when the parent scrolls (desktop single-pane
-     * with `parentScroll=true`).
+     * The element that holds the rendered note and the `data-source-line`
+     * markers - the note only, without the "Load all images" bar or the
+     * rendering note under it (search, headings and scroll-sync read it). It
+     * sits inside `scrollEl` when this component owns its scroll (split
+     * view); the parent scrolls otherwise (single-pane).
      */
     contentEl?: HTMLElement | null;
     imageLoadMode?: ImageLoadMode;
@@ -175,28 +193,54 @@
      * Ctrl/Cmd+A outside a text field selects it without that press first.
      */
     selectAllTarget?: boolean;
+    /**
+     * The note is being typed next to the preview (split view): updates of a
+     * long note wait for a pause in typing (see {@link DEFER_MIN_LENGTH}).
+     */
+    deferUpdates?: boolean;
   } = $props();
 
   let containerEl: HTMLElement;
+  // The rendered note. Its blocks are added and replaced by the renderer
+  // (preview-renderer.ts), never by Svelte: a long note is rendered in pieces
+  // and the blocks that did not change stay as they are.
+  let bodyEl: HTMLElement;
+  let previewRenderer: PreviewRenderer | null = null;
 
-  // Async-load tick - bumped each time a fenced-code language chunk finishes
-  // loading, so the `$derived html` recomputes and replaces the plaintext
-  // fallback with a syntax-highlighted version. Mirrors the editor's
-  // `rebuildLivePreview` effect, but on the Svelte side.
-  let langLoadTick = $state(0);
+  /** Blocks of the note are still waiting to be rendered. */
+  let rendering = $state(false);
+  /** Rendering has taken long enough to say so under the note. */
+  let slowRender = $state(false);
+  let slowRenderTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Load-button placeholders in the rendered blocks (for "Load all images"). */
+  let askPlaceholders = $state(0);
+  /**
+   * The note has images behind a Load button in blocks not rendered yet: the
+   * "Load all images" bar shows from the start instead of pushing the note
+   * down when they come.
+   */
+  let mayHaveImages = $state(false);
 
   onMount(() => {
     scrollEl = containerEl;
-    contentEl = containerEl;
+    contentEl = bodyEl;
     // Collapsible sections: `revealFolded` asks through this event to open the
     // section that hides an element it is about to scroll to.
     const el = containerEl;
     el.addEventListener(FOLD_REVEAL_EVENT, handleFoldReveal);
+    // A jump to a heading, a search, "Select all": blocks not rendered yet are
+    // needed now (preview-blocks.ts).
+    el.addEventListener(PREVIEW_RENDER_REQUEST_EVENT, handleRenderRequest);
     // Clear bindings on unmount so the parent's preview adapter detaches -
     // otherwise a toggle to edit-only would leave a stale (detached)
     // adapter live, eating editor scroll events via `syncing`.
     return () => {
       el.removeEventListener(FOLD_REVEAL_EVENT, handleFoldReveal);
+      el.removeEventListener(PREVIEW_RENDER_REQUEST_EVENT, handleRenderRequest);
+      clearTimeout(updateTimer);
+      clearTimeout(slowRenderTimer);
+      previewRenderer?.destroy();
+      previewRenderer = null;
       scrollEl = null;
       contentEl = null;
     };
@@ -216,7 +260,7 @@
 
   // The owner-only refresh + remove toolbar, injected just inside the TOC `<nav>`.
   // Labels are attribute-escaped; the refresh button doubles as the "out of date"
-  // indicator via `is-stale`. Built in the html derivation so it tracks locale
+  // indicator via `is-stale`. Built with `previewSource` so it tracks locale
   // and `tocStale`.
   function buildTocToolbar(): string {
     const esc = (s: string) => s.replace(/"/g, '&quot;');
@@ -259,24 +303,37 @@
   } = createMarkdownImageRenderer((key) => $t(key));
   renderer.image = renderImage;
 
+  // A code language finished loading: the blocks rendered as plain text
+  // before it are rendered again, where they stand (one call for all the
+  // blocks that asked for it).
+  let languageRefreshQueued = false;
+  function languageLoaded() {
+    if (languageRefreshQueued) return;
+    languageRefreshQueued = true;
+    queueMicrotask(() => {
+      languageRefreshQueued = false;
+      previewRenderer?.refresh();
+    });
+  }
+
   // Fenced code blocks - share the highlight pipeline with Live Preview's
   // CodeBlockWidget (`highlightCodeToHtml`). Output is escaped text + safe
   // `<span class="tok-...">` wrappers - DOMPurify passes these through
   // (`USE_PROFILES.html` allows `class` on `<span>`).
   // If the language chunk hasn't loaded yet, the helper renders plaintext
-  // and we kick off the async load - once it resolves we bump `langLoadTick`
-  // so the `$derived html` re-runs with the highlighted version.
+  // and we kick off the async load - once it resolves, the blocks with that
+  // language render again highlighted (`languageLoaded`).
   renderer.code = ({ text, lang }: Tokens.Code) => {
     const info = (lang ?? '').trim();
     if (info) {
       void triggerLanguageLoad(info).then((loaded) => {
-        if (loaded) langLoadTick++;
+        if (loaded) languageLoaded();
       });
     }
     // Wrap the <pre> in a positioned container holding a top-right copy
     // button. `.code-block` (not the scrollable <pre>) is the positioning
     // context so the button stays pinned while wide code scrolls under it.
-    // The button lives in the sanitized {@html}; clicks are handled by
+    // The button lives in the sanitized blocks; clicks are handled by
     // delegation in `handleClick`. The label is escaped for the attribute.
     const copyLabel = $t('editor.code_copy').replace(/"/g, '&quot;');
     const pre = highlightCodeToHtml(text, info);
@@ -287,117 +344,238 @@
 
   md.use({ renderer });
 
-  // Tokens of the latest render - kept so we can stamp `data-source-line`
-  // on the matching DOM children after `{@html}` commits the new HTML.
-  let lastTokens: import('marked').Token[] = [];
-  // Load-button placeholders the image gate put in for the note's own HTML
-  // (images, video, audio) in the latest render; the Markdown image renderer
-  // counts its own. Set inside the html derivation, like lastTokens.
-  let htmlAskPlaceholders = 0;
-
-  const html = $derived.by(() => {
-    // Reactive deps:
-    //  - `langLoadTick` re-runs the derivation when a fenced-code language
-    //    chunk has loaded so plaintext fallbacks get replaced with
-    //    highlighted spans.
-    //  - `imageLoadMode` is read explicitly by passing it to setImageMode().
-    //    The call can't be DCE'd, guaranteeing the prop is tracked as a dep
-    //    even if the compiler ever optimises plain reads, and pushes the mode
-    //    into the renderer (which runs from marked's non-reactive call stack).
-    void langLoadTick;
-    setImageMode(imageLoadMode);
-    // Reset before parse - renderImage re-increments askPlaceholderCount for
-    // each ask-mode external image it emits during md.parser() below.
-    resetImageRenderer();
-    // Defensive reset - renderer.list decrements after each list, so under
-    // normal flow listDepth is already 0; resetting guards against a thrown
-    // sanitize/parse leaving the counters stuck, and starts taskCounter at 0
-    // so `data-task-index` aligns with the markdown source's marker order.
-    resetListCounters();
-    if (!content) {
-      lastTokens = [];
-      htmlAskPlaceholders = 0;
-      return '';
-    }
-    // Owner-editable preview: render a managed TOC block as one atomic <nav>
-    // (one token -> one DOM node) carrying the refresh/remove toolbar, so the
-    // source-line zip and split-view scroll-sync stay aligned. Read-only viewers
-    // (no onTocRefresh) skip this; their markers are stripped to a plain list.
-    let source = content;
+  // The Markdown the preview renders. Owner-editable preview: a managed TOC
+  // block becomes one atomic <nav> (one token -> one DOM node) carrying the
+  // refresh/remove toolbar, on the same lines, so the source lines and
+  // split-view scroll-sync stay aligned. Read-only viewers (no onTocRefresh)
+  // skip this; their markers are stripped to a plain list.
+  const previewSource = $derived.by(() => {
+    if (!content) return '';
     if (onTocRefresh && hasToc(content)) {
       const innerMd = tocInnerMarkdown(content);
       const innerHtml = innerMd != null ? (tocMd.parse(innerMd) as string) : '';
-      source = toEditableTocBlock(content, innerHtml, buildTocToolbar());
+      return toEditableTocBlock(content, innerHtml, buildTocToolbar());
     }
+    return content;
+  });
+
+  // Everything a block's HTML depends on besides its Markdown: a change
+  // renders every block again (where it stands, no gap in the page).
+  const renderContext = $derived(
+    [
+      imageLoadMode,
+      sharedContent ? 'shared' : 'own',
+      preserveBlankLines ? 'blank' : 'collapse',
+      $locale ?? '',
+      onHeadingLinkCopy ? (headingLinkLabel ?? '') : '\u0000'
+    ].join('\u0001')
+  );
+
+  /** Whether each code language of a unit is loaded: it renders again when one is. */
+  function unitKey(unit: PreviewUnit): string {
+    if (unit.codeInfos.length === 0) return '';
+    let key = '';
+    for (const info of unit.codeInfos) key += isCodeLanguageLoaded(info) ? '1' : '0';
+    return key;
+  }
+
+  function lexPreview(source: string) {
     const tokens = md.lexer(source);
     annotateTopLevelLines(tokens);
-    // Reading the prop here makes it a dep of this derivation, so toggling the
-    // setting re-renders. The stamps are picked up by the shared renderer.
     if (preserveBlankLines) markExtraBlankLines(tokens);
-    lastTokens = tokens;
-    // Note links render with their authored label, exactly as written - same as
-    // Live Preview, the shared snapshot and exported Markdown. We deliberately do
-    // NOT swap the label for the target note's current title: that clobbered
-    // custom labels and heading-anchor link text (`[localhost](note:UUID#slug)`
-    // showed the note title instead). The authored label is the source of truth.
-    //
-    // The image gate for the note's own HTML, the table scroll wrapper and
-    // per-block direction (dir="auto") are applied on the sanitized nodes
-    // inside sanitizePreviewHtml - never by rewriting the sanitized string
-    // (preview-sanitize.ts explains why).
-    const rendered = sanitizePreviewHtml(md.parser(tokens) as string, {
+    return tokens;
+  }
+
+  // One unit (preview-blocks.ts) to sanitized nodes. Note links render with
+  // their authored label, exactly as written - same as Live Preview, the
+  // shared snapshot and exported Markdown; the authored label is the source
+  // of truth. The image gate for the note's own HTML, the table scroll wrapper
+  // and per-block direction (dir="auto") are applied on the sanitized nodes
+  // inside sanitizePreviewFragment - never by rewriting the sanitized string
+  // (preview-sanitize.ts explains why).
+  function renderUnit(unit: PreviewUnit) {
+    // The renderer runs from marked's call stack: the mode is pushed in.
+    setImageMode(imageLoadMode);
+    // Counts the unit's own Load buttons.
+    resetImageRenderer();
+    // Task and list counters start at 0 for every unit; the renderer numbers
+    // the task items of the whole note afterwards (`data-task-index`).
+    resetListCounters();
+    const html = md.parser(unit.tokens) as string;
+    const sanitized = sanitizePreviewFragment(html, {
       imageLoadMode,
       sharedContent,
       translate: (key) => $t(key)
     });
-    htmlAskPlaceholders = rendered.askPlaceholders;
-    return rendered.html;
-  });
+    return {
+      fragment: sanitized.fragment,
+      askPlaceholders: sanitized.askPlaceholders + getAskPlaceholderCount()
+    };
+  }
 
-  // After {@html html} commits to the DOM, stamp top-level children with
-  // `data-source-line="N"` and let the parent rebuild scroll-sync anchors.
-  // We also re-fire `onrender` once any lazily-loading <img> finishes -
-  // image heights only show up post-load, and the parent's anchor cache
-  // would otherwise be stale by tens of pixels for the rest of the doc.
-  $effect(() => {
-    void html;
-    if (!containerEl) return;
-    applySourceLineAttrs(containerEl, lastTokens);
-    assignHeadingIds(containerEl, content);
-    // `onrender` is a post-render notification, not a reactive read. The owner's
-    // callback may read-modify-write its own state (the Outline scroll-spy bumps
-    // a render tick: `previewRenderTick++`). Run it untracked so that read does
-    // NOT make this render effect depend on the owner's tick - otherwise the
-    // write re-triggers this very effect on every render, looping until Svelte
-    // throws effect_update_depth_exceeded. The deps that SHOULD re-run this
-    // effect (`html`, `content`, `containerEl`) are all read above, untouched.
-    untrack(() => onrender?.());
+  // Owner-editable preview: the hover-revealed "copy link to heading" button
+  // at the end of each heading. Its text is read before the button goes in,
+  // so the label is the heading content, not the button glyph. The click is
+  // handled by delegation in `handleClick`; the icon is a trusted constant
+  // (never user input), like CODE_COPY_ICON.
+  function decorateHeading(heading: HTMLElement, id: string) {
+    if (!onHeadingLinkCopy) return;
+    let button = heading.querySelector<HTMLElement>(':scope > .md-head-tail > .md-head-anchor');
+    if (!button) {
+      const label = headingLinkLabel ?? '';
+      const text = heading.textContent ?? '';
+      button = document.createElement('button');
+      button.setAttribute('type', 'button');
+      button.className = 'md-head-anchor';
+      button.title = label;
+      button.setAttribute('aria-label', label);
+      button.dataset.headingText = text;
+      button.innerHTML = HEADING_LINK_ICON;
+      headingTail(heading).appendChild(button);
+    }
+    if (button.dataset.headingSlug !== id) button.dataset.headingSlug = id;
+  }
 
-    const images = containerEl.querySelectorAll('img');
-    const onLoad = () => onrender?.();
-    images.forEach((img) => {
-      if (!img.complete) img.addEventListener('load', onLoad, { once: true });
+  function afterSlice(slice: PreviewSlice) {
+    if (!previewRenderer) return;
+    askPlaceholders = previewRenderer.askPlaceholders;
+    updateFoldsAfterSlice(slice);
+    watchImages(slice.added);
+    if (slice.complete) {
+      rendering = false;
+      slowRender = false;
+      mayHaveImages = false;
+      clearTimeout(slowRenderTimer);
+    }
+    // The parent measures the preview (scroll-sync anchors, the outline
+    // scroll-spy, a pending scroll or heading jump): when the top of the note
+    // is in and when all of it is.
+    if (slice.first || slice.complete) notifyRender();
+  }
+
+  // Collapsible sections (#582) for the blocks a slice added: only those
+  // blocks while the note is rendered top to bottom, the whole note when
+  // blocks were inserted between others.
+  function updateFoldsAfterSlice(slice: PreviewSlice) {
+    if (!onHeadingFoldsChange || !bodyEl) return;
+    if (slice.added.length === 0 && !slice.removed && !slice.complete) return;
+    const folded = new Set(foldedHeadings);
+    if (slice.mode === 'append' && !slice.removed) {
+      appendHeadingFolds(slice.added, folded, foldLabels);
+      // Blank lines at the very end of a folded section (headingSection).
+      if (slice.complete && folded.size > 0) applyHeadingFolds(bodyEl, folded, foldLabels);
+    } else if (slice.mode === 'replace' && folded.size === 0) {
+      addHeadingFoldControls(slice.added, foldLabels);
+    } else {
+      applyHeadingFolds(bodyEl, folded, foldLabels);
+    }
+  }
+
+  // Image heights only show up once loaded: the parent's anchor cache would
+  // otherwise be off by tens of pixels for the rest of the note.
+  function watchImages(added: readonly HTMLElement[]) {
+    for (const el of added) {
+      const images = el.tagName === 'IMG' ? [el as HTMLImageElement] : el.querySelectorAll('img');
+      for (const img of images) {
+        if (!img.complete) img.addEventListener('load', notifyRender, { once: true });
+      }
+    }
+  }
+
+  // `onrender` is a post-render notification, not a reactive read. The owner's
+  // callback may read-modify-write its own state (the Outline scroll-spy bumps
+  // a render tick: `previewRenderTick++`) and may scroll - or ask for blocks
+  // (a pending heading jump), which renders them right away. A microtask:
+  // never inside a render step, once per burst, before the next paint.
+  let renderNoticeQueued = false;
+  function notifyRender() {
+    if (renderNoticeQueued) return;
+    renderNoticeQueued = true;
+    queueMicrotask(() => {
+      renderNoticeQueued = false;
+      if (containerEl) untrack(() => onrender?.());
     });
-    return () => images.forEach((img) => img.removeEventListener('load', onLoad));
+  }
+
+  let updateTimer: ReturnType<typeof setTimeout> | undefined;
+  let renderedSource: string | null = null;
+  let renderedContext: string | null = null;
+
+  /** An edit of the same note rather than another note: its start or its end stays. */
+  function looksLikeEdit(before: string, after: string): boolean {
+    const n = 64;
+    return before.slice(0, n) === after.slice(0, n) || before.slice(-n) === after.slice(-n);
+  }
+
+  function runUpdate(source: string, headingSource: string, context: string) {
+    clearTimeout(updateTimer);
+    if (!bodyEl) return;
+    renderedSource = source;
+    renderedContext = context;
+    previewRenderer ??= new PreviewRenderer(bodyEl, {
+      lex: lexPreview,
+      render: renderUnit,
+      unitKey,
+      onHeading: decorateHeading,
+      afterSlice
+    });
+    rendering = true;
+    previewRenderer.update(source, headingSource, context);
+    if (!previewRenderer.complete) {
+      mayHaveImages =
+        imageLoadMode === 'ask' && mayHaveExternalImages(previewRenderer.units.flatMap((u) => u.tokens));
+      clearTimeout(slowRenderTimer);
+      slowRenderTimer = setTimeout(() => {
+        if (rendering) slowRender = true;
+      }, SLOW_RENDER_MS);
+    }
+  }
+
+  $effect(() => {
+    const source = previewSource;
+    const headingSource = content;
+    const context = renderContext;
+    if (!bodyEl) return;
+    untrack(() => {
+      const defer =
+        deferUpdates &&
+        source.length > DEFER_MIN_LENGTH &&
+        renderedSource !== null &&
+        context === renderedContext &&
+        looksLikeEdit(renderedSource, source);
+      clearTimeout(updateTimer);
+      if (defer) {
+        updateTimer = setTimeout(() => runUpdate(source, headingSource, context), DEFER_MS);
+      } else {
+        runUpdate(source, headingSource, context);
+      }
+    });
   });
 
-  // Collapsible sections (#582). Declared after the effect above, so on a new
-  // render the headings already carry their ids. Runs again when the folded
-  // list or the labels change; the function only touches what differs.
+  // Blocks not rendered yet are needed now: a jump to a heading renders up to
+  // it, anything else (search, "Select all", "Load all images") the rest.
+  function handleRenderRequest(e: Event) {
+    if (!previewRenderer || previewRenderer.complete) return;
+    const slug = (e as CustomEvent<PreviewRenderRequest>).detail?.slug;
+    const line = slug ? previewRenderer.headingLine(slug) : undefined;
+    previewRenderer.flush(line);
+  }
+
+  // Collapsible sections (#582): the folded list or the labels changed. The
+  // blocks the renderer adds get theirs in `afterSlice`; the function only
+  // touches what differs.
   const foldLabels = $derived({
     fold: $t('editor.fold_section'),
     unfold: $t('editor.unfold_section')
   });
 
   $effect(() => {
-    void html;
     const folded = foldedHeadings;
     const labels = foldLabels;
-    if (!containerEl || !onHeadingFoldsChange) return;
+    if (!bodyEl || !onHeadingFoldsChange) return;
     // A section got hidden or shown: whoever measured the preview (scroll-sync
-    // anchors, the outline scroll-spy) has to measure again. Untracked for the
-    // same reason as above.
-    if (applyHeadingFolds(containerEl, new Set(folded), labels)) untrack(() => onrender?.());
+    // anchors, the outline scroll-spy) has to measure again.
+    if (applyHeadingFolds(bodyEl, new Set(folded), labels)) notifyRender();
   });
 
   /** Chevron or "…" mark clicked: fold or open the section of its heading. */
@@ -421,13 +599,11 @@
     const hiding = new Set(foldsHiding(containerEl, target, new Set(foldedHeadings)));
     if (hiding.size === 0) return;
     const next = foldedHeadings.filter((slug) => !hiding.has(slug));
-    applyHeadingFolds(containerEl, new Set(next), foldLabels);
+    applyHeadingFolds(bodyEl, new Set(next), foldLabels);
     onHeadingFoldsChange(next);
     // Not in the middle of the caller's scroll: the render callback may itself
     // scroll (pending anchor) and would re-enter it.
-    queueMicrotask(() => {
-      if (containerEl) onrender?.();
-    });
+    notifyRender();
   }
 
   function loadImage(placeholder: HTMLElement) {
@@ -454,44 +630,6 @@
     img.style.maxWidth = '100%';
     img.style.borderRadius = '0.375em';
     placeholder.replaceWith(img);
-  }
-
-  // Stamp slug ids on rendered headings so in-note `#anchor` links, cross-note
-  // `note:UUID#anchor` links and the outline panel can scroll to them. Ids come
-  // from extractHeadings(content) - the SAME source the outline panel and the
-  // import link-rewrite use - so a TOC link's `#slug` always matches the
-  // heading's id. If marked and our extractor disagree on the heading count
-  // (e.g. a Setext heading we deliberately don't parse), fall back to slugifying
-  // each rendered heading's text so ids are still present and unique for in-note
-  // navigation within this preview.
-  function assignHeadingIds(root: HTMLElement, source: string) {
-    const headings = root.querySelectorAll<HTMLElement>('h1, h2, h3, h4, h5, h6');
-    const slugs = extractHeadings(source).map((h) => h.slug);
-    const ids =
-      slugs.length === headings.length
-        ? slugs
-        : assignHeadingSlugs([...headings].map((el) => el.textContent ?? ''));
-    const anchorLabel = headingLinkLabel ?? '';
-    headings.forEach((el, i) => {
-      el.id = ids[i];
-      // Owner-editable preview: append the hover-revealed copy-link button. The
-      // heading is rebuilt on every {@html} commit, so it never accumulates.
-      // Read the text BEFORE appending so the label is the heading content, not
-      // the button glyph. The click is handled by delegation in `handleClick`;
-      // the icon is a trusted constant (never user input), like CODE_COPY_ICON.
-      if (onHeadingLinkCopy) {
-        const text = el.textContent ?? '';
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'md-head-anchor';
-        btn.title = anchorLabel;
-        btn.setAttribute('aria-label', anchorLabel);
-        btn.dataset.headingSlug = ids[i];
-        btn.dataset.headingText = text;
-        btn.innerHTML = HEADING_LINK_ICON;
-        headingTail(el).appendChild(btn);
-      }
-    });
   }
 
   function handleClick(e: MouseEvent) {
@@ -539,7 +677,8 @@
     // click handler runs; we read the flipped value as the desired state and
     // ask the owner to persist it in the markdown source. The next render
     // outputs a fresh checkbox with the correct `checked` attribute, so the
-    // visual stays in sync. If no callback is wired (read-only context), we
+    // visual stays in sync. `data-task-index` counts the task items of the
+    // whole note, so a click while the note is still rendering is right too. If no callback is wired (read-only context), we
     // `preventDefault` to revert the flip so the DOM doesn't drift from the
     // source.
     if (target.tagName === 'INPUT' && target.classList.contains('task-list-item-checkbox')) {
@@ -568,6 +707,8 @@
     // privacy hint) so the hint doesn't linger after images are loaded.
     if (target.closest('.load-all-images-btn')) {
       e.preventDefault();
+      // All of them: blocks not rendered yet too.
+      previewRenderer?.flush();
       const placeholders = containerEl.querySelectorAll('.image-placeholder[data-src]');
       placeholders.forEach((p) => loadImage(p as HTMLElement));
       target.closest('.load-all-images-row')?.remove();
@@ -626,25 +767,22 @@
   // exactly once per ask-mode external image, and marked never calls it for
   // image syntax inside inline code or fenced blocks; the image gate counts
   // the placeholders it put in for the note's own HTML - so the count mirrors
-  // what is shown beneath the banner. Reading `html` registers the parse as a
-  // dependency and forces it to run first, populating the counter before we
-  // read it. We deliberately do NOT scan the rendered HTML for the placeholder
-  // class: a note can put that literal string into its own text (e.g. a note
-  // documenting this very class), which a substring check false-positives on;
-  // a counter driven by the renderer cannot be spoofed by content.
-  const hasImagePlaceholders = $derived.by(() => {
-    void html;
-    return getAskPlaceholderCount() + htmlAskPlaceholders > 0;
-  });
+  // what is shown beneath the banner. We deliberately do NOT scan the rendered
+  // HTML for the placeholder class: a note can put that literal string into
+  // its own text (e.g. a note documenting this very class), which a substring
+  // check false-positives on; a counter driven by the renderer cannot be
+  // spoofed by content. While a long note renders, the token scan
+  // (`mayHaveImages`) keeps the bar in place for blocks still to come.
+  const hasImagePlaceholders = $derived(askPlaceholders > 0 || (rendering && mayHaveImages));
 </script>
 
 <!-- `data-sveltekit-preload-*="off"` stops SvelteKit's hover/touch preload
      for any <a> emitted by the rendered markdown. Preview links are user
      content (relative paths, external URLs, `note:UUID`) - none of them are
      real SvelteKit routes, so the preload chunks are always wasted. Without
-     this, every {@html} re-render (e.g. checkbox toggle, autosave reflow)
-     repreloads `/notes/_app/immutable/...` and the browser logs "preloaded
-     but not used" warnings. -->
+     this, every re-render (e.g. checkbox toggle, autosave reflow) repreloads
+     `/notes/_app/immutable/...` and the browser logs "preloaded but not
+     used" warnings. -->
 <div
   bind:this={containerEl}
   use:selectAllScope={{ primary: selectAllTarget }}
@@ -679,8 +817,16 @@
       {/if}
     </div>
   {/if}
-  <!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitized with DOMPurify -->
-  {@html html}
+  <!-- The note's blocks, put in by the renderer (sanitized with DOMPurify). -->
+  <div bind:this={bodyEl} class="preview-body"></div>
+  {#if slowRender}
+    <!-- The rest of a long note is on its way: said under the part already
+         shown, where a reader scrolling down gets to. Not part of the note:
+         search, "Select all" and copy leave it out. -->
+    <div class="preview-rendering" role="status" aria-live="polite" data-preview-status>
+      {$t('editor.preview_rendering_rest')}
+    </div>
+  {/if}
 </div>
 
 <style>
@@ -1427,6 +1573,19 @@
      NoteSnapshotView), `:has()` upgrades the row into a notice
      banner with bg + border to anchor the privacy hint visually.
      Owner-side previews (no hint) keep the bare-row layout. */
+  /* "Loading the rest of the note..." under the part of a long note already
+     shown. Interface, not note content: app font, left out of a selection. */
+  .preview-rendering {
+    font-family: 'Roboto', ui-sans-serif, system-ui, sans-serif;
+    font-size: 0.8125rem;
+    line-height: 1.4;
+    color: var(--muted-foreground);
+    margin-top: 1.5em;
+    padding: 0.5em 0;
+    text-align: center;
+    user-select: none;
+  }
+
   .load-all-images-row {
     /* Interface, not note content: keeps the app font when a note font is set
        (mirrors --font-sans in app.css). */

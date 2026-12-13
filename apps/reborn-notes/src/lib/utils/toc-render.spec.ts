@@ -65,7 +65,7 @@ describe('editable TOC survives marked + DOMPurify', () => {
     root.innerHTML = renderEditable(content);
 
     // One nav, and the note's real headings stay OUTSIDE it as their own nodes -
-    // this 1 token / 1 node shape is what keeps applySourceLineAttrs aligned.
+    // this 1 token / 1 node shape is what keeps stampSourceLines aligned.
     expect(root.querySelectorAll('nav.note-toc').length).toBe(1);
     expect(root.querySelectorAll(':scope > h2').length).toBe(2);
     expect(root.querySelector('nav.note-toc h2')).toBeNull();

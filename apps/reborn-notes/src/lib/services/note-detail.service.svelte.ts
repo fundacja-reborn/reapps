@@ -83,8 +83,13 @@ class NoteDetailService {
   /**
    * Load a note by ID. Saves a version snapshot for the previous note,
    * resets edit state, populates title/content, and starts the checkpoint timer.
+   * `listed` is what the note list already knows about the note: its title and
+   * folder show while the note is read (`isLoading`).
    */
-  async loadNote(id: string): Promise<void> {
+  async loadNote(
+    id: string,
+    listed?: { title: string; folderId: string | null }
+  ): Promise<void> {
     const generation = ++this.loadGeneration;
     // Snapshot previous note before switching (only if edited)
     const prevId = this.noteId;
@@ -114,6 +119,14 @@ class NoteDetailService {
 
     this.noteId = id;
     this.isLoading = true;
+    if (prevId !== id) {
+      // While the note is read, its title and folder as the note list shows
+      // them (`listed`), and no text: never the previous note's text under
+      // this note's title.
+      this.title = listed?.title ?? '';
+      this.content = '';
+      this.folderId = listed?.folderId ?? null;
+    }
     // Nothing typed into the previous note's buffer may be saved from here on:
     // a debounce timer still running would fire under the new id.
     this.clearTimers();
