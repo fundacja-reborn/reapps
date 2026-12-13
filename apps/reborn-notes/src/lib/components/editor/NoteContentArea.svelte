@@ -173,7 +173,12 @@
   {#if historyMode === 'diff' && selectedVersion}
     <!-- History content -->
     {#if historyViewMode === 'diff' && previousVersion}
-      <MarkdownDiffView oldText={previousVersion.content} newText={selectedVersion.content} />
+      <MarkdownDiffView
+        oldText={previousVersion.content}
+        newText={selectedVersion.content}
+        oldTitle={previousVersion.title}
+        newTitle={selectedVersion.title}
+      />
     {:else}
       <MarkdownPreview
         content={selectedVersion.content}

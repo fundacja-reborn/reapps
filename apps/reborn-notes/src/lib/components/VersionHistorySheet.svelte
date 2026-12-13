@@ -64,6 +64,10 @@
     // and where versions deleted on another device leave this one (#521).
     // Offline or any failure degrades gracefully to the local history below.
     await NoteService.syncNoteVersionsFromServer(id);
+    // Versions that repeat the one before them (made by older builds) go here,
+    // silently. One of them may be the version picked for preview: drop it.
+    const removed = await NoteService.removeDuplicateVersions(id).catch(() => 0);
+    if (removed > 0) ondeleted?.();
     versions = await NoteService.getNoteHistoryDecrypted(id);
     loading = false;
   }

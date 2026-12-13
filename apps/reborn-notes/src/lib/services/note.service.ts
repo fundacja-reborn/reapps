@@ -66,6 +66,39 @@ async function encodeText(text: string): Promise<string> {
   return cryptoManager.encryptText(text);
 }
 
+/** A stored title + content pair: a note row or one of its versions. */
+type StoredText = Pick<NoteHistoryEntry, 'title_encrypted' | 'content_encrypted'>;
+
+/**
+ * Decrypt a stored title + content pair. `null` when either field cannot be
+ * decrypted: such a pair never counts as the same text as another one (both
+ * would read as empty).
+ */
+async function decodeStoredText(
+  entry: StoredText
+): Promise<{ title: string; content: string } | null> {
+  const title = await decodeTextField(entry.title_encrypted, 'note title');
+  const content = await decodeTextField(entry.content_encrypted, 'note content');
+  if (title === null || content === null) return null;
+  return { title, content };
+}
+
+/**
+ * Do two stored pairs hold the same title and text? Ciphertext alone cannot
+ * say: AES-GCM with a fresh IV turns the same text into new ciphertext on
+ * every save, so equal ciphertext proves equal text, but different ciphertext
+ * proves nothing.
+ */
+async function storesSameText(a: StoredText, b: StoredText): Promise<boolean> {
+  if (a.title_encrypted === b.title_encrypted && a.content_encrypted === b.content_encrypted) {
+    return true;
+  }
+  const [left, right] = await Promise.all([decodeStoredText(a), decodeStoredText(b)]);
+  return (
+    left !== null && right !== null && left.title === right.title && left.content === right.content
+  );
+}
+
 // Session cache of rows that already failed to decrypt - see
 // undecryptable-rows.ts for the shared pattern (guideline 63, #15). Shared by
 // BOTH decode paths (full toDecrypted and the title-only NoteIndex path), so a
@@ -399,6 +432,12 @@ export async function updateNote(
 ): Promise<void> {
   const existing = await noteStore.get(id);
   if (!existing) throw new Error('Note not found');
+  // The same title and text as stored: nothing to save. An edit that was
+  // undone before the save (typed, then deleted) used to re-encrypt the same
+  // text, move the note to the top of the list, push it, and - as the fresh IV
+  // makes new ciphertext - leave a version with no changes in its history.
+  const stored = await decodeStoredText(existing);
+  if (stored && stored.title === title && stored.content === content) return;
   // First edit promotes a pristine ephemeral note: clear the flag so the push
   // goes out as a POST (create), not a PATCH that would 404 (#349).
   const wasEphemeral = existing.is_ephemeral === true;
@@ -890,16 +929,11 @@ export async function saveVersionSnapshot(noteId: string): Promise<void> {
     const existing = await noteStore.get(noteId);
     if (!existing) return;
 
-    // Compare with latest version - skip if identical (avoid duplicate snapshots)
+    // Compare with latest version - skip if the same title and text (avoid
+    // duplicate snapshots). By decrypted text, not ciphertext: see storesSameText.
     const latest = await noteHistoryQueries.getForNote(noteId);
-    if (latest.length > 0) {
-      const top = latest[0];
-      if (
-        top.title_encrypted === existing.title_encrypted &&
-        top.content_encrypted === existing.content_encrypted
-      ) {
-        return; // No change since last snapshot
-      }
+    if (latest.length > 0 && (await storesSameText(latest[0], existing))) {
+      return; // No change since last snapshot
     }
 
     const versionId = await noteHistoryOperations.saveVersion({
@@ -966,11 +1000,14 @@ export async function saveBaselineSnapshot(noteId: string): Promise<void> {
     await syncNoteVersionsFromServer(noteId);
 
     const versions = await noteHistoryQueries.getForNote(noteId);
-    const alreadyVersioned = versions.some(
-      (v) =>
-        v.title_encrypted === entry.title_encrypted &&
-        v.content_encrypted === entry.content_encrypted
-    );
+    const alreadyVersioned =
+      versions.some(
+        (v) =>
+          v.title_encrypted === entry.title_encrypted &&
+          v.content_encrypted === entry.content_encrypted
+      ) ||
+      // The same text re-encrypted (fresh IV) is not a new state either.
+      (versions.length > 0 && (await storesSameText(versions[0], entry)));
     if (alreadyVersioned) return; // pre-edit state is already in history
 
     const versionId = await noteHistoryOperations.saveVersion({
@@ -1078,6 +1115,51 @@ export async function deleteNoteVersion(noteId: string, versionId: string): Prom
       if (removed) await noteHistoryStore.save(removed);
       throw err;
     }
+  });
+}
+
+/**
+ * Delete versions that repeat the version before them: same title and same
+ * text. Older builds made them, as they compared ciphertext only (see
+ * storesSameText); they say "no changes" when opened and take slots that the
+ * MAX_NOTE_VERSIONS limit would keep for real older versions.
+ *
+ * In a run of equal versions the oldest one stays: its time says since when
+ * the note has had that text. A version that cannot be decrypted is never
+ * deleted and never compared. Silent and best effort, run when the history
+ * panel opens: offline for a signed-in user it does nothing (the server copy
+ * would come back on the next pull), and a failed server delete puts that
+ * version back and stops. Returns how many versions it deleted.
+ */
+export async function removeDuplicateVersions(noteId: string): Promise<number> {
+  if (historyDeletesNeedServer() && !checkOnline()) return 0;
+  return serializeVersionWrite(noteId, async () => {
+    const versions = await noteHistoryQueries.getForNote(noteId); // newest first
+    let deleted = 0;
+    let previous: { title: string; content: string } | null = null;
+    for (let i = versions.length - 1; i >= 0; i--) {
+      const version = versions[i];
+      const text = await decodeStoredText(version);
+      const repeatsPrevious =
+        text !== null &&
+        previous !== null &&
+        text.title === previous.title &&
+        text.content === previous.content;
+      if (!repeatsPrevious) {
+        previous = text;
+        continue;
+      }
+      const removed = await noteHistoryOperations.deleteVersion(version.id);
+      try {
+        await deleteNoteVersionOnServer(noteId, version.id);
+        deleted++;
+      } catch (err) {
+        if (removed) await noteHistoryStore.save(removed);
+        logger.warn(`Removing a duplicate version failed (${noteId})`, err);
+        break;
+      }
+    }
+    return deleted;
   });
 }
 
