@@ -1,5 +1,27 @@
 [
   {
+    "version": "0.66.2",
+    "date": "2026-12-13",
+    "items": [
+      {
+        "id": "0.66.2-long-notes-open-fast",
+        "category": "improved",
+        "apps": [
+          "notes"
+        ],
+        "platforms": "all"
+      },
+      {
+        "id": "0.66.2-note-size-notice",
+        "category": "improved",
+        "apps": [
+          "notes"
+        ],
+        "platforms": "all"
+      }
+    ]
+  },
+  {
     "version": "0.66.1",
     "date": "2026-12-13",
     "items": [

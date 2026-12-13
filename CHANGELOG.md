@@ -1,3 +1,9 @@
+## 0.66.2 (2026-12-13)
+
+### 🩹 Fixes
+
+- **notes:** open and render long notes without blocking the page ([#772](https://github.com/fundacja-reborn/reapps/pull/772))
+
 ## 0.66.1 (2026-12-13)
 
 ### 🩹 Fixes
