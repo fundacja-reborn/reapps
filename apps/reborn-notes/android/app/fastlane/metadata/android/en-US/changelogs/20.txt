@@ -1,0 +1,3 @@
+- Long notes: fixed a wait of several seconds with an empty note on some devices; "Opening the note…" now shows at once
+- Outline of a long note opens without a pause
+- Notes no longer scroll sideways: long file paths and links wrap
