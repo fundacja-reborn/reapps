@@ -2,7 +2,7 @@
   import { onMount, onDestroy, untrack } from 'svelte';
   import { EditorView, keymap, placeholder as placeholderExt } from '@codemirror/view';
   import { EditorState, Compartment, Prec } from '@codemirror/state';
-  import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
+  import { defaultKeymap, historyKeymap, indentWithTab } from '@codemirror/commands';
   import {
     syntaxHighlighting,
     defaultHighlightStyle,
@@ -13,6 +13,12 @@
   import { noteLinkDecoration } from '$lib/editor/note-link-decoration';
   import { noteSearchExtension } from '$lib/editor/note-search';
   import { bidiLines } from '$lib/editor/bidi';
+  import {
+    clearHistory,
+    createHistoryCompartment,
+    externalContentChange,
+    historyExtension
+  } from '$lib/editor/external-content';
   import { ownSelection } from '$lib/editor/own-selection';
   import { stillClick } from '$lib/editor/still-click';
   import { desktopRepaintLayer } from '$lib/editor/desktop-repaint';
@@ -154,6 +160,14 @@
   const autocompleteCompartment = new Compartment();
   const livePreviewCompartment = new Compartment();
   const placeholderCompartment = new Compartment();
+  const historyCompartment = createHistoryCompartment();
+  /**
+   * The note whose edits the undo history holds. The editor is reused for
+   * every note, so a different `currentNoteId` empties the history
+   * (`$lib/editor/external-content`). Plain variable: written by the content
+   * sync effect, never a dependency of it.
+   */
+  let historyNoteId: string | null = null;
 
   function isDark(): boolean {
     return document.documentElement.classList.contains('dark');
@@ -579,7 +593,7 @@
     const state = EditorState.create({
       doc: content,
       extensions: [
-        history(),
+        historyExtension(historyCompartment),
         getMarkdownExtension(),
         syntaxHighlighting(defaultHighlightStyle),
         EditorView.lineWrapping,
@@ -721,6 +735,7 @@
     });
 
     view = new EditorView({ state, parent: editorContainer });
+    historyNoteId = currentNoteId;
     onviewinit?.(view);
 
     // Force the markdown parser to fully parse the initial doc before the
@@ -798,16 +813,21 @@
     };
   });
 
-  // Sync content prop → editor when changed externally (without triggering onchange)
+  // Sync content prop → editor when changed externally (without triggering
+  // onchange, and outside the undo history). Opening another note also empties
+  // the history, so Cmd+Z cannot bring the previous note's text into this one.
   $effect(() => {
     if (!view) return;
-    const current = view.state.doc.toString();
-    if (content !== current) {
+    const noteId = currentNoteId;
+    const change = externalContentChange(view.state, content);
+    if (change) {
       isExternalUpdate = true;
-      view.dispatch({
-        changes: { from: 0, to: current.length, insert: content }
-      });
+      view.dispatch(change);
       isExternalUpdate = false;
+    }
+    if (noteId !== historyNoteId) {
+      historyNoteId = noteId;
+      for (const spec of clearHistory(historyCompartment)) view.dispatch(spec);
     }
   });
 

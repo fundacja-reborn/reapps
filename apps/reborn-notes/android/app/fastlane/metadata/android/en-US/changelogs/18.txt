@@ -1,0 +1,2 @@
+- Switching notes: each note keeps its own text and undo history
+- Version history no longer lists versions without changes; a title change shows in "Changes"

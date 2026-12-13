@@ -937,8 +937,15 @@ describe('notes-sync - regression (offline data loss)', () => {
     const methodEnd = src.indexOf('\n  }', methodIdx);
     expect(methodEnd).toBeGreaterThan(methodIdx);
     const method = src.slice(methodIdx, methodEnd);
-    expect(method).toMatch(/this\.hasPendingChanges\s*\(/);
-    expect(method).toMatch(/this\.saveStatus\s*===\s*['"]saving['"]/);
+    // Both checks live in hasUnsavedEdits(), called before the read and again
+    // after it (text typed during the read wins too - see
+    // note-detail-switch-race.regression.spec.ts for the behaviour).
+    expect(method.match(/this\.hasUnsavedEdits\s*\(\)/g)?.length).toBeGreaterThanOrEqual(2);
+    const helperIdx = src.indexOf('private hasUnsavedEdits');
+    expect(helperIdx).toBeGreaterThan(-1);
+    const helper = src.slice(helperIdx, src.indexOf('\n  }', helperIdx));
+    expect(helper).toMatch(/this\.hasPendingChanges\s*\(/);
+    expect(helper).toMatch(/this\.saveStatus\s*===\s*['"]saving['"]/);
     // No-op when no note is open - guards against unrelated pulls firing the
     // hop after the user closed the editor.
     expect(method).toMatch(/this\.noteId/);

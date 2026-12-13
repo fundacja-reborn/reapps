@@ -1,0 +1,2 @@
+- Przełączanie notatek: każda notatka ma własny tekst i własną historię cofania
+- Historia wersji nie pokazuje już wersji bez zmian; zmianę tytułu widać w „Zmiany”

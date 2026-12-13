@@ -44,6 +44,13 @@ class NoteDetailService {
 
   // ── Internal tracking ──────────────────────────────────────────
   private noteId: string | null = null;
+  /**
+   * Bumped by every loadNote and by reset(). A load that resumes after a newer
+   * one started (a tap on another note while a large note is still being read
+   * and decrypted) must not touch the state: its text would show under the
+   * newer note's id and the next edit would save it there.
+   */
+  private loadGeneration = 0;
 
   // Separate debounce timers (title edit doesn't reset content timer)
   private titleDebounceTimer?: ReturnType<typeof setTimeout>;
@@ -69,6 +76,7 @@ class NoteDetailService {
    * resets edit state, populates title/content, and starts the checkpoint timer.
    */
   async loadNote(id: string): Promise<void> {
+    const generation = ++this.loadGeneration;
     // Snapshot previous note before switching (only if edited)
     const prevId = this.noteId;
     const shouldSnapshot = this.editedSinceLastSnapshot; // capture before await
@@ -92,11 +100,15 @@ class NoteDetailService {
       }
       this.editedSinceLastSnapshot = false;
     }
+    // Another note was opened while the previous one was being saved.
+    if (generation !== this.loadGeneration) return;
 
     this.noteId = id;
     // Fresh load: the next edit must snapshot this note's pristine state first.
     this.baselineCaptured = false;
     const note = await notesStore.loadNote(id);
+    // Another note was opened while this one was being read: it owns the editor.
+    if (generation !== this.loadGeneration) return;
     if (note) {
       this.decryptFailed = note.decrypt_failed === true;
       this.title = note.title;
@@ -114,10 +126,15 @@ class NoteDetailService {
   async refreshFromStorage(): Promise<void> {
     const id = this.noteId;
     if (!id) return;
-    if (this.hasPendingChanges() || this.saveStatus === 'saving') return;
+    if (this.hasUnsavedEdits()) return;
+    const generation = this.loadGeneration;
 
     const note = await notesStore.loadNote(id);
     if (!note) return;
+    // While the note was read: another note was opened (this text belongs to
+    // the old one), or the user typed (their text wins, as above).
+    if (generation !== this.loadGeneration || this.noteId !== id) return;
+    if (this.hasUnsavedEdits()) return;
     // A pull can rewrite the open note into an undecryptable state (foreign
     // key epoch). Keep the in-memory plaintext - it is the best copy there is.
     if (note.decrypt_failed) return;
@@ -144,7 +161,7 @@ class NoteDetailService {
   async afterExternalWrite(noteIds: ReadonlySet<string>): Promise<void> {
     const id = this.noteId;
     if (!id || !noteIds.has(id)) return;
-    if (this.hasPendingChanges() || this.saveStatus === 'saving') {
+    if (this.hasUnsavedEdits()) {
       await saveVersionSnapshot(id).catch((e) =>
         logger.error('Failed to snapshot the version written from disk:', e)
       );
@@ -198,13 +215,18 @@ class NoteDetailService {
    * then sets both title+content and saves immediately.
    */
   async restoreVersion(title: string, content: string): Promise<void> {
+    const id = this.noteId;
+    const generation = this.loadGeneration;
     // Snapshot current version before overwriting (so user doesn't lose current state)
-    if (this.noteId) {
+    if (id) {
       await this.flushPendingSave();
-      await saveVersionSnapshot(this.noteId).catch((e) =>
+      await saveVersionSnapshot(id).catch((e) =>
         logger.error('Failed to snapshot before restore:', e)
       );
     }
+    // The version belongs to the note it was picked from: never write it into
+    // a note opened in the meantime.
+    if (generation !== this.loadGeneration || this.noteId !== id) return;
 
     this.title = title;
     this.content = content;
@@ -228,6 +250,16 @@ class NoteDetailService {
       this.titleDebounceTimer !== undefined ||
       this.contentDebounceTimer !== undefined
     );
+  }
+
+  /**
+   * The user's text is in flight: typed but not saved yet, or being saved.
+   * Text from storage must not replace it. A method, not an inline condition:
+   * TypeScript narrows `saveStatus` after the first inline check and would
+   * reject the same check repeated after an await, where it can be true again.
+   */
+  private hasUnsavedEdits(): boolean {
+    return this.hasPendingChanges() || this.saveStatus === 'saving';
   }
 
   /**
@@ -327,6 +359,8 @@ class NoteDetailService {
    * Reset all state. Call from cleanup effect.
    */
   reset(): void {
+    // A load still in flight must not fill the cleared state.
+    this.loadGeneration++;
     this.clearTimers();
     this.stopCheckpointTimer();
     this.noteId = null;
