@@ -1,0 +1,4 @@
+- Długie notatki otwierają się od razu i nie blokują aplikacji; reszta wczytuje się w tle
+- Duże notatki: zamiast licznika rozmiaru linia pod nagłówkiem ostrzega przed limitem
+- Przełączanie notatek: każda notatka ma własny tekst i własną historię cofania
+- Historia wersji nie pokazuje już wersji bez zmian; zmianę tytułu widać w „Zmiany”
