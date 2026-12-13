@@ -211,7 +211,8 @@
   let rendering = $state(false);
   /** Rendering has taken long enough to say so under the note. */
   let slowRender = $state(false);
-  let slowRenderTimer: ReturnType<typeof setTimeout> | undefined;
+  /** When the running update started (performance.now), for the status row. */
+  let renderStartedAt = 0;
   /** Load-button placeholders in the rendered blocks (for "Load all images"). */
   let askPlaceholders = $state(0);
   /**
@@ -238,7 +239,6 @@
       el.removeEventListener(FOLD_REVEAL_EVENT, handleFoldReveal);
       el.removeEventListener(PREVIEW_RENDER_REQUEST_EVENT, handleRenderRequest);
       clearTimeout(updateTimer);
-      clearTimeout(slowRenderTimer);
       previewRenderer?.destroy();
       previewRenderer = null;
       scrollEl = null;
@@ -445,7 +445,10 @@
       rendering = false;
       slowRender = false;
       mayHaveImages = false;
-      clearTimeout(slowRenderTimer);
+    } else if (!slowRender && performance.now() - renderStartedAt >= SLOW_RENDER_MS) {
+      // Checked after each slice, not by a timer: Chromium runs the
+      // renderer's scheduler.yield() continuations before timers.
+      slowRender = true;
     }
     // The parent measures the preview (scroll-sync anchors, the outline
     // scroll-spy, a pending scroll or heading jump): when the top of the note
@@ -520,14 +523,11 @@
       afterSlice
     });
     rendering = true;
+    renderStartedAt = performance.now();
     previewRenderer.update(source, headingSource, context);
     if (!previewRenderer.complete) {
       mayHaveImages =
         imageLoadMode === 'ask' && mayHaveExternalImages(previewRenderer.units.flatMap((u) => u.tokens));
-      clearTimeout(slowRenderTimer);
-      slowRenderTimer = setTimeout(() => {
-        if (rendering) slowRender = true;
-      }, SLOW_RENDER_MS);
     }
   }
 

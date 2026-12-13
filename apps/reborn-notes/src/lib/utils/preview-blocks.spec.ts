@@ -189,18 +189,57 @@ describe('requestPreviewRender', () => {
 });
 
 describe('yieldToMain', () => {
-  it('uses scheduler.yield where there is one', async () => {
+  it('uses scheduler.yield where there is one, and waits for a frame now and then', async () => {
     const yieldFn = vi.fn(() => Promise.resolve());
+    const frames: FrameRequestCallback[] = [];
     vi.stubGlobal('scheduler', { yield: yieldFn });
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => frames.push(cb));
+    let clock = 1000;
+    const now = vi.spyOn(performance, 'now').mockImplementation(() => clock);
     try {
       await yieldToMain();
-      expect(yieldFn).toHaveBeenCalledOnce();
+      clock += 10;
+      await yieldToMain();
+      expect(yieldFn).toHaveBeenCalledTimes(2);
+      expect(frames).toHaveLength(0);
+
+      // 24 ms of work since the last frame: the next turn waits for one.
+      clock += 14;
+      const waiting = yieldToMain();
+      expect(frames).toHaveLength(1);
+      frames[0](clock);
+      await waiting;
+      expect(yieldFn).toHaveBeenCalledTimes(2);
+
+      // Asked to paint: waits for a frame however little was done.
+      clock += 1;
+      await yieldToMain();
+      const painting = yieldToMain(true);
+      expect(frames).toHaveLength(2);
+      frames[1](clock);
+      await painting;
+      expect(yieldFn).toHaveBeenCalledTimes(3);
     } finally {
+      now.mockRestore();
       vi.unstubAllGlobals();
     }
   });
 
-  it('resolves without it', async () => {
+  it('does not wait for a frame that never comes (hidden tab)', async () => {
+    vi.stubGlobal('requestAnimationFrame', () => 0);
+    let clock = 5000;
+    const now = vi.spyOn(performance, 'now').mockImplementation(() => clock);
+    try {
+      await yieldToMain();
+      clock += 100;
+      await expect(yieldToMain()).resolves.toBeUndefined();
+    } finally {
+      now.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('resolves without scheduler.yield', async () => {
     await expect(yieldToMain()).resolves.toBeUndefined();
   });
 });

@@ -77,6 +77,9 @@ export interface PreviewRendererHooks {
   afterSlice?(slice: PreviewSlice): void;
 }
 
+/** Source rendered past the target of `flush(line)`: a few screens. */
+const FLUSH_MARGIN_CHARS = 12_000;
+
 export interface PreviewRendererOptions {
   /** Work per slice after the first, in ms. */
   sliceMs?: number;
@@ -84,9 +87,12 @@ export interface PreviewRendererOptions {
   firstSliceMs?: number;
   /** ...or once this much source is rendered, whichever comes first. */
   firstSliceChars?: number;
-  /** Clock and yield, replaceable in tests. */
+  /**
+   * Clock and yield, replaceable in tests. `paint`: the yield right after
+   * the first slice, which should let the browser paint the top of the note.
+   */
   now?: () => number;
-  yieldFn?: () => Promise<void>;
+  yieldFn?: (paint: boolean) => Promise<void>;
 }
 
 interface Entry {
@@ -163,7 +169,9 @@ export class PreviewRenderer {
   private readonly firstSliceMs: number;
   private readonly firstSliceChars: number;
   private readonly now: () => number;
-  private readonly yieldFn: () => Promise<void>;
+  private readonly yieldFn: (paint: boolean) => Promise<void>;
+  /** The next yield follows a first slice: let the browser paint it. */
+  private paintPending = false;
 
   constructor(
     private readonly root: HTMLElement,
@@ -312,6 +320,7 @@ export class PreviewRenderer {
     }
 
     this.slice(this.firstSliceMs, this.firstSliceChars);
+    this.paintPending = true;
     this.scheduleRest(generation);
   }
 
@@ -334,10 +343,13 @@ export class PreviewRenderer {
 
   /**
    * Render what is left now, or - with `untilLine` - up to and including the
-   * unit that holds that source line. For consumers that need blocks not
-   * rendered yet (a jump to a heading, search, "Select all").
+   * unit that holds that source line, and `marginChars` of source after it.
+   * For consumers that need blocks not rendered yet (a jump to a heading,
+   * search, "Select all"). The margin is a few screens below the target: a
+   * page that ended right under a heading could not scroll it to the top,
+   * and the jump stopped short (2026-12-13 smoke: 680 px).
    */
-  flush(untilLine?: number): void {
+  flush(untilLine?: number, marginChars = FLUSH_MARGIN_CHARS): void {
     if (this.complete) return;
     if (untilLine === undefined) {
       this.slice(Infinity, Infinity);
@@ -346,6 +358,9 @@ export class PreviewRenderer {
     let last = this.queuePos;
     while (last < this.queue.length && this.entries[this.queue[last]].unit.startLine <= untilLine) {
       last++;
+    }
+    for (let after = 0; last < this.queue.length && after < marginChars; last++) {
+      after += this.entries[this.queue[last]].unit.raw.length;
     }
     if (last > this.queuePos) this.slice(Infinity, Infinity, last);
   }
@@ -390,7 +405,9 @@ export class PreviewRenderer {
   private async continueLater(generation: number): Promise<void> {
     try {
       while (!this.complete) {
-        await this.yieldFn();
+        const paint = this.paintPending;
+        this.paintPending = false;
+        await this.yieldFn(paint);
         // A newer update (or destroy) took over; or a flush finished the work.
         if (generation !== this.generation || this.complete) return;
         this.slice(this.sliceMs, Infinity);

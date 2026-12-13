@@ -1650,6 +1650,9 @@
   function applyPendingScrollRestore() {
     const target = pendingScrollRestore;
     if (!target || target.noteId !== $activeNoteId) return;
+    // Not before the note's text is in: the empty page of a note still being
+    // read cannot scroll, and the saved place would be lost.
+    if (noteDetailService.isLoading) return;
     const el = activeNoteScrollEl();
     if (el) {
       el.scrollTop = target.top;
@@ -1690,6 +1693,13 @@
     // first apply clears the pending state).
     tick().then(() => requestAnimationFrame(applyPendingScrollRestore));
   }
+
+  // A restore that waited for the note to be read: once it is in (edit-only
+  // has no render callback to apply it).
+  $effect(() => {
+    if (noteDetailService.isLoading || !pendingScrollRestore) return;
+    untrack(() => tick().then(() => requestAnimationFrame(applyPendingScrollRestore)));
+  });
 
   function goBackNote() {
     void navigateNavHistory('back');

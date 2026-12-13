@@ -284,14 +284,19 @@ export function requestPreviewRender(el: Element | null | undefined, slug?: stri
 }
 
 /**
- * Give the browser a turn between two pieces of work: input, painting.
- * `scheduler.yield()` where there is one (Chromium), a message to ourselves
- * elsewhere (WebKit, older Android WebViews) - a task without the 4 ms floor
- * nested timers get.
+ * Work done since the browser last had a frame to paint, beyond which the
+ * next turn waits for one. Chromium runs `scheduler.yield()` continuations
+ * before rendering, so turns alone left frames of 130-170 ms while a long
+ * note rendered: input was handled at once, but nothing moved on screen.
+ * Work plus the layout of what it added keeps a frame under about 50 ms.
  */
-export function yieldToMain(): Promise<void> {
-  const scheduler = (globalThis as { scheduler?: { yield?: () => Promise<void> } }).scheduler;
-  if (typeof scheduler?.yield === 'function') return scheduler.yield();
+const FRAME_BUDGET_MS = 24;
+/** A hidden tab or a paused WebView has no frames: carry on after this. */
+const FRAME_WAIT_MAX_MS = 100;
+let workSince = -1;
+
+/** A task of its own, without the 4 ms floor nested timers get. */
+function nextTask(): Promise<void> {
   return new Promise((resolve) => {
     const channel = new MessageChannel();
     channel.port1.onmessage = () => {
@@ -300,4 +305,42 @@ export function yieldToMain(): Promise<void> {
     };
     channel.port2.postMessage(null);
   });
+}
+
+/** After the next frame is painted (or after a while without frames). */
+function afterNextFrame(): Promise<void> {
+  return new Promise((resolve) => {
+    let done = false;
+    const go = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      // From a task, not from the frame callback: that runs before the paint.
+      void nextTask().then(resolve);
+    };
+    const timer = setTimeout(go, FRAME_WAIT_MAX_MS);
+    requestAnimationFrame(go);
+  });
+}
+
+/**
+ * Give the browser a turn between two pieces of work: input, and a frame to
+ * paint at least every {@link FRAME_BUDGET_MS} of work, or now with `paint`
+ * (the top of a note just rendered). `scheduler.yield()` where there is one
+ * (Chromium), a message to ourselves elsewhere (WebKit, older Android
+ * WebViews).
+ */
+export function yieldToMain(paint = false): Promise<void> {
+  const now = performance.now();
+  if (workSince < 0) workSince = now;
+  if (
+    (paint || now - workSince >= FRAME_BUDGET_MS) &&
+    typeof requestAnimationFrame === 'function'
+  ) {
+    workSince = -1;
+    return afterNextFrame();
+  }
+  const scheduler = (globalThis as { scheduler?: { yield?: () => Promise<void> } }).scheduler;
+  if (typeof scheduler?.yield === 'function') return scheduler.yield();
+  return nextTask();
 }

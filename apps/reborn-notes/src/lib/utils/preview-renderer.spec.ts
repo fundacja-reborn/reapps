@@ -250,6 +250,23 @@ describe('PreviewRenderer - slices', () => {
     expect(html(h.root)).toBe(html(renderWhole(long)));
   });
 
+  it('asks the browser to paint after the first slice only', async () => {
+    const waiting: (() => void)[] = [];
+    const asked: boolean[] = [];
+    const h = harness({
+      yieldFn: (paint) => {
+        asked.push(paint);
+        return new Promise<void>((resolve) => waiting.push(resolve));
+      }
+    });
+    h.renderer.update(long, long, 'ctx');
+    for (let i = 0; i < 4; i++) {
+      waiting.shift()?.();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    expect(asked.slice(0, 4)).toEqual([true, false, false, false]);
+  });
+
   it('numbers tasks and headings right while the note is still coming', async () => {
     const h = harness();
     h.renderer.update(long, long, 'ctx');
@@ -265,9 +282,15 @@ describe('PreviewRenderer - slices', () => {
     h.renderer.update(long, long, 'ctx');
     const line = h.renderer.headingLine('part-20');
     expect(line).toBe(81);
-    h.renderer.flush(line);
-    const ids = [...h.root.querySelectorAll('h2')].map((el) => el.id);
+    h.renderer.flush(line, 0);
+    let ids = [...h.root.querySelectorAll('h2')].map((el) => el.id);
     expect(ids).toContain('part-20');
+    expect(ids).not.toContain('part-21');
+    // With a margin: some source after the target too, so a jump can scroll
+    // the heading to the top.
+    h.renderer.flush(line, 100);
+    ids = [...h.root.querySelectorAll('h2')].map((el) => el.id);
+    expect(ids).toContain('part-22');
     expect(ids).not.toContain('part-30');
     h.renderer.flush();
     expect(h.renderer.complete).toBe(true);
