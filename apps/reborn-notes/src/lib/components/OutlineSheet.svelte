@@ -36,10 +36,19 @@
   }
 </script>
 
+<!-- `preventScroll={false}`: the scroll lock of the dialog library writes
+     `overflow: hidden; pointer-events: none` on <body> at every open and takes
+     it off at every close. `pointer-events` is inherited, so the browser works
+     out the style of every element of the note again, twice: ~50 ms on a Mac
+     and several times that on a phone for a 400 KB note, felt as a pause
+     before the panel moves (2026-12-13). Nothing is lost: the page behind does
+     not scroll with <body> (the app scrolls inside its own panes), and the
+     overlay covers it, so taps outside still only close the panel. -->
 <Sheet {open} onOpenChange={handleOpenChange}>
   <SheetContent
     side="right"
     overlayClass="bg-black/20"
+    preventScroll={false}
     class="flex w-80 flex-col gap-0 p-0 pb-(--rn-safe-bottom) sm:max-w-sm"
   >
     <SheetHeader class="shrink-0 border-b px-4 py-3">
