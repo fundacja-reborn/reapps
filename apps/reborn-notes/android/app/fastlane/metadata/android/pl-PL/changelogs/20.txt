@@ -1,0 +1,3 @@
+- Długie notatki: naprawiono kilkusekundowe czekanie z pustą notatką na części urządzeń; „Otwieranie notatki…” pojawia się od razu
+- Konspekt długiej notatki otwiera się bez pauzy
+- Notatki nie przewijają się już w poziomie: długie ścieżki plików i linki łamią się
