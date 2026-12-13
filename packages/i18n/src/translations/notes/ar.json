@@ -152,6 +152,7 @@
     "delete_note": "حذف الملاحظة",
     "save_note": "حفظ الملاحظة",
     "untitled": "بلا عنوان",
+    "opening_note": "جارٍ فتح الملاحظة…",
     "default_title": "ملاحظة {date}",
     "search_placeholder": "البحث في الملاحظات…",
     "no_notes": "لا توجد ملاحظات بعد. أنشئ ملاحظتك الأولى!",
@@ -217,7 +218,7 @@
       "quota_exceeded": "تم تجاوز حدّ التخزين. احذف بعض الملاحظات أو قلّل حجمها للمتابعة."
     },
     "size_indicator": "{used} من {max}",
-    "size_warning": "يقترب حجم الملاحظة من الحد الأقصى",
+    "size_near_limit": "يقترب حجم الملاحظة من الحد الأقصى ({size} من {max}). بعد تجاوزه لن تُحفظ التغييرات.",
     "color": {
       "action": "اللون…",
       "title": "لون الملاحظة",
@@ -591,6 +592,7 @@
     "link_text": "نص الرابط",
     "note_editor": "محرر الملاحظات",
     "markdown_preview": "معاينة Markdown",
+    "preview_rendering_rest": "جارٍ تحميل بقية الملاحظة…",
     "code_copy": "نسخ الشيفرة",
     "code_copied": "تم النسخ",
     "copy_heading_link": "نسخ رابط العنوان",

@@ -20,6 +20,7 @@
     createdAt = null,
     effectiveViewMode = 'edit' as ViewMode,
     color = undefined,
+    locked = false,
     ontitleinput,
     onfolderclick,
     oncolorclick
@@ -34,6 +35,8 @@
     effectiveViewMode?: ViewMode;
     /** Color mark key of the note; the row shows only when one is set. */
     color?: string;
+    /** The note is still being read: its title shows, but cannot be edited yet. */
+    locked?: boolean;
     ontitleinput: (e: Event) => void;
     onfolderclick: () => void;
     /** Opens the note color dialog. */
@@ -112,6 +115,7 @@
       bind:this={textareaEl}
       value={title}
       oninput={handleInput}
+      readonly={locked}
       placeholder={$t('notes.untitled')}
       rows={1}
       class="w-full resize-none overflow-hidden bg-transparent note-title font-bold

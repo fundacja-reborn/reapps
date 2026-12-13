@@ -165,11 +165,32 @@
   // images, so passing these props unconditionally is safe — they stay hidden
   // when they wouldn't apply.
   const loadAllImagesHint = $derived($t('editor.image_load_all_hint'));
+
+  // The note is still being read (note-detail.service: no text yet, typing
+  // refused). Quick on a desktop; when it takes a moment (a long note, a
+  // slower phone), a line says so instead of an empty note that looks final.
+  const OPENING_HINT_MS = 150;
+  let openingHint = $state(false);
+  $effect(() => {
+    if (!noteDetailService.isLoading) {
+      openingHint = false;
+      return;
+    }
+    const timer = setTimeout(() => (openingHint = true), OPENING_HINT_MS);
+    return () => clearTimeout(timer);
+  });
   const settingsLinkLabel = $derived($t('editor.image_load_all_settings_link'));
   const settingsLinkHref = resolve('/settings/appearance');
 </script>
 
 <div class="relative {isParentScrollActive ? '' : 'flex min-h-0 flex-1 overflow-hidden'}">
+  {#if openingHint && historyMode !== 'diff'}
+    <div class="pointer-events-none absolute inset-x-0 top-0 z-10 flex justify-center pt-6">
+      <p class="rounded-md bg-background/90 px-3 py-1.5 text-sm text-muted-foreground" role="status">
+        {$t('notes.opening_note')}
+      </p>
+    </div>
+  {/if}
   {#if historyMode === 'diff' && selectedVersion}
     <!-- History content -->
     {#if historyViewMode === 'diff' && previousVersion}
@@ -195,6 +216,7 @@
         <NoteEditor
           bind:this={editorRef}
           content={noteDetailService.content}
+          locked={noteDetailService.isLoading}
           placeholder={placeholderText}
           onchange={oncontentchange}
           {onviewinit}
@@ -217,6 +239,7 @@
             <NoteEditor
               bind:this={editorRef}
               content={noteDetailService.content}
+              locked={noteDetailService.isLoading}
               placeholder={placeholderText}
               onchange={oncontentchange}
               {onviewinit}
@@ -261,6 +284,7 @@
               {settingsLinkLabel}
               {settingsLinkHref}
               selectAllTarget
+              deferUpdates
             />
           </div>
         </div>

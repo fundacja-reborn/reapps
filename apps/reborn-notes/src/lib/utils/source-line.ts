@@ -4,7 +4,8 @@
  * and within split view.
  *
  * Pipeline: `marked.lexer(content)` → `annotateTopLevelLines` → `marked.parser`
- * → `applySourceLineAttrs(container, tokens)` after the HTML is in the DOM.
+ * → `stampSourceLines(blocks, tokens)` on the rendered blocks (the preview
+ * does it per unit, preview-renderer.ts).
  *
  * Granularity is one marker per top-level block, but each block carries
  * both `_line` and `_endLine` so the preview side can interpolate y ↔ line
@@ -53,32 +54,25 @@ function countNewlines(s: string): number {
 }
 
 /**
- * Walk the container's direct children in render order and stamp
- * `data-source-line="N"` and `data-source-line-end="M"` from the matching
- * top-level token. `space` tokens render to empty string so they're skipped
- * during pairing - except one stamped with kept blank lines (blank-lines.ts),
- * which renders a spacer block of its own and takes that block's slot, so the
- * empty lines map to their own source lines in scroll-sync.
+ * Stamp `data-source-line="N"` and `data-source-line-end="M"` on rendered
+ * top-level blocks from the top-level tokens they were rendered from,
+ * pairing them in order. `space` tokens render to empty string so they're
+ * skipped during pairing - except one stamped with kept blank lines
+ * (blank-lines.ts), which renders a spacer block of its own and takes that
+ * block's slot, so the empty lines map to their own source lines in
+ * scroll-sync. Link definitions render nothing either.
  *
- * Mismatches (e.g. a custom image renderer producing multiple top-level
- * nodes) only cost ±1 line of alignment drift - acceptable, since the
- * editor side also snaps to the nearest line block.
+ * The preview renders a note unit by unit (preview-blocks.ts) and stamps each
+ * unit's blocks with that unit's tokens. Mismatches (e.g. an image placeholder
+ * splitting its paragraph into more than one block) only cost ±1 line of
+ * alignment drift inside the unit - acceptable, since the editor side also
+ * snaps to the nearest line block.
  */
-export function applySourceLineAttrs(container: HTMLElement, tokens: Token[]): void {
-  const annotated = tokens as AnnotatedToken[];
+export function stampSourceLines(elements: readonly Element[], tokens: readonly Token[]): void {
+  const annotated = tokens as readonly AnnotatedToken[];
   let tokenIdx = 0;
-  for (let i = 0; i < container.children.length; i++) {
-    const child = container.children[i] as HTMLElement;
-    // Skip auxiliary controls (e.g. the "Load all images" button) so
-    // they don't consume a token slot and shift the anchor map.
-    if (child.classList.contains('load-all-images-btn')) continue;
-    while (
-      tokenIdx < annotated.length &&
-      annotated[tokenIdx].type === 'space' &&
-      extraBlankLines(annotated[tokenIdx]) === 0
-    ) {
-      tokenIdx++;
-    }
+  for (const el of elements) {
+    while (tokenIdx < annotated.length && rendersNothing(annotated[tokenIdx])) tokenIdx++;
     if (tokenIdx >= annotated.length) break;
     const t = annotated[tokenIdx];
     if (t._line != null) {
@@ -88,11 +82,17 @@ export function applySourceLineAttrs(container: HTMLElement, tokens: Token[]): v
       // next one. Without the shift two anchors would share a start line and
       // `offsetForLine` would land on the spacer instead of the block.
       const startLine = t.type === 'space' ? Math.min(t._line + 1, endLine) : t._line;
-      child.setAttribute('data-source-line', String(startLine));
-      child.setAttribute('data-source-line-end', String(endLine));
+      el.setAttribute('data-source-line', String(startLine));
+      el.setAttribute('data-source-line-end', String(endLine));
     }
     tokenIdx++;
   }
+}
+
+/** A top-level token that renders no block: a plain block break or a link definition. */
+export function rendersNothing(token: Token): boolean {
+  if (token.type === 'def') return true;
+  return token.type === 'space' && extraBlankLines(token) === 0;
 }
 
 /**

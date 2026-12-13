@@ -152,6 +152,7 @@
     "delete_note": "Delete Note",
     "save_note": "Save Note",
     "untitled": "Untitled",
+    "opening_note": "Opening the note…",
     "default_title": "Note {date}",
     "search_placeholder": "Search notes…",
     "no_notes": "No notes yet. Create your first note!",
@@ -217,7 +218,7 @@
       "quota_exceeded": "Storage quota exceeded. Delete or reduce notes to continue."
     },
     "size_indicator": "{used} / {max}",
-    "size_warning": "Note size is approaching the limit",
+    "size_near_limit": "Note size is approaching the limit ({size} of {max}). Changes over the limit are not saved.",
     "color": {
       "action": "Color…",
       "title": "Note color",
@@ -568,6 +569,7 @@
     "link_text": "link text",
     "note_editor": "Note editor",
     "markdown_preview": "Markdown preview",
+    "preview_rendering_rest": "Loading the rest of the note…",
     "code_copy": "Copy code",
     "code_copied": "Copied",
     "copy_heading_link": "Copy link to heading",

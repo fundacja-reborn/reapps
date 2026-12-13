@@ -5,7 +5,7 @@ import { markExtraBlankLines } from './blank-lines';
 import { createMarkdownListRenderers } from './markdown-to-html';
 import {
   annotateTopLevelLines,
-  applySourceLineAttrs,
+  stampSourceLines,
   collectPreviewAnchors,
   topLineFor,
   offsetForLine,
@@ -107,14 +107,14 @@ describe('annotateTopLevelLines', () => {
   });
 });
 
-describe('applySourceLineAttrs', () => {
+describe('stampSourceLines', () => {
   it('stamps the first child with the first non-space token line', () => {
     const src = 'A\n\nB';
     const tokens = marked.lexer(src);
     annotateTopLevelLines(tokens);
     const container = document.createElement('div');
     container.innerHTML = marked.parser(tokens) as string;
-    applySourceLineAttrs(container, tokens);
+    stampSourceLines([...container.children], tokens);
     const ps = container.querySelectorAll('p');
     expect(ps[0].getAttribute('data-source-line')).toBe('1');
     expect(ps[1].getAttribute('data-source-line')).toBe('3');
@@ -126,7 +126,7 @@ describe('applySourceLineAttrs', () => {
     annotateTopLevelLines(tokens);
     const container = document.createElement('div');
     container.innerHTML = marked.parser(tokens) as string;
-    applySourceLineAttrs(container, tokens);
+    stampSourceLines([...container.children], tokens);
     expect(container.querySelector('h1')?.getAttribute('data-source-line')).toBe('1');
     expect(container.querySelector('p')?.getAttribute('data-source-line')).toBe('5');
   });
@@ -141,7 +141,7 @@ describe('applySourceLineAttrs', () => {
     markExtraBlankLines(tokens);
     const container = document.createElement('div');
     container.innerHTML = md.parser(tokens) as string;
-    applySourceLineAttrs(container, tokens);
+    stampSourceLines([...container.children], tokens);
 
     const lines = [...container.children].map((el) => [
       el.tagName,
@@ -165,7 +165,7 @@ describe('applySourceLineAttrs', () => {
     annotateTopLevelLines(tokens);
     const container = document.createElement('div');
     container.innerHTML = marked.parser(tokens) as string;
-    applySourceLineAttrs(container, tokens);
+    stampSourceLines([...container.children], tokens);
     const h1 = container.querySelector('h1')!;
     const p = container.querySelector('p')!;
     expect(h1.getAttribute('data-source-line-end')).toBe('1');
@@ -178,7 +178,7 @@ describe('applySourceLineAttrs', () => {
     annotateTopLevelLines(tokens);
     const container = document.createElement('div');
     container.innerHTML = marked.parser(tokens) as string;
-    applySourceLineAttrs(container, tokens);
+    stampSourceLines([...container.children], tokens);
     const pre = container.querySelector('pre')!;
     expect(pre.getAttribute('data-source-line')).toBe('1');
     expect(pre.getAttribute('data-source-line-end')).toBe('5');

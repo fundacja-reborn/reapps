@@ -152,6 +152,7 @@
     "delete_note": "Supprimer la note",
     "save_note": "Enregistrer la note",
     "untitled": "Sans titre",
+    "opening_note": "Ouverture de la note…",
     "default_title": "Note {date}",
     "search_placeholder": "Rechercher des notes…",
     "no_notes": "Aucune note pour le moment. Créez votre première note !",
@@ -217,7 +218,7 @@
       "quota_exceeded": "Quota de stockage dépassé. Supprimez ou réduisez des notes pour continuer."
     },
     "size_indicator": "{used} / {max}",
-    "size_warning": "La taille de la note approche de la limite",
+    "size_near_limit": "La taille de la note approche de la limite ({size} sur {max}). Au-delà, les modifications ne sont pas enregistrées.",
     "color": {
       "action": "Couleur…",
       "title": "Couleur de la note",
@@ -568,6 +569,7 @@
     "link_text": "texte du lien",
     "note_editor": "Éditeur de notes",
     "markdown_preview": "Aperçu Markdown",
+    "preview_rendering_rest": "Chargement du reste de la note…",
     "code_copy": "Copier le code",
     "code_copied": "Copié",
     "copy_heading_link": "Copier le lien vers le titre",

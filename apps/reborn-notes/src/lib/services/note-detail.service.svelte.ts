@@ -34,6 +34,15 @@ class NoteDetailService {
    * through loadNote, so the guard lives here.
    */
   decryptFailed = $state(false);
+  /**
+   * A note has been opened but its title and text are not in the buffer yet
+   * (it is still being read and decrypted). The buffer holds the previous
+   * note, or nothing on a phone after the list cleared it, so every write path
+   * below is a no-op until the load ends: an edit or a flush in that gap would
+   * save the wrong title and text under the new note's id. The screen shows
+   * the note's title from the list and keeps the fields read-only meanwhile.
+   */
+  isLoading = $state(false);
 
   /** Current note size in bytes (title + content). */
   contentSize = $derived(new Blob([this.title, this.content]).size);
@@ -74,8 +83,13 @@ class NoteDetailService {
   /**
    * Load a note by ID. Saves a version snapshot for the previous note,
    * resets edit state, populates title/content, and starts the checkpoint timer.
+   * `listed` is what the note list already knows about the note: its title and
+   * folder show while the note is read (`isLoading`).
    */
-  async loadNote(id: string): Promise<void> {
+  async loadNote(
+    id: string,
+    listed?: { title: string; folderId: string | null }
+  ): Promise<void> {
     const generation = ++this.loadGeneration;
     // Snapshot previous note before switching (only if edited)
     const prevId = this.noteId;
@@ -104,9 +118,30 @@ class NoteDetailService {
     if (generation !== this.loadGeneration) return;
 
     this.noteId = id;
+    this.isLoading = true;
+    if (prevId !== id) {
+      // While the note is read, its title and folder as the note list shows
+      // them (`listed`), and no text: never the previous note's text under
+      // this note's title.
+      this.title = listed?.title ?? '';
+      this.content = '';
+      this.folderId = listed?.folderId ?? null;
+    }
+    // Nothing typed into the previous note's buffer may be saved from here on:
+    // a debounce timer still running would fire under the new id.
+    this.clearTimers();
+    this.pendingTitle = null;
+    this.pendingContent = null;
     // Fresh load: the next edit must snapshot this note's pristine state first.
     this.baselineCaptured = false;
-    const note = await notesStore.loadNote(id);
+    let note: Awaited<ReturnType<typeof notesStore.loadNote>> = null;
+    try {
+      note = await notesStore.loadNote(id);
+    } finally {
+      // A read that failed must not leave the note read-only for good, but a
+      // newer load (or reset) owns the flag once it has started.
+      if (generation === this.loadGeneration && !note) this.isLoading = false;
+    }
     // Another note was opened while this one was being read: it owns the editor.
     if (generation !== this.loadGeneration) return;
     if (note) {
@@ -116,6 +151,7 @@ class NoteDetailService {
       this.folderId = note.folder_id ?? null;
       this.saveStatus = 'idle';
       this.isNewNote = false;
+      this.isLoading = false;
     }
 
     // Start checkpoint timer for the new note
@@ -126,6 +162,8 @@ class NoteDetailService {
   async refreshFromStorage(): Promise<void> {
     const id = this.noteId;
     if (!id) return;
+    // The load in flight reads the stored note anyway.
+    if (this.isLoading) return;
     if (this.hasUnsavedEdits()) return;
     const generation = this.loadGeneration;
 
@@ -174,7 +212,7 @@ class NoteDetailService {
    * Set title with debounce. Captures value synchronously.
    */
   setTitleDebounced(title: string): void {
-    if (this.decryptFailed) return;
+    if (this.decryptFailed || this.isLoading) return;
     this.captureBaselineSnapshot();
     this.title = title;
     this.pendingTitle = title;
@@ -194,7 +232,7 @@ class NoteDetailService {
    * Set content with debounce. Captures value synchronously.
    */
   setContentDebounced(content: string): void {
-    if (this.decryptFailed) return;
+    if (this.decryptFailed || this.isLoading) return;
     this.captureBaselineSnapshot();
     this.content = content;
     this.pendingContent = content;
@@ -215,6 +253,7 @@ class NoteDetailService {
    * then sets both title+content and saves immediately.
    */
   async restoreVersion(title: string, content: string): Promise<void> {
+    if (this.isLoading) return;
     const id = this.noteId;
     const generation = this.loadGeneration;
     // Snapshot current version before overwriting (so user doesn't lose current state)
@@ -271,6 +310,7 @@ class NoteDetailService {
     this.clearTimers();
 
     if (this.decryptFailed) return true; // nothing legitimate to write
+    if (this.isLoading) return true; // the buffer is not this note's yet
     if (!this.hasPendingChanges() && this.saveStatus !== 'dirty') return true;
 
     // Block save if note exceeds size limit
@@ -370,6 +410,7 @@ class NoteDetailService {
     this.saveStatus = 'idle';
     this.isNewNote = false;
     this.decryptFailed = false;
+    this.isLoading = false;
     this.pendingTitle = null;
     this.pendingContent = null;
     this.editedSinceLastSnapshot = false;
@@ -457,7 +498,7 @@ class NoteDetailService {
 
   private async save(): Promise<void> {
     const id = this.noteId;
-    if (!id || this.decryptFailed) return;
+    if (!id || this.decryptFailed || this.isLoading) return;
 
     // Block save if note exceeds size limit
     if (this.isOverLimit) {

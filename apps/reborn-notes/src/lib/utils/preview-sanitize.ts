@@ -11,7 +11,10 @@
  *    `gateExternalResources`),
  *  - the horizontal-scroll wrapper around each table,
  *  - per-block text direction (`dir="auto"`),
- * and the result is serialized once, at the end.
+ * The preview inserts the resulting nodes as they are
+ * ({@link sanitizePreviewFragment}): no serializing and parsing again, so
+ * nothing changes on the way into the page. {@link sanitizePreviewHtml}
+ * serializes them once, for callers that need a string.
  *
  * CSS from a note: `<style>` never renders - it would apply to the whole app
  * while the note is shown, not just to the preview (decision 2026-12-07,
@@ -37,22 +40,33 @@ export const NOTE_LINK_RE =
 export const PREVIEW_ALLOWED_URI =
   /^(?:(?:(?:f|ht)tps?|mailto|tel|callto|sms|cid|xmpp|note):|[^a-z]|[a-z+.\-]+(?:[^a-z+.\-:]|$))/i; // eslint-disable-line no-useless-escape
 
-let purifier: Purifier | null = null;
-
 /**
- * The preview's own DOMPurify instance, created on first use. Its hooks stay
- * on it - the shared default instance (PDF export, the TOC widget) is left
- * without them.
+ * The preview's own DOMPurify instances, created on first use: one for the
+ * owner's notes, one for someone else's (`sharedContent`, `style` dropped).
+ * Their hooks stay on them - the shared default instance (PDF export, the TOC
+ * widget) is left without them. The configuration is set once per instance
+ * (`setConfig`): a long note is sanitized block by block, and DOMPurify would
+ * otherwise parse the same configuration again for every block.
  */
-function getPurifier(): Purifier {
-  if (purifier) return purifier;
+const purifiers = new Map<boolean, Purifier>();
+
+function getPurifier(sharedContent: boolean): Purifier {
+  const existing = purifiers.get(sharedContent);
+  if (existing) return existing;
   const instance = DOMPurify(window);
   instance.addHook('afterSanitizeAttributes', (node) => {
     if (node.tagName === 'A' && NOTE_LINK_RE.test(node.getAttribute('href') || '')) {
       node.setAttribute('data-note-link', 'true');
     }
   });
-  purifier = instance;
+  instance.setConfig({
+    USE_PROFILES: { html: true, svg: true },
+    ALLOWED_URI_REGEXP: PREVIEW_ALLOWED_URI,
+    FORBID_TAGS: ['style'],
+    FORBID_ATTR: sharedContent ? ['style'] : [],
+    RETURN_DOM_FRAGMENT: true
+  });
+  purifiers.set(sharedContent, instance);
   return instance;
 }
 
@@ -254,25 +268,36 @@ export interface PreviewSanitizeOptions {
 }
 
 export interface PreviewHtml {
-  /** The HTML for `{@html}`. */
+  /** The sanitized HTML, serialized. */
   html: string;
+  /** Placeholders with a Load button the gate added (for "Load all images"). */
+  askPlaceholders: number;
+}
+
+export interface PreviewFragment {
+  /**
+   * The sanitized nodes, in DOMPurify's inert document (nothing in it loads
+   * or runs). Inserting them into the page moves them there as they are.
+   */
+  fragment: DocumentFragment;
   /** Placeholders with a Load button the gate added (for "Load all images"). */
   askPlaceholders: number;
 }
 
 /**
  * Sanitizes the preview's HTML and applies the preview's own changes on the
- * sanitized nodes (see the module comment).
+ * sanitized nodes (see the module comment). Returns the nodes.
  */
-export function sanitizePreviewHtml(html: string, options: PreviewSanitizeOptions): PreviewHtml {
-  const fragment = getPurifier().sanitize(html, {
-    USE_PROFILES: { html: true, svg: true },
-    ALLOWED_URI_REGEXP: PREVIEW_ALLOWED_URI,
-    FORBID_TAGS: ['style'],
-    FORBID_ATTR: options.sharedContent ? ['style'] : [],
-    RETURN_DOM_FRAGMENT: true
-  });
-  if (!fragment) return { html: '', askPlaceholders: 0 };
+export function sanitizePreviewFragment(
+  html: string,
+  options: PreviewSanitizeOptions
+): PreviewFragment {
+  const purifier = getPurifier(options.sharedContent);
+  // Typed loosely by DOMPurify when the configuration comes from setConfig.
+  const fragment = purifier.sanitize(html) as unknown as DocumentFragment | null;
+  if (!fragment || typeof fragment === 'string') {
+    return { fragment: document.createDocumentFragment(), askPlaceholders: 0 };
+  }
   const askPlaceholders = gateExternalResources(
     fragment,
     options.imageLoadMode,
@@ -280,6 +305,12 @@ export function sanitizePreviewHtml(html: string, options: PreviewSanitizeOption
   );
   wrapTables(fragment);
   applyBlockDirectionToTree(fragment);
+  return { fragment, askPlaceholders };
+}
+
+/** {@link sanitizePreviewFragment}, serialized once at the end. */
+export function sanitizePreviewHtml(html: string, options: PreviewSanitizeOptions): PreviewHtml {
+  const { fragment, askPlaceholders } = sanitizePreviewFragment(html, options);
   const holder = fragment.ownerDocument.createElement('div');
   holder.append(fragment);
   return { html: holder.innerHTML, askPlaceholders };

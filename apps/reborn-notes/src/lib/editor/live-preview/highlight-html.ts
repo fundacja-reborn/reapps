@@ -128,6 +128,14 @@ export function highlightCodeToHtml(code: string, info: string): string {
 }
 
 /**
+ * True when the language of a code block's info string is loaded, i.e.
+ * {@link highlightCodeToHtml} highlights it now instead of plain text.
+ */
+export function isCodeLanguageLoaded(info: string): boolean {
+  return getLoadedLanguage(info) != null;
+}
+
+/**
  * Kick off the async load for an info string's language. Callers can `await`
  * this to be notified when highlighting becomes available; safe to call
  * multiple times — repeat calls are deduplicated internally.

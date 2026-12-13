@@ -72,7 +72,7 @@ describe('note version history - pre-edit baseline (PR #355 regression)', () => 
   });
 
   it('loadNote resets the baseline flag so each opened note gets its own baseline', () => {
-    const method = sliceMethod(noteDetailSrc(), 'async loadNote(id: string)');
+    const method = sliceMethod(noteDetailSrc(), 'async loadNote(');
     expect(method).toMatch(/this\.baselineCaptured\s*=\s*false/);
   });
 
