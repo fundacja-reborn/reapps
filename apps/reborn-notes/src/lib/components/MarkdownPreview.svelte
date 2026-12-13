@@ -58,10 +58,10 @@
    * Another note at least this long says "Opening the note…" where its text
    * will be, and the browser paints that before the note is read and its
    * first blocks are rendered. That work is one piece nothing can interrupt:
-   * tens of milliseconds for 400 KB on a Mac, but 0.5 s and more where the
-   * engine is slow at it (window-lexer.ts), and until 2026-12-13 the place of
-   * the text stayed empty for all of it. The price is one frame (16 ms)
-   * before the first blocks of such a note.
+   * about 100 ms for 400 KB on a Mac and 340 ms on an iPad Pro 2018 (7.3 s
+   * there before the lexer went through windows, window-lexer.ts), and until
+   * 2026-12-13 the place of the text stayed empty for all of it. The price is
+   * one frame (16 ms) before the first blocks of such a note.
    */
   const OPENING_STATUS_MIN_LENGTH = 100_000;
 
@@ -401,8 +401,8 @@
   }
 
   function lexPreview(source: string) {
-    // marked's lexer; for a long note in an engine that is slow at it, the
-    // same tokens through windows (window-lexer.ts).
+    // marked's tokens; a long note is read through windows, which keeps the
+    // lexer linear in every engine (window-lexer.ts).
     const tokens = lexNote(md, source);
     annotateTopLevelLines(tokens);
     if (preserveBlankLines) markExtraBlankLines(tokens);

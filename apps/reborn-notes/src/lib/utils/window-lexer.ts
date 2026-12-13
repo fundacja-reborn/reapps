@@ -1,27 +1,32 @@
 /**
  * marked's lexer on a long note, a few thousand characters at a time
- * (long notes in WebKit without a regex JIT, 2026-12-13).
+ * (long notes that froze an iPad, 2026-12-13).
  *
  * Why: marked's block lexer tries about a dozen anchored regular expressions
  * (`^...`) on the rest of the note at every block and then cuts the block off
- * the front (`src = src.substring(n)`). An engine that compiles regular
- * expressions answers a failed `^` match at once. JavaScriptCore without its
- * regex JIT (Lockdown Mode on iPhone, iPad and Mac turns the JIT off) does
- * not: a failed match costs time in proportion to the length of the string,
- * about 5 ns a character. The lexer of a whole note is then quadratic:
- * measured with `jsc --useRegExpJIT=false`, 0.36 s for 50 000 characters,
- * 2.3 s for 200 000 and 7.1 s for 391 000, against 0.05 s with the JIT. All
- * of it ran before the first block of the note reached the page.
+ * the front (`src = src.substring(n)`). That is linear only while a failed
+ * `^` match is answered at once. Where the engine instead pays for it by the
+ * length of the text, the lexer of a whole note is quadratic, and all of it
+ * runs before the first block of the note reaches the page:
+ *  - Safari 26.6 on an iPad Pro 2018, JIT on, a note of 391 000 characters:
+ *    7.2 s for marked's lexer, 0.3 s through the windows here. A simple
+ *    anchored rule was fast in the same run (0.15 µs a failed match), so the
+ *    cost comes from only some of marked's rules or steps; which ones was not
+ *    isolated, and a probe of the engine cannot be trusted to tell.
+ *  - JavaScriptCore without its regex JIT (Lockdown Mode), measured with
+ *    `jsc --useRegExpJIT=false` on a Mac: 0.36 s for 50 000 characters, 2.3 s
+ *    for 200 000, 7.1 s for 391 000; 0.5 s through the windows.
+ * Chrome and JavaScriptCore on a current Mac lex the same note whole in
+ * about 50-110 ms, and through the windows in the same time within noise.
  *
  * What: the same lexer, the same tokens, but the block pass reads the note
  * through windows of {@link LEX_WINDOW_CHARS}, so no regular expression ever
- * sees more than a window: 0.5 s for the 391 000 characters above. The
- * inline pass runs after the last window, as in marked, so reference links
- * (`[text][label]`) see every definition. With the JIT the windows cost a
- * little instead (55-65 ms against 46 ms: the end of each window is lexed
- * twice), so {@link lexNote} uses them only where a failed match is measured
- * to cost the length of the text ({@link failedMatchCostsLength}); everyone
- * else keeps marked's own lexer on the whole note.
+ * sees more than a window. The inline pass runs after the last window, as in
+ * marked, so reference links (`[text][label]`) see every definition. Every
+ * note longer than {@link LEX_WHOLE_MAX_CHARS} goes this way, in every
+ * engine ({@link lexNote}): the slow case cannot be told from outside, and
+ * one path for everyone is the one the tests and the browsers we check
+ * actually run.
  *
  * Where a window may end. A block lexed in a window is the block marked finds
  * in the whole note only if nothing after the window's end could have changed
@@ -54,42 +59,15 @@
  */
 import { Lexer, type Marked, type Token, type Tokenizer, type TokensList } from 'marked';
 
-/** Characters per window: the fastest sizes measured without the regex JIT were 2000-8000. */
+/** Characters per window: the fastest sizes measured where the lexer is slow were 2000-8000. */
 export const LEX_WINDOW_CHARS = 4096;
 
-/** Shorter notes go to marked's lexer whole: nothing to gain below a few windows. */
-export const LEX_WHOLE_MAX_CHARS = 16_384;
-
-const PROBE_CHARS = 200_000;
-const PROBE_SLOW_MS = 0.25;
-let slowFailedMatch: boolean | undefined;
-
 /**
- * Whether a failed anchored match costs this engine time in proportion to the
- * length of the text (see the file comment): measured once, on a rule like
- * marked's heading rule and a text no rule matches. About 1 ms a try on a Mac
- * without the regex JIT, under 0.001 ms with it; the threshold sits between,
- * with room for a clock that ticks once a millisecond (WebKit).
+ * Shorter notes go to marked's lexer whole: nothing to gain below a few
+ * windows (the quadratic cost of 16 000 characters is about 10 ms where a
+ * note of 391 000 takes 7 s).
  */
-export function failedMatchCostsLength(now: () => number = () => performance.now()): boolean {
-  if (slowFailedMatch !== undefined) return slowFailedMatch;
-  const text = 'x'.repeat(PROBE_CHARS);
-  const rule = /^ {0,3}(#{1,6})(?=\s|$)(.*)(?:\n+|$)/;
-  rule.exec(text);
-  const start = now();
-  let tries = 0;
-  do {
-    rule.exec(text);
-    tries++;
-  } while (tries < 50 && now() - start < 4);
-  slowFailedMatch = (now() - start) / tries > PROBE_SLOW_MS;
-  return slowFailedMatch;
-}
-
-/** For tests: measure again. */
-export function resetFailedMatchProbe(): void {
-  slowFailedMatch = undefined;
-}
+export const LEX_WHOLE_MAX_CHARS = 16_384;
 
 interface NestedToken {
   type: string;
@@ -176,13 +154,11 @@ function safeCut(
 }
 
 /**
- * The tokens of a note: marked's lexer, through windows where that is the
- * faster way (a long note in an engine whose failed matches cost its length).
- * Everywhere else it is `md.lexer(source)` itself.
+ * The tokens of a note, as `md.lexer(source)` gives them: a long note through
+ * windows, in every engine (the file comment says why not only in slow ones).
  */
 export function lexNote(md: Marked, source: string): TokensList {
-  if (source.length <= LEX_WHOLE_MAX_CHARS || !failedMatchCostsLength()) return md.lexer(source);
-  return lexInWindows(md, source);
+  return source.length <= LEX_WHOLE_MAX_CHARS ? md.lexer(source) : lexInWindows(md, source);
 }
 
 /**

@@ -1,13 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Marked } from 'marked';
-import {
-  failedMatchCostsLength,
-  lexInWindows,
-  lexNote,
-  LEX_WHOLE_MAX_CHARS,
-  LEX_WINDOW_CHARS,
-  resetFailedMatchProbe
-} from './window-lexer';
+import { lexInWindows, lexNote, LEX_WHOLE_MAX_CHARS, LEX_WINDOW_CHARS } from './window-lexer';
 
 // The preview's marked (MarkdownPreview.svelte): the lexer does not depend on
 // the renderer the component adds.
@@ -244,53 +237,27 @@ describe('lexInWindows', () => {
 describe('lexNote', () => {
   afterEach(() => {
     vi.restoreAllMocks();
-    resetFailedMatchProbe();
   });
 
-  /** A clock on which every look takes `stepMs`: the probe's tries cost that much. */
-  function clock(stepMs: number): () => number {
-    let t = 0;
-    return () => (t += stepMs);
-  }
-
-  it('measures a failed match once', () => {
-    expect(failedMatchCostsLength(clock(1))).toBe(true);
-    // Already measured: the clock is not read again.
-    expect(failedMatchCostsLength(clock(0))).toBe(true);
-    resetFailedMatchProbe();
-    expect(failedMatchCostsLength(clock(0.001))).toBe(false);
-  });
-
-  it('does not take one slow tick of a coarse clock for a slow engine', () => {
-    // WebKit's clock moves in whole milliseconds: 50 tries inside one tick.
-    let reads = 0;
-    expect(failedMatchCostsLength(() => (reads++ < 30 ? 0 : 1))).toBe(false);
-  });
-
-  it('uses marked\'s own lexer where failed matches are cheap, whatever the length', () => {
-    failedMatchCostsLength(clock(0.001));
-    const source = generate(21, 700);
-    expect(source.length).toBeGreaterThan(LEX_WHOLE_MAX_CHARS);
-    const whole = vi.spyOn(md, 'lexer');
-    lexNote(md, source);
-    expect(whole).toHaveBeenCalledTimes(1);
-    expect(whole).toHaveBeenCalledWith(source);
-  });
-
-  it('uses the windows for a long note where failed matches cost the length', () => {
-    failedMatchCostsLength(clock(1));
+  it('uses the windows for a long note, whatever the engine', () => {
     const source = generate(22, 700);
+    expect(source.length).toBeGreaterThan(LEX_WHOLE_MAX_CHARS);
     const expected = snapshot(md.lexer(source));
     const whole = vi.spyOn(md, 'lexer');
     expect(snapshot(lexNote(md, source))).toBe(expected);
     expect(whole).not.toHaveBeenCalled();
   });
 
-  it('hands a short note to marked whole there too', () => {
-    failedMatchCostsLength(clock(1));
+  it('hands a short note to marked whole', () => {
     const source = '# Title\n\nText\n';
     const whole = vi.spyOn(md, 'lexer');
     lexNote(md, source);
     expect(whole).toHaveBeenCalledWith(source);
+  });
+
+  it('gives the tokens of marked at the default window size (a long generated note)', () => {
+    const source = generate(23, 4000);
+    expect(source.length).toBeGreaterThan(LEX_WINDOW_CHARS * 20);
+    expect(snapshot(lexNote(md, source))).toBe(snapshot(md.lexer(source)));
   });
 });
