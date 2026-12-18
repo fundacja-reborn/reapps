@@ -275,7 +275,9 @@ function createNativeBackButton(): PlatformBackButton {
  */
 function createNativeDeepLinks(): PlatformDeepLinks {
   const handlers = new Set<(url: string) => void>();
-  let wired = false;
+  // One wiring for all subscribers. It settles after the launch URL, if any,
+  // went to the handlers: launchLinkDelivered() hands that moment out.
+  let wiring: Promise<void> | null = null;
   // Cold-start de-dupe: getLaunchUrl() and an appUrlOpen event can both report
   // the same launch URL within a few ms. Drop an identical URL seen inside a
   // short window; a genuine later re-open of the same link still goes through.
@@ -291,17 +293,18 @@ function createNativeDeepLinks(): PlatformDeepLinks {
     for (const handler of [...handlers]) handler(url);
   };
 
-  const ensureWired = async () => {
-    if (wired) return;
-    wired = true;
-    try {
-      const { App } = await import('@capacitor/app');
-      await App.addListener('appUrlOpen', (event) => emit(event.url));
-      const launch = await App.getLaunchUrl();
-      if (launch?.url) emit(launch.url);
-    } catch {
-      wired = false; // let a later subscriber retry if the plugin failed to load
-    }
+  const ensureWired = (): Promise<void> => {
+    wiring ??= (async () => {
+      try {
+        const { App } = await import('@capacitor/app');
+        await App.addListener('appUrlOpen', (event) => emit(event.url));
+        const launch = await App.getLaunchUrl();
+        if (launch?.url) emit(launch.url);
+      } catch {
+        wiring = null; // let a later subscriber retry if the plugin failed to load
+      }
+    })();
+    return wiring;
   };
 
   return {
@@ -309,7 +312,8 @@ function createNativeDeepLinks(): PlatformDeepLinks {
       void ensureWired();
       handlers.add(handler);
       return () => handlers.delete(handler);
-    }
+    },
+    launchLinkDelivered: () => ensureWired()
   };
 }
 

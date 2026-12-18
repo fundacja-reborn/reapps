@@ -11,7 +11,10 @@ import { goto } from '$lib/utils/navigation';
 
 const opener = createShareLinkOpener({
   navigate: (route) => goto(route),
-  currentPathname: () => window.location.pathname
+  currentPathname: () => window.location.pathname,
+  // Only a phone app is started by a link. Until it knows whether one
+  // started it, a link counts as on its way (launchLinkFrom below).
+  awaitsLaunchLink: __REBORN_NATIVE__ && !__REBORN_DESKTOP__
 });
 
 /**
@@ -26,3 +29,19 @@ export const openShareLink = opener.open;
  * guards lock as usual and leave the navigation for later.
  */
 export const shareLinkOpening = opener.opening;
+
+/**
+ * Cold start of a phone app: `shareLinkOpening` is true from the first moment,
+ * until the promise given here settles. The root layout passes
+ * `platform.deepLinks.launchLinkDelivered()`, which settles once the link that
+ * started the app, if any, went to `openShareLink`. Without it the lock screen
+ * was on screen, with the system unlock prompt up, before the app had asked
+ * for that link, and the share opened under the prompt.
+ */
+export const launchLinkFrom = opener.launchLinkFrom;
+
+/**
+ * Resolves once no share link is on its way. The App Lock screen waits for it
+ * before it calls the system unlock prompt on its own.
+ */
+export const shareLinkIdle = opener.idle;

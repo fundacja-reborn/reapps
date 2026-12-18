@@ -137,7 +137,8 @@ function createDesktopDeepLinks(): PlatformDeepLinks {
       return () => {
         /* never fires */
       };
-    }
+    },
+    launchLinkDelivered: () => Promise.resolve()
   };
 }
 
