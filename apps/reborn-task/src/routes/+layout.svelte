@@ -46,7 +46,14 @@
 	import { purgeNativeExports } from '$lib/utils/download';
 	import { onReminderTap } from '$lib/services/native-reminders';
 	import { createPendingTaskOpener } from '$lib/services/reminder-open';
-	import { initAppLock, lockNow, shouldLockOnResume } from '$lib/services/app-lock.service';
+	import {
+		appLockCurtain,
+		dropAppLockCurtain,
+		initAppLock,
+		lockNow,
+		settleAppLockCurtain,
+		shouldLockOnResume
+	} from '$lib/services/app-lock.service';
 	import UpdateRequiredGate from '$lib/components/layout/UpdateRequiredGate.svelte';
 	import UpdatePausedBanner from '$lib/components/layout/UpdatePausedBanner.svelte';
 	import { appUpdateStore } from '$lib/stores/app-update.store';
@@ -105,6 +112,17 @@
 	const isPublicShareRoute = $derived(
 		($page?.url?.pathname ?? '').startsWith(`${base || ''}/s/`)
 	);
+
+	// App Lock curtain (app-lock.service): up from the moment the app leaves the
+	// foreground until the resume handler below has decided whether to re-lock,
+	// so the tasks that were on screen do not show for a moment in front of the
+	// lock screen. It hides the app's own content only: a lock or login screen
+	// and the public share view may be seen, and take it down.
+	const isAuthPath = $derived(($page?.url?.pathname ?? '').startsWith(`${base || ''}/auth/`));
+	const curtainUp = $derived($appLockCurtain && !isAuthPath && !isPublicShareRoute);
+	$effect(() => {
+		if ($appLockCurtain && (isAuthPath || isPublicShareRoute)) dropAppLockCurtain();
+	});
 
 	// Desktop app menu (macOS) in the app's language: sent once the translations
 	// are loaded and again on every language change ($t follows the locale).
@@ -298,8 +316,12 @@
 						const path = window.location.pathname;
 						void goto(`/auth/applock?returnTo=${encodeURIComponent(path)}`);
 					}
+					// The curtain stays until the lock screen or the share has the screen.
+					settleAppLockCurtain(true);
 					return;
 				}
+				// Still unlocked: show the app again.
+				settleAppLockCurtain(false);
 				// Min-version gate re-check (throttled internally, fail-open).
 				void checkNativeUpdateGate();
 				if (!$session?.isAuthenticated || !navigator.onLine) return;
@@ -560,6 +582,19 @@
 	{#if __REBORN_NATIVE__}
 		<UpdateRequiredGate />
 	{/if}
+{/if}
+
+{#if __REBORN_NATIVE__ && curtainUp}
+	<!-- App Lock curtain: an empty surface over everything the app shows,
+	     toasts and dialogs included, from the moment it leaves the foreground
+	     until the resume handler has decided whether to re-lock. It starts below
+	     the status bar so the brand strip does not blink on the way back.
+	     Outside the app-ready gate: nothing below depends on it. -->
+	<div
+		class="fixed inset-x-0 top-[env(safe-area-inset-top,0px)] bottom-0 z-[2147483646] bg-background"
+		aria-hidden="true"
+		data-app-lock-curtain
+	></div>
 {/if}
 
 {#if __REBORN_NATIVE__}

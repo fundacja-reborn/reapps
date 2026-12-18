@@ -112,6 +112,11 @@ export function createDesktopLifecycle(
       ensureAttached();
       pause.add(handler);
       return () => pause.delete(handler);
+    },
+    // Mobile shells only (see PlatformLifecycle): a window that loses the
+    // focus is still on screen, next to the app the user switched to.
+    onLeaving() {
+      return () => undefined;
     }
   };
 }

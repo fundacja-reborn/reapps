@@ -95,6 +95,18 @@ describe('desktop lifecycle', () => {
     expect(resume).toHaveBeenCalledTimes(1);
   });
 
+  it('never reports leaving: a window that loses the focus stays on screen', () => {
+    const leaving = vi.fn<() => void>();
+    const lifecycle = createDesktopLifecycle(win.view, shell.dialogs);
+    const off = lifecycle.onLeaving(leaving);
+    lifecycle.onPause(vi.fn<() => void>());
+
+    win.blur();
+    win.setVisible(false);
+    expect(leaving).not.toHaveBeenCalled();
+    expect(() => off()).not.toThrow();
+  });
+
   it('pauses when the window is hidden even if it kept the focus', () => {
     win.setVisible(false);
     expect(pause).toHaveBeenCalledTimes(1);

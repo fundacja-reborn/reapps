@@ -41,6 +41,14 @@ export {
 export { parseBackendVersion } from './app-version';
 export { shareDeepLinkToRoute, shareViewExit, type ShareViewExit } from './deep-link';
 export {
+  createAppLockCurtain,
+  createAwayClock,
+  type AppLockCurtain,
+  type AppLockCurtainFlag,
+  type AppLockCurtainOptions,
+  type AwayClock
+} from './app-lock-background';
+export {
   createShareLinkOpener,
   type ShareLinkOpener,
   type ShareLinkOpenerOptions,

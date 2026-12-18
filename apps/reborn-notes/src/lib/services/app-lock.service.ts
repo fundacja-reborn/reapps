@@ -25,6 +25,7 @@
  */
 
 import { cryptoManager } from '@reborn/crypto';
+import { createAppLockCurtain, createAwayClock } from '@reborn/platform';
 import { createLogger } from '@reborn/utils';
 import { platform } from '$lib/platform';
 import { authStore } from '$lib/stores/auth.store';
@@ -47,9 +48,28 @@ export const DEFAULT_TIMEOUT_MS = 60_000;
 /** Timeout presets surfaced in settings (ms). `0` = lock immediately on leave. */
 export const TIMEOUT_PRESETS_MS = [0, 60_000, 300_000, 900_000] as const;
 
-/** Wall-clock of the last background transition; 0 until the app first pauses. */
-let pausedAt = 0;
+/** Time in the background, told once per departure (app-lock-background.ts). */
+const away = createAwayClock();
 let lifecycleWired = false;
+
+/**
+ * The curtain over the app's content while it is in the background with App
+ * Lock on (app-lock-background.ts): the root layout paints an empty surface
+ * while `$appLockCurtain` is true, so the first frame after the return is that
+ * surface and not what was on screen before the app left.
+ */
+const curtain = createAppLockCurtain({
+  // Only an unlocked app with App Lock on has something to hide.
+  hasSomethingToHide: () => cryptoManager.isAppLockEnabled() && cryptoManager.isInitialized()
+});
+export const appLockCurtain = curtain.up;
+/**
+ * The resume handler has decided: `false` shows the app again, `true` keeps
+ * the curtain until a lock screen has the screen.
+ */
+export const settleAppLockCurtain = curtain.settle;
+/** A lock screen or the public share view has the screen. */
+export const dropAppLockCurtain = curtain.drop;
 
 /** Whether the device offers App Lock (native + biometry or device credential). */
 export async function getAppLockAvailability(): Promise<BiometryStatus> {
@@ -88,22 +108,24 @@ export function setTimeoutMs(ms: number): void {
 export function initAppLock(): void {
   if (!__REBORN_NATIVE__ || lifecycleWired) return;
   lifecycleWired = true;
-  platform.lifecycle.onPause(() => {
-    pausedAt = Date.now();
-  });
+  platform.lifecycle.onPause(() => away.left());
+  platform.lifecycle.onLeaving(() => curtain.raise());
 }
 
 /**
  * Whether a resume should re-lock the app: enabled, currently unlocked, and the
- * app spent at least the idle timeout in the background. `pausedAt === 0`
- * (never backgrounded) never locks.
+ * app spent at least the idle timeout in the background. A resume with no
+ * background visit before it never locks. Call it once per resume: it uses up
+ * the departure (see `createAwayClock`).
  */
 export function shouldLockOnResume(): boolean {
   if (!__REBORN_NATIVE__) return false;
+  // Taken first: this resume uses up the departure whatever it decides.
+  const awayMs = away.takeAwayMs();
   if (!cryptoManager.isAppLockEnabled()) return false;
   if (!cryptoManager.isInitialized()) return false; // already locked
-  if (pausedAt === 0) return false;
-  return Date.now() - pausedAt >= getTimeoutMs();
+  if (awayMs === null) return false;
+  return awayMs >= getTimeoutMs();
 }
 
 /**
@@ -163,7 +185,7 @@ export async function unlock(prompts: BiometricPromptOptions): Promise<Biometric
     authStore.markE2EUnlocked();
     // Reset the timer so a unlock immediately followed by a background→resume
     // doesn't re-lock before the user does anything.
-    pausedAt = 0;
+    away.reset();
     return { ok: true };
   } catch (error: unknown) {
     logger.error('Vault read after biometric unlock failed:', error);

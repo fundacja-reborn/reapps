@@ -140,6 +140,27 @@ describe('createCapacitorPlatform', () => {
     expect(events).toEqual(['pause', 'resume']);
   });
 
+  it('reports leaving on the earliest signal of each system', async () => {
+    const platform = await createPlatform();
+    const events: string[] = [];
+    platform.lifecycle.onPause(() => events.push('pause'));
+    const offLeaving = platform.lifecycle.onLeaving(() => events.push('leaving'));
+    await wired('pause');
+    // Android: onPause comes while the app is still on screen, the stop later.
+    appListeners.get('pause')?.(undefined);
+    expect(events).toEqual(['leaving']);
+    // iOS sends this one first (willResignActive); on Android it is the stop.
+    // Either way leaving is told before the pause handlers run.
+    appListeners.get('appStateChange')?.({ isActive: false });
+    expect(events).toEqual(['leaving', 'leaving', 'pause']);
+    // Coming back is no departure.
+    appListeners.get('appStateChange')?.({ isActive: true });
+    expect(events).toHaveLength(3);
+    offLeaving();
+    appListeners.get('pause')?.(undefined);
+    expect(events).toHaveLength(3);
+  });
+
   describe('back button', () => {
     const historyBack = vi.fn();
     /** Open overlay layers the stubbed document reports, before and after BACK. */
