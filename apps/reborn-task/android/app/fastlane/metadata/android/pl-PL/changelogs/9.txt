@@ -1,0 +1,5 @@
+- Udostępnione linki: przy włączonej Blokadzie aplikacji albo po wylogowaniu link otwiera najpierw udostępnione zadanie, a nie ekran blokady albo logowania
+- Blokada aplikacji: zadania nie pokazują się już na chwilę przy powrocie z tła, a na Androidzie 13 i nowszych ekran ostatnich aplikacji nie pokazuje treści
+- Aktywne sesje: aplikacja jest na liście jako „Ta sesja” zamiast „Nieznane urządzenie”
+- Licencje open source w Ustawienia → Linki
+- Inne poprawki i ulepszenia zabezpieczeń

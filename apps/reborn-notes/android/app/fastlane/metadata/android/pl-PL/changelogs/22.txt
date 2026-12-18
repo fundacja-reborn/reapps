@@ -1,0 +1,1 @@
+- Linki do udostępnionych notatek przy włączonej Blokadzie aplikacji: gdy link uruchamia aplikację, udostępniona notatka otwiera się bez okna odblokowania nad nią; okno pojawia się po wyjściu z notatki
