@@ -2,7 +2,7 @@
 	// Native App Lock screen (guideline 66): biometric / device-credential
 	// unlock of the key held in the device vault. Same screen as re/notes'.
 	import { base } from '$app/paths';
-	import { onMount } from 'svelte';
+	import { onDestroy, onMount } from 'svelte';
 	import { goto } from '$lib/utils/navigation';
 	import { page } from '$app/stores';
 	import { AuthLayout, Button, Alert, AlertDescription } from '@reborn/ui';
@@ -23,6 +23,12 @@
 	// device-password wording must not flash before "Face ID" replaces it.
 	let biometryKnown = $state(false);
 	let isRedirecting = false;
+	// False once this screen is gone. A share link can replace it while the
+	// system prompt is still up (see runUnlock).
+	let onScreen = true;
+	onDestroy(() => {
+		onScreen = false;
+	});
 
 	const returnTo = $derived.by(() => $page.url.searchParams.get('returnTo') || '/');
 
@@ -83,6 +89,11 @@
 				iosFallbackTitle: ''
 			});
 			if (result.ok) {
+				// The app is unlocked either way. When a share link arrived while
+				// the system prompt was up, its view has replaced this screen and
+				// the user is reading the share: going to returnTo now would take
+				// them away from it.
+				if (!onScreen) return;
 				isRedirecting = true;
 				await goto(returnTo);
 				return;

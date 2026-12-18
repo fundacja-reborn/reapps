@@ -5,16 +5,19 @@
 	import { page } from '$app/stores';
 	import { goto } from '$lib/utils/navigation';
 	import { session } from '$lib/stores/auth.store';
+	import { shareLinkOpening } from '$lib/services/share-link';
 	import { cryptoManager } from '@reborn/crypto';
 
 	let { children } = $props<{ children?: Snippet }>();
 
 	let isAuthRedirecting = $state(false);
 
-	// Auth guard — same logic as (app) layout
+	// Auth guard - same logic as (app) layout
 	$effect(() => {
 		if (!browser || !$session.isInitialized || $session.isLoading) return;
 		if (isAuthRedirecting) return;
+		// A share link on its way goes first, as in the (app) layout.
+		if ($shareLinkOpening) return;
 		// Local-only / no-account mode is a valid state - never bounce it to login/unlock.
 		if ($session.isLocalOnly) return;
 
