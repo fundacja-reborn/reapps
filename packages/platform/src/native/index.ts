@@ -21,6 +21,7 @@ export {
   type BiometryKind,
   type BiometryStatus
 } from './biometric-auth';
+export { setCapacitorRecentsPreviewHidden } from './screen-privacy';
 export {
   createCapacitorSecureStorage,
   KEYCHAIN_ACCESS_WHEN_UNLOCKED_THIS_DEVICE_ONLY

@@ -36,6 +36,7 @@ import {
   type BiometricPromptOptions,
   type BiometryStatus
 } from '$lib/utils/native-biometric-auth';
+import { setRecentsPreviewHidden } from '$lib/utils/native-screen-privacy';
 
 const logger = createLogger('AppLock');
 
@@ -70,6 +71,26 @@ export const appLockCurtain = curtain.up;
 export const settleAppLockCurtain = curtain.settle;
 /** A lock screen or the public share view has the screen. */
 export const dropAppLockCurtain = curtain.drop;
+
+/** What the system was last told about its picture of the window. */
+let recentsPreviewHidden: boolean | undefined;
+
+/**
+ * With App Lock on, the system keeps no picture of the app's window (Android
+ * 13+, `native-screen-privacy.ts`). That picture is taken before the curtain
+ * can paint, so it carried the notes: on the card in the recents screen, and
+ * for a moment in front of the lock screen while the app came back.
+ *
+ * Follows the enabled flag. Called at boot, when the user turns App Lock on or
+ * off, and on every resume, because sign-out clears the flag outside this
+ * module.
+ */
+function syncRecentsPreview(): void {
+  const hidden = cryptoManager.isAppLockEnabled();
+  if (hidden === recentsPreviewHidden) return;
+  recentsPreviewHidden = hidden;
+  void setRecentsPreviewHidden(hidden);
+}
 
 /** Whether the device offers App Lock (native + biometry or device credential). */
 export async function getAppLockAvailability(): Promise<BiometryStatus> {
@@ -110,6 +131,8 @@ export function initAppLock(): void {
   lifecycleWired = true;
   platform.lifecycle.onPause(() => away.left());
   platform.lifecycle.onLeaving(() => curtain.raise());
+  platform.lifecycle.onResume(() => syncRecentsPreview());
+  syncRecentsPreview();
 }
 
 /**
@@ -145,6 +168,7 @@ export async function enableAppLock(
   const result = await promptBiometric({ allowDeviceCredential: true, ...prompts });
   if (!result.ok) return result;
   cryptoManager.setAppLockEnabled(true);
+  syncRecentsPreview();
   if (getTimeoutMs() === DEFAULT_TIMEOUT_MS) setTimeoutMs(DEFAULT_TIMEOUT_MS);
   logger.info('App Lock enabled');
   return { ok: true };
@@ -157,6 +181,7 @@ export async function enableAppLock(
  */
 export function disableAppLock(): void {
   cryptoManager.setAppLockEnabled(false);
+  syncRecentsPreview();
   logger.info('App Lock disabled');
 }
 
