@@ -1,5 +1,22 @@
 [
   {
+    "version": "0.66.5",
+    "date": "2026-12-18",
+    "items": [
+      {
+        "id": "0.66.5-share-link-unlock-prompt",
+        "category": "fixed",
+        "apps": [
+          "task"
+        ],
+        "platforms": [
+          "android",
+          "ios"
+        ]
+      }
+    ]
+  },
+  {
     "version": "0.66.4",
     "date": "2026-12-18",
     "items": [
