@@ -1,3 +1,13 @@
+## 0.66.4 (2026-12-18)
+
+### 🩹 Fixes
+
+- **deps:** update dependency vite to v8.1.7 [security] ([#785](https://github.com/fundacja-reborn/reapps/pull/785))
+- **native:** keep a share link from losing to the lock screen ([#787](https://github.com/fundacja-reborn/reapps/pull/787))
+- **native:** hide app content in the background with App Lock on ([#789](https://github.com/fundacja-reborn/reapps/pull/789))
+- **native:** hide the Android recents preview with App Lock on ([#790](https://github.com/fundacja-reborn/reapps/pull/790), [#789](https://github.com/fundacja-reborn/reapps/issues/789))
+- **notes:** open a share link that starts the native app ([#786](https://github.com/fundacja-reborn/reapps/pull/786))
+
 ## 0.66.3 (2026-12-13)
 
 ### 🩹 Fixes
