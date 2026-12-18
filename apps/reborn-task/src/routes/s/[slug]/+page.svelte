@@ -294,8 +294,11 @@
   // Loads the share the URL names. The page component is reused when a second
   // link opens over the first (same route, new slug or key: an App Link while
   // the view is up, or a share link inside a shared note), so this runs on
-  // every navigation (afterNavigate above), not once on mount. Each load counts
-  // as one open of the share, like a page load on the web.
+  // every navigation (afterNavigate above), not only on mount. It also runs on
+  // mount (below): afterNavigate fires only for a component that is mounted by
+  // the time the navigation ends, so a layout that holds the page back would
+  // leave the view on "Loading..." for good. The same slug and key load once.
+  // Each load counts as one open of the share, like a page load on the web.
   function loadShare() {
     const nextSlug = $page.params.slug ?? '';
     const fragment = parseShareFragment(window.location.hash);
@@ -331,6 +334,9 @@
   }
 
   onMount(() => {
+    // The first load must not depend on afterNavigate (see loadShare).
+    loadShare();
+
     // Mirror notes share view: tag <html>/<body> so any current/future global
     // body scroll-lock (e.g. mobile keyboard workaround) can opt this public
     // read-only page out. Harmless if no such rule exists yet.

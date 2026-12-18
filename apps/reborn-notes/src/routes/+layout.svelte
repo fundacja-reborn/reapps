@@ -90,16 +90,30 @@
   let bannerStackHeight = $state(0);
   let hasTriggeredInitialSync = $state(false);
 
+  // Public read-only share view (/s/<slug>): needs no storage, no auth and no
+  // key, so it renders without waiting for the boot (the same bypass as
+  // hooks.client.ts and init() below, guideline 59 rule #12). Read from the
+  // route, not once at startup: a native shell boots at its start route and the
+  // share link navigates here a moment later, while init() is still running.
+  // Held back until appReady, the page mounted after that navigation had ended,
+  // so its afterNavigate never ran and the share stayed on "Loading..." (cold
+  // start from a link, 2026-12-18).
+  const isPublicShareRoute = $derived(
+    ($page?.url?.pathname ?? '').startsWith(`${base || ''}/s/`)
+  );
+  // What mounts the content below: the booted app, the 2s net, or the share view.
+  const canRender = $derived(appReady || initTimeout || isPublicShareRoute);
+
   // Native: drop the held system splash the moment the shell can paint -
-  // appReady (populated first paint) or the 2s initTimeout net, i.e. exactly
-  // the condition that mounts the app shell below. Effects run after the DOM
-  // update, so by the time hide() crosses the bridge the shell (or the
-  // auth-guard redirect target) is already rendering; the config fade-out
-  // masks the handoff. If this never runs (JS dead), the config's
-  // launchShowDuration auto-hide is the fallback. See native-splash.ts.
+  // appReady (populated first paint), the 2s initTimeout net or the public
+  // share view, i.e. exactly the condition that mounts the app shell below.
+  // Effects run after the DOM update, so by the time hide() crosses the bridge
+  // the shell (or the auth-guard redirect target) is already rendering; the
+  // config fade-out masks the handoff. If this never runs (JS dead), the
+  // config's launchShowDuration auto-hide is the fallback. See native-splash.ts.
   $effect(() => {
     if (!__REBORN_NATIVE__) return;
-    if (appReady || initTimeout) void hideNativeSplash();
+    if (canRender) void hideNativeSplash();
   });
 
   // Auth guard - blocked until onMount finishes initialization (appReady).
@@ -117,8 +131,7 @@
       path.startsWith(`${basePath}/auth/applock`) ||
       path.startsWith(`${basePath}/auth/2fa`);
 
-    // Public read-only share view (/s/{slug}) - no account needed.
-    const isPublicShareRoute = path.startsWith(`${basePath}/s/`);
+    // The public read-only share view (isPublicShareRoute) needs no account.
 
     // A local passcode wrap = local data locked behind a passcode on this
     // origin. Route to the lock screen first, before any account / local-mode
@@ -801,7 +814,7 @@
   }
 </script>
 
-{#if appReady || initTimeout}
+{#if canRender}
   <!-- `svelte-app-ready` lets the inline loading indicator in app.html hide
        itself via `body:has(.svelte-app-ready) #app-loading`. `display: contents`
        keeps the wrapper transparent to the layout flow.
