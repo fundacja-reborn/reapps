@@ -12,18 +12,27 @@
  * web fallbacks nobody uses.
  *
  * Only what the desktop module graph links is exported: `registerPlugin` (the
- * bridges above), `WebPlugin` (the web fallbacks of the plugins the shared
- * Capacitor bridges load - app, network, clipboard, share, splash-screen,
- * filesystem - linked through dynamic imports in Capacitor-only functions
- * that the bundle then drops) and `buildRequestInit` (imported by the
- * filesystem web fallback, linked the same way). Anything else from Capacitor
- * in a path the desktop build reaches fails the build ("not exported"). All
+ * bridges above), `Capacitor` (the screen privacy bridge asks it for the
+ * platform; its app wrapper returns before the call on desktop), `WebPlugin`
+ * (the web fallbacks of the plugins the shared Capacitor bridges load - app,
+ * network, clipboard, share, splash-screen, filesystem - linked through
+ * dynamic imports in Capacitor-only functions that the bundle then drops) and
+ * `buildRequestInit` (imported by the filesystem web fallback, linked the
+ * same way). Anything else from Capacitor in a path the desktop build reaches
+ * fails the build ("not exported"); `desktop-capacitor-stub.regression.spec.ts`
+ * reports it before that, in CI, which does not build the desktop bundle. All
  * throw when used: a call at runtime means a desktop branch is missing.
  */
 
 export function registerPlugin(name: string): never {
   throw new Error(`Capacitor plugin "${name}" is not part of the desktop shell`);
 }
+
+export const Capacitor = {
+  getPlatform(): never {
+    throw new Error('Capacitor is not part of the desktop shell');
+  }
+};
 
 export class WebPlugin {
   constructor() {
