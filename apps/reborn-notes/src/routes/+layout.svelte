@@ -8,7 +8,7 @@
   import { goto } from '$lib/utils/navigation';
   import { getShareBase } from '$lib/utils/share-base';
   import { shareDeepLinkToRoute } from '@reborn/platform';
-  import { openShareLink, shareLinkOpening } from '$lib/services/share-link';
+  import { launchLinkFrom, openShareLink, shareLinkOpening } from '$lib/services/share-link';
   import { base } from '$app/paths';
   import { page } from '$app/stores';
   import { afterNavigate } from '$app/navigation';
@@ -667,6 +667,9 @@
         const route = shareDeepLinkToRoute(url, getShareBase());
         if (route) void openShareLink(route);
       });
+      // Cold start: the guard above and the lock screen wait until the link
+      // that started the app, if any, has gone through the handler above.
+      launchLinkFrom(platform.deepLinks.launchLinkDelivered());
 
       // Desktop app menu: "Settings..." (Cmd+,) opens the settings, except on
       // the sign-in and lock screens, where it does nothing.

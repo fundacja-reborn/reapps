@@ -29,7 +29,7 @@
 	import { resolveWhatsNewPlatform } from '$lib/utils/whats-new-platform';
 	import { applyDocumentLocale, readDirectionOverride, type ReleasePlatform } from '@reborn/i18n';
 	import { shareDeepLinkToRoute } from '@reborn/platform';
-	import { openShareLink, shareLinkOpening } from '$lib/services/share-link';
+	import { launchLinkFrom, openShareLink, shareLinkOpening } from '$lib/services/share-link';
 	import { platform } from '$lib/platform';
 	import { goto } from '$lib/utils/navigation';
 	import { getShareBase } from '$lib/utils/share-base';
@@ -94,9 +94,16 @@
 	// app-ready gate below opens). A no-op once hidden; if this never runs, the
 	// splash plugin's own launchShowDuration auto-hide is the fallback. The web
 	// build folds `__REBORN_NATIVE__` to false and drops the effect body.
+	// A share link on its way with no key in memory (share-link.ts; at a cold
+	// start also "not known yet whether a link started the app"): the lock or
+	// sign-in screen that the start route went to is about to be replaced by
+	// the share, so the splash stays over it and goes on the share view.
 	$effect(() => {
 		if (!__REBORN_NATIVE__) return;
-		if ($session?.isInitialized || initTimeout || isPublicShareRoute) void hideNativeSplash();
+		const waitsForShareLink = $shareLinkOpening && !$session?.hasE2E;
+		if (isPublicShareRoute || (($session?.isInitialized || initTimeout) && !waitsForShareLink)) {
+			void hideNativeSplash();
+		}
 	});
 	// One-shot guard of the hasE2E effect below, which is the ONLY place that
 	// starts the initial pull on a cold start. Only that effect may set it:
@@ -351,6 +358,9 @@
 				const route = shareDeepLinkToRoute(url, getShareBase());
 				if (route) void openShareLink(route);
 			});
+			// Cold start: the lock screens and the splash wait until the link that
+			// started the app, if any, has gone through the handler above.
+			launchLinkFrom(platform.deepLinks.launchLinkDelivered());
 
 			// A tapped task reminder (device-local notification) opens its task,
 			// also when the tap started the app (the plugin holds it until now);

@@ -235,4 +235,37 @@ describe('createCapacitorPlatform', () => {
     appListeners.get('appUrlOpen')?.({ url: 'https://reapps.eu/task/s/def#k=2' });
     expect(urls).toEqual(['https://reapps.eu/task/s/abc#k=1', 'https://reapps.eu/task/s/def#k=2']);
   });
+
+  it('reports the launch link as delivered only after the handlers got it', async () => {
+    launchUrl = 'https://reapps.eu/task/s/abc#k=1';
+    const platform = await createPlatform();
+    const order: string[] = [];
+    platform.deepLinks.onOpen(() => order.push('link'));
+    await platform.deepLinks.launchLinkDelivered().then(() => order.push('delivered'));
+    expect(order).toEqual(['link', 'delivered']);
+  });
+
+  it('reports the launch link as delivered when no link started the app', async () => {
+    const platform = await createPlatform();
+    const urls: string[] = [];
+    platform.deepLinks.onOpen((url) => urls.push(url));
+    await expect(platform.deepLinks.launchLinkDelivered()).resolves.toBeUndefined();
+    expect(urls).toEqual([]);
+    // The listener of warm opens is in place by then.
+    expect(appListeners.has('appUrlOpen')).toBe(true);
+  });
+
+  it('asks the system for the launch link once, however many ask', async () => {
+    launchUrl = 'https://reapps.eu/task/s/abc#k=1';
+    const platform = await createPlatform();
+    const urls: string[] = [];
+    platform.deepLinks.onOpen((url) => urls.push(url));
+    await Promise.all([
+      platform.deepLinks.launchLinkDelivered(),
+      platform.deepLinks.launchLinkDelivered()
+    ]);
+    platform.deepLinks.onOpen(() => undefined);
+    await platform.deepLinks.launchLinkDelivered();
+    expect(urls).toEqual(['https://reapps.eu/task/s/abc#k=1']);
+  });
 });

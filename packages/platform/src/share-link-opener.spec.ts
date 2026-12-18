@@ -236,4 +236,228 @@ describe('createShareLinkOpener', () => {
       expect(navigate).toHaveBeenCalledTimes(2);
     }
   });
+
+  describe('launch hold (awaitsLaunchLink)', () => {
+    /** A check of the launch link that the test settles by hand. */
+    function launchCheck() {
+      let settle!: () => void;
+      let fail!: (error: Error) => void;
+      const checked = new Promise<void>((resolve, reject) => {
+        settle = resolve;
+        fail = reject;
+      });
+      return { checked, settle, fail };
+    }
+
+    it('is opening from the creation until the check says no link started the app', async () => {
+      const router = fakeRouter();
+      const opener = createShareLinkOpener({
+        navigate: (route) => router.navigate(route),
+        currentPathname: router.pathname,
+        awaitsLaunchLink: true
+      });
+      const { seen } = watch(opener);
+      expect(seen).toEqual([true]);
+
+      const check = launchCheck();
+      opener.launchLinkFrom(check.checked);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(seen).toEqual([true]);
+
+      check.settle();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(seen).toEqual([true, false]);
+      expect(router.calls).toEqual([]);
+    });
+
+    it('hands over to the launch link without a gap', async () => {
+      const router = fakeRouter();
+      const opener = createShareLinkOpener({
+        navigate: (route) => router.navigate(route),
+        currentPathname: router.pathname,
+        awaitsLaunchLink: true
+      });
+      const { seen } = watch(opener);
+
+      // The platform passes the launch link to the handler, then its check settles.
+      const check = launchCheck();
+      opener.launchLinkFrom(check.checked);
+      const done = opener.open(ROUTE);
+      check.settle();
+      await vi.advanceTimersByTimeAsync(9);
+      expect(seen).toEqual([true]);
+      await vi.runAllTimersAsync();
+      await done;
+
+      // One uninterrupted "opening", from the start of the app to the share view.
+      expect(seen).toEqual([true, false]);
+      expect(router.pathname()).toBe('/s/AbCd1234EfGh5678');
+    });
+
+    it('ends the hold when the check fails', async () => {
+      const opener = createShareLinkOpener({
+        navigate: () => Promise.resolve(),
+        currentPathname: () => '/',
+        awaitsLaunchLink: true
+      });
+      const { seen } = watch(opener);
+
+      const check = launchCheck();
+      opener.launchLinkFrom(check.checked);
+      check.fail(new Error('plugin failed'));
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(seen).toEqual([true, false]);
+    });
+
+    it('ends the hold when the check never answers', async () => {
+      const opener = createShareLinkOpener({
+        navigate: () => Promise.resolve(),
+        currentPathname: () => '/',
+        awaitsLaunchLink: true,
+        launchCheckTimeoutMs: 1500
+      });
+      const { seen } = watch(opener);
+
+      opener.launchLinkFrom(new Promise<void>(() => undefined));
+      await vi.advanceTimersByTimeAsync(1499);
+      expect(seen).toEqual([true]);
+      await vi.advanceTimersByTimeAsync(1);
+
+      expect(seen).toEqual([true, false]);
+    });
+
+    it('ends the hold of an app that never handed a check over', async () => {
+      const opener = createShareLinkOpener({
+        navigate: () => Promise.resolve(),
+        currentPathname: () => '/',
+        awaitsLaunchLink: true,
+        launchHoldMaxMs: 10_000
+      });
+      const { seen } = watch(opener);
+
+      await vi.advanceTimersByTimeAsync(9999);
+      expect(seen).toEqual([true]);
+      await vi.advanceTimersByTimeAsync(1);
+
+      expect(seen).toEqual([true, false]);
+    });
+
+    it('ends the hold once: a late check and the timers change nothing', async () => {
+      const router = fakeRouter();
+      const opener = createShareLinkOpener({
+        navigate: (route) => router.navigate(route, 4000),
+        currentPathname: router.pathname,
+        awaitsLaunchLink: true
+      });
+      const { seen } = watch(opener);
+
+      const check = launchCheck();
+      opener.launchLinkFrom(check.checked);
+      const done = opener.open(ROUTE);
+      // The check timeout ends the hold while the link is still loading.
+      await vi.advanceTimersByTimeAsync(1500);
+      check.settle();
+      opener.launchLinkFrom(Promise.resolve());
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(seen).toEqual([true]);
+      await vi.runAllTimersAsync();
+      await done;
+
+      expect(seen).toEqual([true, false]);
+    });
+
+    it('has no hold and starts no timer without the option', async () => {
+      const opener = createShareLinkOpener({
+        navigate: () => Promise.resolve(),
+        currentPathname: () => '/'
+      });
+      const { seen } = watch(opener);
+
+      expect(vi.getTimerCount()).toBe(0);
+      opener.launchLinkFrom(new Promise<void>(() => undefined));
+      expect(vi.getTimerCount()).toBe(0);
+      expect(seen).toEqual([false]);
+    });
+  });
+
+  describe('idle', () => {
+    it('resolves right away when no link is on its way', async () => {
+      const opener = createShareLinkOpener({
+        navigate: () => Promise.resolve(),
+        currentPathname: () => '/'
+      });
+      await expect(opener.idle()).resolves.toBeUndefined();
+    });
+
+    it('waits for the share view, and for a link that was replaced and issued again', async () => {
+      const router = fakeRouter();
+      const opener = createShareLinkOpener({
+        navigate: (route) => router.navigate(route),
+        currentPathname: router.pathname
+      });
+      let idle = false;
+
+      const done = opener.open(ROUTE);
+      void opener.idle().then(() => (idle = true));
+      await vi.advanceTimersByTimeAsync(5);
+      void router.navigate('/auth/applock', 2);
+      await vi.advanceTimersByTimeAsync(100);
+      // The lock screen replaced the link; the link is not given up yet.
+      expect(router.pathname()).toBe('/auth/applock');
+      expect(idle).toBe(false);
+      await vi.runAllTimersAsync();
+      await done;
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(idle).toBe(true);
+      expect(router.pathname()).toBe('/s/AbCd1234EfGh5678');
+    });
+
+    it('waits through the launch hold and the link that the check handed over', async () => {
+      const router = fakeRouter();
+      const opener = createShareLinkOpener({
+        navigate: (route) => router.navigate(route),
+        currentPathname: router.pathname,
+        awaitsLaunchLink: true
+      });
+      // The lock screen mounts first and waits before it calls its prompt.
+      let idleAt: string | null = null;
+      void opener.idle().then(() => (idleAt = router.pathname()));
+      await vi.advanceTimersByTimeAsync(50);
+      expect(idleAt).toBeNull();
+
+      let settle!: () => void;
+      opener.launchLinkFrom(new Promise<void>((resolve) => (settle = resolve)));
+      const done = opener.open(ROUTE);
+      settle();
+      await vi.runAllTimersAsync();
+      await done;
+      await vi.advanceTimersByTimeAsync(0);
+
+      // Idle only with the share view on screen: the prompt is never called.
+      expect(idleAt).toBe('/s/AbCd1234EfGh5678');
+    });
+
+    it('resolves for every waiter, and stops listening afterwards', async () => {
+      const opener = createShareLinkOpener({
+        navigate: () => Promise.resolve(),
+        currentPathname: () => '/',
+        awaitsLaunchLink: true
+      });
+      const calls: number[] = [];
+      void opener.idle().then(() => calls.push(1));
+      void opener.idle().then(() => calls.push(2));
+
+      opener.launchLinkFrom(Promise.resolve());
+      await vi.advanceTimersByTimeAsync(0);
+      expect(calls).toEqual([1, 2]);
+
+      // A later link must not find the old waiters.
+      const done = opener.open(ROUTE);
+      await vi.runAllTimersAsync();
+      await done;
+      expect(calls).toEqual([1, 2]);
+    });
+  });
 });

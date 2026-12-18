@@ -116,4 +116,9 @@ describe('createWebPlatform', () => {
     expect(onOpen).not.toHaveBeenCalled();
     expect(() => off()).not.toThrow();
   });
+
+  it('has no launch link to wait for', async () => {
+    const platform = createWebPlatform({ network: fakeNetwork() });
+    await expect(platform.deepLinks.launchLinkDelivered()).resolves.toBeUndefined();
+  });
 });

@@ -11,6 +11,7 @@
 	import { cryptoManager } from '@reborn/crypto';
 	import { isAuthenticated } from '$lib/stores/auth.store';
 	import { unlock as appLockUnlock, getAppLockAvailability } from '$lib/services/app-lock.service';
+	import { shareLinkIdle } from '$lib/services/share-link';
 	import type { BiometryKind } from '$lib/utils/native-biometric-auth';
 	import { createLogger } from '@reborn/utils';
 
@@ -52,8 +53,20 @@
 		});
 		// Auto-prompt on first paint (the raw-bridge plugin has no nested dynamic
 		// import, so it is safe from the cold-start wedge).
-		void runUnlock();
+		void promptOnArrival();
 	});
+
+	// A share link on its way replaces this screen with the share view, and a
+	// system prompt called now would stay up over it. At a cold start that also
+	// covers the moment before the app knows whether a link started it: the
+	// start route redirects here before the app has asked (share-link.ts). So
+	// the prompt waits, and comes only when this screen is still the one on
+	// screen. The Unlock button below does not wait.
+	async function promptOnArrival() {
+		await shareLinkIdle();
+		if (!onScreen) return;
+		void runUnlock();
+	}
 
 	function messageForCode(code: string): string | null {
 		switch (code) {

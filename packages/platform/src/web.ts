@@ -65,7 +65,8 @@ function createWebDeepLinks(): PlatformDeepLinks {
       return () => {
         /* no-op on web - never fires */
       };
-    }
+    },
+    launchLinkDelivered: () => Promise.resolve()
   };
 }
 

@@ -25,6 +25,15 @@ import { resolve } from 'path';
  * issues the navigation again when another one replaced it. The app is locked
  * as before; only the navigation to the lock screen waits.
  *
+ * The cold start needed one more step (2026-12-18, Pixel, re/task 1.1.3): the
+ * start route redirects to the lock screen before the root layout mounts, so
+ * the system unlock prompt was up before the app had asked the system for the
+ * link that started it, and the shared task opened under the prompt. A phone
+ * app now counts a link as on its way from the first moment
+ * (`awaitsLaunchLink`) until the system has answered (`launchLinkFrom`), the
+ * lock screen calls its prompt only once no link is on its way
+ * (`shareLinkIdle`), and the splash stays over the lock screen meanwhile.
+ *
  * Source assertions, like share-link-cold-start next to it: the layouts are
  * impractical to mount in Node.
  */
@@ -70,6 +79,39 @@ describe('re/task share link against the lock redirects (regression)', () => {
 		expect(shareLink).toMatch(/export const shareLinkOpening = opener\.opening;/);
 		// The route carries the share key: the module must not log.
 		expect(shareLink).not.toMatch(/logger|console\./);
+	});
+
+	it('counts a link as on its way from the start of a phone app until the system answered', () => {
+		expect(shareLink).toMatch(/awaitsLaunchLink: __REBORN_NATIVE__ && !__REBORN_DESKTOP__\n/);
+		expect(shareLink).toMatch(/export const launchLinkFrom = opener\.launchLinkFrom;/);
+		expect(shareLink).toMatch(/export const shareLinkIdle = opener\.idle;/);
+		// The check is handed over right after the handler that takes the link.
+		const subscribe = layout.indexOf('offDeepLink = platform.deepLinks.onOpen(');
+		const handOver = layout.indexOf('launchLinkFrom(platform.deepLinks.launchLinkDelivered());');
+		expect(subscribe).toBeGreaterThan(-1);
+		expect(handOver).toBeGreaterThan(subscribe);
+		expect(layout.slice(subscribe, handOver)).not.toMatch(/\bawait\b|\breturn\b/);
+	});
+
+	it('calls the unlock prompt on arrival only when no share link is on its way', () => {
+		const mount = between(appLockPage, 'onMount(() => {', '\n\t});');
+		expect(mount).toMatch(/void promptOnArrival\(\);/);
+		expect(mount).not.toMatch(/runUnlock\(/);
+		const arrival = between(appLockPage, 'async function promptOnArrival() {', '\n\t}');
+		const wait = arrival.indexOf('await shareLinkIdle();');
+		const gone = arrival.indexOf('if (!onScreen) return;');
+		const prompt = arrival.indexOf('void runUnlock();');
+		expect(wait).toBeGreaterThan(-1);
+		expect(gone).toBeGreaterThan(wait);
+		expect(prompt).toBeGreaterThan(gone);
+	});
+
+	it('keeps the splash over the lock screen while a link is on its way to a locked app', () => {
+		const splash = between(layout, 'if (!__REBORN_NATIVE__) return;', '\n\t});');
+		expect(splash).toMatch(/const waitsForShareLink = \$shareLinkOpening && !\$session\?\.hasE2E;/);
+		expect(splash).toMatch(
+			/if \(isPublicShareRoute \|\| \(\(\$session\?\.isInitialized \|\| initTimeout\) && !waitsForShareLink\)\) \{\s*void hideNativeSplash\(\);/
+		);
 	});
 
 	it('locks on resume but leaves a share, and a link on its way, on screen', () => {

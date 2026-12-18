@@ -210,4 +210,9 @@ describe('createDesktopPlatform', () => {
 
     expect(handler).not.toHaveBeenCalled();
   });
+
+  it('has no launch link to wait for', async () => {
+    const platform = createDesktopPlatform({ network: {} as PlatformNetwork });
+    await expect(platform.deepLinks.launchLinkDelivered()).resolves.toBeUndefined();
+  });
 });
