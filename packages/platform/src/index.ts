@@ -40,3 +40,9 @@ export {
 } from './update-pause';
 export { parseBackendVersion } from './app-version';
 export { shareDeepLinkToRoute, shareViewExit, type ShareViewExit } from './deep-link';
+export {
+  createShareLinkOpener,
+  type ShareLinkOpener,
+  type ShareLinkOpenerOptions,
+  type ShareLinkOpeningFlag
+} from './share-link-opener';

@@ -29,6 +29,7 @@
 	import { resolveWhatsNewPlatform } from '$lib/utils/whats-new-platform';
 	import { applyDocumentLocale, readDirectionOverride, type ReleasePlatform } from '@reborn/i18n';
 	import { shareDeepLinkToRoute } from '@reborn/platform';
+	import { openShareLink, shareLinkOpening } from '$lib/services/share-link';
 	import { platform } from '$lib/platform';
 	import { goto } from '$lib/utils/navigation';
 	import { getShareBase } from '$lib/utils/share-base';
@@ -285,8 +286,18 @@
 				// syncing while unlocked. No-op when App Lock is off.
 				if (shouldLockOnResume()) {
 					lockNow();
-					const path = window.location.pathname;
-					void goto(`/auth/applock?returnTo=${encodeURIComponent(path)}`);
+					// A share link tapped in another app brings the app back and
+					// arrives in the same moment, before or after this event. The
+					// lock screen must not take its place: not while the link is on
+					// its way (the guards of the app and settings layouts hold their
+					// redirects too) and not once the share is on screen, where
+					// returnTo would also drop the key in the fragment. The share
+					// view is public and stays; the app is locked behind it and the
+					// guards show the lock screen on the way out.
+					if (!isPublicShareRoute && !$shareLinkOpening) {
+						const path = window.location.pathname;
+						void goto(`/auth/applock?returnTo=${encodeURIComponent(path)}`);
+					}
 					return;
 				}
 				// Min-version gate re-check (throttled internally, fail-open).
@@ -311,10 +322,12 @@
 			// (https://<host>/task/s/<slug>#k=...): route into the in-app read-only
 			// viewer, keeping the key fragment client-side. Only links under this
 			// build's share base are taken. The URL carries the decryption key, so
-			// it is never logged.
+			// it is never logged. openShareLink keeps the app's own navigations
+			// (auth guards, App Lock, start route) from replacing this one
+			// (share-link.ts).
 			offDeepLink = platform.deepLinks.onOpen((url) => {
 				const route = shareDeepLinkToRoute(url, getShareBase());
-				if (route) void goto(route);
+				if (route) void openShareLink(route);
 			});
 
 			// A tapped task reminder (device-local notification) opens its task,

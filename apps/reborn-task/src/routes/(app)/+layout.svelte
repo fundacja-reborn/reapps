@@ -50,6 +50,7 @@
 	import type { BackButtonOutcome } from '@reborn/platform';
 	import { requireActiveSession } from '$lib/utils/require-active-session';
 	import { session } from '$lib/stores/auth.store';
+	import { shareLinkOpening } from '$lib/services/share-link';
 	import { t } from '$lib/stores/i18n.store';
 	import { activeLists, taskListStore } from '$lib/stores/decrypted-lists.store';
 	import { listOperationsService } from '$lib/services/list-operations.service';
@@ -1052,6 +1053,11 @@
 	$effect(() => {
 		if (!browser || !$session.isInitialized || $session.isLoading) return;
 		if (isAuthRedirecting) return;
+		// A share link on its way goes first (share-link.ts): a redirect issued
+		// now would replace the link's navigation. Once the link has landed this
+		// layout is gone; when it was given up, the flag drops and this effect
+		// runs again. showContent above already hides the content of a locked app.
+		if ($shareLinkOpening) return;
 
 		// A local passcode wrap = local data locked behind a passcode on this
 		// origin. Route to the lock screen first, before any account / local-mode

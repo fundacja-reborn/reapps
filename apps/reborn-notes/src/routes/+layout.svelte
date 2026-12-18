@@ -8,6 +8,7 @@
   import { goto } from '$lib/utils/navigation';
   import { getShareBase } from '$lib/utils/share-base';
   import { shareDeepLinkToRoute } from '@reborn/platform';
+  import { openShareLink, shareLinkOpening } from '$lib/services/share-link';
   import { base } from '$app/paths';
   import { page } from '$app/stores';
   import { afterNavigate } from '$app/navigation';
@@ -101,8 +102,17 @@
   const isPublicShareRoute = $derived(
     ($page?.url?.pathname ?? '').startsWith(`${base || ''}/s/`)
   );
-  // What mounts the content below: the booted app, the 2s net, or the share view.
-  const canRender = $derived(appReady || initTimeout || isPublicShareRoute);
+  // A share link is on its way (share-link.ts) and no key is in memory: the
+  // app is locked or signed out, and the guard below holds its redirect for the
+  // link. Nothing of the app is rendered meanwhile. On a cold start the splash
+  // stays until the share view; on a return from the background that re-locked
+  // the app, the notes that were on screen go at once, as they do when the lock
+  // screen takes over.
+  const waitsForShareLink = $derived($shareLinkOpening && !$authStore.hasE2E);
+  // What mounts the content below: the share view, or the booted app / the 2s net.
+  const canRender = $derived(
+    isPublicShareRoute || ((appReady || initTimeout) && !waitsForShareLink)
+  );
 
   // Native: drop the held system splash the moment the shell can paint -
   // appReady (populated first paint), the 2s initTimeout net or the public
@@ -133,6 +143,22 @@
 
     // The public read-only share view (isPublicShareRoute) needs no account.
 
+    // A share link on its way goes first. The router keeps one navigation at a
+    // time, so a redirect issued now would replace the link's and the user
+    // would get the lock screen and then their notes instead of the share
+    // (2026-12-18). The lock itself is not held back: the index is cleared as
+    // always, only the navigation waits. When the link has landed the route is
+    // public and nothing is left to do; when it was given up, the flag drops
+    // and this effect runs again.
+    const linkOpening = $shareLinkOpening;
+    const toLockScreen = (target: string) => {
+      untrack(() => noteIndex.clear());
+      if (linkOpening) return;
+      untrack(() => {
+        goto(target);
+      });
+    };
+
     // A local passcode wrap = local data locked behind a passcode on this
     // origin. Route to the lock screen first, before any account / local-mode
     // decision - a sync, race-free check (the wrap is cleared whenever an
@@ -140,10 +166,7 @@
     // locked) so a still-resolving auth store can't flash the login or unlock
     // form instead of the lock screen.
     if (cryptoManager.isLocalPasscodeLocked() && !isAuthRoute && !isPublicShareRoute) {
-      untrack(() => noteIndex.clear());
-      untrack(() => {
-        goto('/auth/lock');
-      });
+      toLockScreen('/auth/lock');
       return;
     }
 
@@ -153,10 +176,7 @@
       !isAuthRoute &&
       !isPublicShareRoute
     ) {
-      untrack(() => noteIndex.clear());
-      untrack(() => {
-        goto('/auth/login');
-      });
+      toLockScreen('/auth/login');
       return;
     }
 
@@ -166,18 +186,12 @@
     // gets Face ID / fingerprint, not the password form. Inert on web (no
     // vault) and when App Lock is off. See guideline 66.
     if (cryptoManager.isAppLockLocked() && !isAuthRoute && !isPublicShareRoute) {
-      untrack(() => noteIndex.clear());
-      untrack(() => {
-        goto('/auth/applock');
-      });
+      toLockScreen('/auth/applock');
       return;
     }
 
     if ($authStore.isAuthenticated && !$authStore.hasE2E && !isAuthRoute && !isPublicShareRoute) {
-      untrack(() => noteIndex.clear());
-      untrack(() => {
-        goto('/auth/unlock');
-      });
+      toLockScreen('/auth/unlock');
       return;
     }
   });
@@ -584,7 +598,16 @@
         // unlocked. No-op when App Lock is off.
         if (shouldLockOnResume()) {
           authStore.lockAppNow();
-          void goto('/auth/applock');
+          // The guard clears the index on its way to a lock screen; with a
+          // share on screen it has no way to go, so clear it here.
+          noteIndex.clear();
+          // A share link tapped in another app brings the app back and arrives
+          // in the same moment, before or after this event. The lock screen
+          // must not take its place: not while the link is on its way (the
+          // guard holds its redirect too) and not once the share is on screen.
+          // The share view is public and stays; the app is locked behind it
+          // and the guard shows the lock screen on the way out.
+          if (!isPublicShareRoute && !$shareLinkOpening) void goto('/auth/applock');
           return;
         }
         // Min-version gate re-check (throttled internally, fail-open).
@@ -616,10 +639,12 @@
       // client-side (shareDeepLinkToRoute takes only links under this build's
       // share base, strips it and preserves #...).
       // The URL carries the decryption key, so it is never logged. The auth
-      // guard $effect treats `/s/` as public, so this works locked or unlocked.
+      // guard $effect treats `/s/` as public, so this works locked or unlocked;
+      // openShareLink keeps the guard's and the App Lock's own navigations
+      // from replacing this one (share-link.ts).
       offDeepLink = platform.deepLinks.onOpen((url) => {
         const route = shareDeepLinkToRoute(url, getShareBase());
-        if (route) void goto(route);
+        if (route) void openShareLink(route);
       });
 
       // Desktop app menu: "Settings..." (Cmd+,) opens the settings, except on
