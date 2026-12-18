@@ -1,3 +1,9 @@
+## 0.66.5 (2026-12-18)
+
+### 🩹 Fixes
+
+- **native:** open a launch share link before the unlock prompt ([#794](https://github.com/fundacja-reborn/reapps/pull/794), [#787](https://github.com/fundacja-reborn/reapps/issues/787))
+
 ## 0.66.4 (2026-12-18)
 
 ### 🩹 Fixes
