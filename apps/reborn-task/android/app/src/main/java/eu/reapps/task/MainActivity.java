@@ -15,10 +15,12 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
-        // App-local plugins (none yet) are registered here, BEFORE super.onCreate,
-        // so the bridge wires them up during initialization - the Android
-        // counterpart of iOS MainViewController.capacitorDidLoad() (re/notes
-        // registers its FolderFs plugin this way).
+        // App-local plugins are registered here, BEFORE super.onCreate, so the
+        // bridge wires them up during initialization - the Android counterpart
+        // of iOS MainViewController.capacitorDidLoad() (re/notes registers its
+        // FolderFs plugin this way). ScreenPrivacy: with App Lock on, no system
+        // picture of the window (recents card, the frame shown on the way back).
+        registerPlugin(ScreenPrivacyPlugin.class);
         super.onCreate(savedInstanceState);
 
         // Close the white WebView frame between the splash dismissing and the web

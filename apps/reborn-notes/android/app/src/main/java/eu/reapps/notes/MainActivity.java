@@ -21,6 +21,9 @@ public class MainActivity extends BridgeActivity {
         // MainViewController.capacitorDidLoad(); add future app-local plugins here
         // the same way.
         registerPlugin(FolderFsPlugin.class);
+        // ScreenPrivacy: with App Lock on, no system picture of the window
+        // (recents card, the frame shown on the way back).
+        registerPlugin(ScreenPrivacyPlugin.class);
         super.onCreate(savedInstanceState);
 
         // Close the white WebView frame between the splash dismissing and the web
