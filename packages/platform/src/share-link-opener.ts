@@ -69,10 +69,21 @@ const DEFAULT_ATTEMPTS = 3;
 const DEFAULT_RETRY_DELAY_MS = 250;
 const DEFAULT_TIMEOUT_MS = 5000;
 
+/**
+ * Drops trailing slashes. A loop on purpose: a pattern like `/+$` retries from
+ * every slash of a long run that does not reach the end, so its time grows
+ * with the square of the input (CodeQL js/polynomial-redos).
+ */
+function trimTrailingSlashes(path: string): string {
+  let end = path.length;
+  while (end > 0 && path.charCodeAt(end - 1) === 47) end -= 1;
+  return path.slice(0, end);
+}
+
 /** True when `pathname` shows `route` (any base prefix, query and fragment aside). */
 function isOnRoute(pathname: string, route: string): boolean {
-  const target = route.split(/[?#]/)[0].replace(/\/+$/, '');
-  const current = pathname.replace(/\/+$/, '');
+  const target = trimTrailingSlashes(route.split(/[?#]/)[0]);
+  const current = trimTrailingSlashes(pathname);
   return current === target || current.endsWith(target);
 }
 
