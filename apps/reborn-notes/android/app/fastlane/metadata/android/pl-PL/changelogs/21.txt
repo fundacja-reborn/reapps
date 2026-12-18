@@ -1,0 +1,3 @@
+- Linki do udostępnionych notatek: link stuknięty przy zamkniętej aplikacji nie zostaje już na „Wczytywanie…”
+- Przy włączonej Blokadzie aplikacji albo po wylogowaniu udostępniony link otwiera najpierw udostępnioną notatkę, a nie ekran blokady albo logowania
+- Blokada aplikacji: notatki nie pokazują się już na chwilę przy powrocie z tła, a na Androidzie 13 i nowszych ekran ostatnich aplikacji nie pokazuje treści

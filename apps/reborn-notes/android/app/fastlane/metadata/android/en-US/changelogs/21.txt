@@ -1,0 +1,3 @@
+- Shared note links: a link tapped while the app was closed no longer stays on "Loading…"
+- With App Lock on or when signed out, a shared link opens the shared note first instead of ending on the lock or sign-in screen
+- App Lock: notes no longer show for a moment on the way back from the background, and on Android 13 and later the recent apps screen shows no content
