@@ -1,5 +1,45 @@
 [
   {
+    "version": "0.66.4",
+    "date": "2026-12-18",
+    "items": [
+      {
+        "id": "0.66.4-share-link-closed-app",
+        "category": "fixed",
+        "apps": [
+          "notes"
+        ],
+        "platforms": [
+          "android",
+          "ios"
+        ]
+      },
+      {
+        "id": "0.66.4-share-link-before-lock",
+        "category": "fixed",
+        "apps": [
+          "notes",
+          "task"
+        ],
+        "platforms": [
+          "android",
+          "ios"
+        ]
+      },
+      {
+        "id": "0.66.4-app-lock-content-hidden",
+        "category": "fixed",
+        "apps": [
+          "notes",
+          "task"
+        ],
+        "platforms": [
+          "android"
+        ]
+      }
+    ]
+  },
+  {
     "version": "0.66.3",
     "date": "2026-12-13",
     "items": [
