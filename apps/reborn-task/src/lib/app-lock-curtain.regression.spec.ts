@@ -56,8 +56,12 @@ describe('re/task App Lock curtain (regression)', () => {
 		const lockBranch = between(handler, 'if (shouldLockOnResume()) {', 'return;');
 		expect(lockBranch).toMatch(/settleAppLockCurtain\(true\);/);
 		// Right after the lock branch, before anything that could return early.
-		const afterLock = handler.slice(handler.indexOf(lockBranch) + lockBranch.length);
-		expect(afterLock).toMatch(/^return;\s*\}\s*(\/\/[^\n]*\s*)*settleAppLockCurtain\(false\);/);
+		// Comment lines are taken out first, so the pattern needs no repetition
+		// inside a repetition (CodeQL js/redos).
+		const afterLock = handler
+			.slice(handler.indexOf(lockBranch) + lockBranch.length)
+			.replace(/^[ \t]*\/\/.*$/gm, '');
+		expect(afterLock).toMatch(/^return;\s*\}\s*settleAppLockCurtain\(false\);/);
 	});
 
 	it('covers the content of the app only, and drops for a lock screen or a share', () => {
