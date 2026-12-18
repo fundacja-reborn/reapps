@@ -21,6 +21,15 @@
  *   `opening` (a view syncing its own route) and a screen that cancels the
  *   navigation to save unsaved edits first.
  *
+ * A third one is for the cold start alone. A phone app that a link started
+ * learns about the link only after it has asked the system, and the lock
+ * screen is faster: in re/task the start route redirects to it before the
+ * root layout mounts, and the screen calls the system unlock prompt as it
+ * mounts. The share view then opened under that prompt (2026-12-18, Pixel).
+ * With `awaitsLaunchLink`, `opening` is true from the first moment until the
+ * app has the system's answer (`launchLinkFrom`), and the lock screen calls
+ * its prompt only once no link is on its way (`idle`).
+ *
  * Framework-free: the app passes its own `goto`. `opening` follows the Svelte
  * store contract, so a component reads it as `$opening`.
  *
@@ -47,6 +56,23 @@ export interface ShareLinkOpenerOptions {
    * takes longer stops holding the redirects back; it is not issued again.
    */
   timeoutMs?: number;
+  /**
+   * True in an app that a link can start (the phone apps). `opening` is then
+   * true from the creation on, because the app cannot know yet whether a link
+   * started it, until the check given to `launchLinkFrom()` settles.
+   */
+  awaitsLaunchLink?: boolean;
+  /**
+   * Longest wait for the check given to `launchLinkFrom()`, in ms, counted
+   * from that call. Default 1500. The check crosses the native bridge, and a
+   * call that never answers must not keep the lock screen away.
+   */
+  launchCheckTimeoutMs?: number;
+  /**
+   * Longest launch hold in all, in ms, counted from the creation. Default
+   * 10000. It ends the hold of an app that never called `launchLinkFrom()`.
+   */
+  launchHoldMaxMs?: number;
 }
 
 /** A readable flag in the Svelte store contract. */
@@ -61,13 +87,30 @@ export interface ShareLinkOpener {
    * rejects.
    */
   open(route: string): Promise<void>;
-  /** True while a share link is on its way to the screen. */
+  /**
+   * True while a share link is on its way to the screen, and during the launch
+   * hold of `awaitsLaunchLink`.
+   */
   opening: ShareLinkOpeningFlag;
+  /**
+   * Hand over the app's check of the link that started it: a promise that
+   * settles once that link, if there was one, has been passed to `open()`.
+   * Ends the launch hold when it settles either way, or after
+   * `launchCheckTimeoutMs`. Does nothing without the hold or after it.
+   */
+  launchLinkFrom(checked: Promise<unknown>): void;
+  /**
+   * Resolves once no link is on its way and the launch hold is over; right
+   * away when that is so already. Never rejects.
+   */
+  idle(): Promise<void>;
 }
 
 const DEFAULT_ATTEMPTS = 3;
 const DEFAULT_RETRY_DELAY_MS = 250;
 const DEFAULT_TIMEOUT_MS = 5000;
+const DEFAULT_LAUNCH_CHECK_TIMEOUT_MS = 1500;
+const DEFAULT_LAUNCH_HOLD_MAX_MS = 10_000;
 
 /**
  * Drops trailing slashes. A loop on purpose: a pattern like `/+$` retries from
@@ -91,8 +134,13 @@ export function createShareLinkOpener(options: ShareLinkOpenerOptions): ShareLin
   const attempts = Math.max(1, options.attempts ?? DEFAULT_ATTEMPTS);
   const retryDelayMs = options.retryDelayMs ?? DEFAULT_RETRY_DELAY_MS;
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const launchCheckTimeoutMs = options.launchCheckTimeoutMs ?? DEFAULT_LAUNCH_CHECK_TIMEOUT_MS;
+  const launchHoldMaxMs = options.launchHoldMaxMs ?? DEFAULT_LAUNCH_HOLD_MAX_MS;
   const subscribers = new Set<(opening: boolean) => void>();
-  let pending = 0;
+  // The launch hold counts as one link on its way, so a link that the check
+  // hands to open() takes over without a gap in `opening`.
+  let launchHold = options.awaitsLaunchLink === true;
+  let pending = launchHold ? 1 : 0;
   // The link opened last. An older one stops trying: it must not take the
   // screen back from the link the user tapped after it.
   let latest = 0;
@@ -103,6 +151,38 @@ export function createShareLinkOpener(options: ShareLinkOpenerOptions): ShareLin
     const after = pending > 0;
     if (before !== after) for (const run of [...subscribers]) run(after);
   };
+
+  let launchCheckTimer: ReturnType<typeof setTimeout> | undefined;
+  let launchHoldTimer: ReturnType<typeof setTimeout> | undefined;
+  const endLaunchHold = () => {
+    if (!launchHold) return;
+    launchHold = false;
+    clearTimeout(launchCheckTimer);
+    clearTimeout(launchHoldTimer);
+    setPending(pending - 1);
+  };
+  if (launchHold) launchHoldTimer = setTimeout(endLaunchHold, launchHoldMaxMs);
+
+  function launchLinkFrom(checked: Promise<unknown>): void {
+    if (!launchHold) return;
+    launchCheckTimer ??= setTimeout(endLaunchHold, launchCheckTimeoutMs);
+    checked.then(endLaunchHold, endLaunchHold);
+  }
+
+  function idle(): Promise<void> {
+    return new Promise((resolve) => {
+      if (pending === 0) {
+        resolve();
+        return;
+      }
+      const run = (opening: boolean) => {
+        if (opening) return;
+        subscribers.delete(run);
+        resolve();
+      };
+      subscribers.add(run);
+    });
+  }
 
   /** Wait for a navigation to end either way, `timeoutMs` at most. */
   const settled = (navigation: Promise<unknown>) =>
@@ -145,6 +225,8 @@ export function createShareLinkOpener(options: ShareLinkOpenerOptions): ShareLin
 
   return {
     open,
+    launchLinkFrom,
+    idle,
     opening: {
       subscribe(run) {
         subscribers.add(run);

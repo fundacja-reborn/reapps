@@ -109,6 +109,14 @@ export interface PlatformDeepLinks {
    * key client-side. Returns an unsubscribe. Web never fires it.
    */
   onOpen(handler: (url: string) => void): () => void;
+  /**
+   * Resolves once the link that started the app, if there was one, has been
+   * handed to the `onOpen` handlers; right away where no link starts the app
+   * (web, desktop). Never rejects: a plugin that failed counts as "no link".
+   * Subscribe with `onOpen` first, or the launch link has no one to go to.
+   * The lock screens wait on this at a cold start (`createShareLinkOpener`).
+   */
+  launchLinkDelivered(): Promise<void>;
 }
 
 /** The capability surface the UI depends on. */
