@@ -1,0 +1,5 @@
+- Shared links: with App Lock on or when signed out, a link opens the shared task first instead of ending on the lock or sign-in screen
+- App Lock: tasks no longer show for a moment on the way back from the background, and on Android 13 and later the recent apps screen shows no content
+- Active Sessions: the app shows up as "This session" instead of "Unknown device"
+- Open source licenses in Settings → Links
+- Other fixes and security improvements

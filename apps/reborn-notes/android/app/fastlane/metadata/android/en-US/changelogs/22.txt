@@ -1,0 +1,1 @@
+- Shared note links with App Lock on: when a link starts the app, the shared note opens without the unlock prompt on top of it; the prompt appears when you leave the note
