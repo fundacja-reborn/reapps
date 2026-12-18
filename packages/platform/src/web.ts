@@ -37,6 +37,11 @@ function createWebLifecycle(): PlatformLifecycle {
       ensureAttached();
       pause.add(handler);
       return () => pause.delete(handler);
+    },
+    // Mobile shells only (see PlatformLifecycle): a tab has no moment between
+    // "in front" and "hidden" in which it could still paint.
+    onLeaving() {
+      return () => undefined;
     }
   };
 }

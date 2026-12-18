@@ -131,17 +131,30 @@ class NativeNetwork implements PlatformNetwork {
 function createNativeLifecycle(): PlatformLifecycle {
   const resume = new Set<() => void>();
   const pause = new Set<() => void>();
+  const leaving = new Set<() => void>();
   let wired = false;
+
+  // Snapshot so a handler that unsubscribes mid-iteration is safe.
+  const fire = (handlers: Set<() => void>) => {
+    for (const handler of [...handlers]) handler();
+  };
 
   const ensureWired = async () => {
     if (wired) return;
     wired = true;
     try {
       const { App } = await import('@capacitor/app');
+      // `appStateChange` is not the same moment on the two systems. iOS sends
+      // `false` on willResignActive, while the app is still on screen. Android
+      // sends it from onStop, once the activity is hidden; its earlier signal
+      // is the `pause` event (onPause), which iOS sends only from
+      // didEnterBackground. Together the two give "about to leave, can still
+      // paint" on both: whichever comes first, the other is a repeat.
       await App.addListener('appStateChange', ({ isActive }) => {
-        const handlers = isActive ? resume : pause;
-        for (const handler of [...handlers]) handler();
+        if (!isActive) fire(leaving);
+        fire(isActive ? resume : pause);
       });
+      await App.addListener('pause', () => fire(leaving));
     } catch {
       wired = false; // let a later subscriber retry if the plugin failed to load
     }
@@ -157,6 +170,11 @@ function createNativeLifecycle(): PlatformLifecycle {
       void ensureWired();
       pause.add(handler);
       return () => pause.delete(handler);
+    },
+    onLeaving(handler) {
+      void ensureWired();
+      leaving.add(handler);
+      return () => leaving.delete(handler);
     }
   };
 }

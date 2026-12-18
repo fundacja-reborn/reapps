@@ -57,6 +57,17 @@ export interface PlatformLifecycle {
   onResume(handler: () => void): () => void;
   /** App went to the background. Returns an unsubscribe. */
   onPause(handler: () => void): () => void;
+  /**
+   * The app is about to leave the foreground and can still paint: Android
+   * `onPause`, iOS `willResignActive`. On Android this comes before `onPause`
+   * above, which waits for the activity to stop (fully hidden). It also fires
+   * when a system surface only covers the app (share sheet, permission
+   * dialog), and may fire more than once for one departure, so handlers are
+   * idempotent. Mobile shells only: web and desktop never call the handler (a
+   * desktop window that loses the focus stays on screen). Returns an
+   * unsubscribe.
+   */
+  onLeaving(handler: () => void): () => void;
 }
 
 /**

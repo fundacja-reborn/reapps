@@ -92,6 +92,17 @@ describe('createWebPlatform', () => {
     expect(onPause).toHaveBeenCalledTimes(1);
   });
 
+  it('never reports leaving: that moment exists in the mobile shells only', () => {
+    const platform = createWebPlatform({ network: fakeNetwork() });
+    const onLeaving = vi.fn();
+    const off = platform.lifecycle.onLeaving(onLeaving);
+
+    dom.setVisibility('hidden');
+    dom.fire('visibilitychange');
+    expect(onLeaving).not.toHaveBeenCalled();
+    expect(() => off()).not.toThrow();
+  });
+
   it('web back button is a no-op (does not throw)', () => {
     const platform = createWebPlatform({ network: fakeNetwork() });
     expect(() => platform.backButton.setHandler(() => 'handled')).not.toThrow();
