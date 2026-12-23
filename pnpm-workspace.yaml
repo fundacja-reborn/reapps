@@ -39,7 +39,7 @@ overrides:
   uuid@<11.1.1: '11.1.1' # GHSA-w5hq-g745-h8pq (moderate) missing buffer bounds check in v3/v5/v6, via @storybook/addon-actions; direct deps already on uuid 14
   '@xmldom/xmldom@<0.9.12': '0.9.12' # 2026-09 wave: 11 high + 2 moderate GHSAs (PI/attribute ReDoS, quadratic-time parsing, requireWellFormed injection bypasses); plist-transitive (@capacitor/cli, native-run), dev-only
   smol-toml@<1.9.1: '1.9.1' # GHSA-7w5x-hrqm-74c2 DoS via malformed TOML documents (high) + GHSA-r4xh-jqrq-34v2 quadratic-time parse() from parseKey rescanning (moderate; patched range starts at 1.8.1, which was never published - 1.9.0 is the first release above it); nx pins 1.6.1 exactly, knip ^1.6.1, dev-only
-  postcss-selector-parser@<7.1.6: '7.1.6' # GHSA-w9m9-85wc-3x92 uncontrolled AST recursion DoS (low) + GHSA-rj75-hqrm-r3gf quadratic flat selector parsing (moderate); svelte-eslint-parser-transitive, lint-time only
+  postcss-selector-parser@<7.1.6: '7.1.8' # GHSA-w9m9-85wc-3x92 uncontrolled AST recursion DoS (low) + GHSA-rj75-hqrm-r3gf quadratic flat selector parsing (moderate); svelte-eslint-parser-transitive, lint-time only
   'semver@>=7.0.0 <7.8.6': '7.8.6' # GHSA-rfgr-cjwv-66j6 ReDoS in range parsing (moderate, fixed in 7.8.6 and 6.3.2); dev-only: nx pins 7.7.4 exactly, the rest (@nx/*, typescript-eslint, eslint-plugin-svelte, storybook, sharp, @capacitor/cli) resolved to 7.8.5
   'semver@>=6.0.0 <6.3.2': '6.3.2' # same GHSA on the 6.x line; @babel/* toolchain under @nx/js, dev-only
 auditConfig:
