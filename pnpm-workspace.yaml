@@ -2,7 +2,7 @@ packages:
   - apps/*
   - packages/*
 overrides:
-  axios: 1.20.0 # 2026-07 wave: GHSA-gcfj-64vw-6mp9 (high) + 8 moderate GHSAs; 2026-10 wave: 7 high (HTTP/2 adapter proxy/DNS bypass, prototype-pollution gadgets, fetch-adapter redirect SSRF, two ReDoS) + 5 moderate; nx-transitive (nx 22.7.12 pins 1.18.1 exactly), dev-only
+  axios: 1.21.0 # 2026-07 wave: GHSA-gcfj-64vw-6mp9 (high) + 8 moderate GHSAs; 2026-10 wave: 7 high (HTTP/2 adapter proxy/DNS bypass, prototype-pollution gadgets, fetch-adapter redirect SSRF, two ReDoS) + 5 moderate; nx-transitive (nx 22.7.12 pins 1.18.1 exactly), dev-only
   follow-redirects: 1.16.3 # 2026-10 wave: GHSA-8r9p-f939-6h3c sensitiveHeaders regex escaping + GHSA-q3jh-wrc6-jgq8 array-form headers bypass cross-origin credential stripping (high, fixed in 1.16.1) + GHSA-mrwp-f3q8-3g9p cross-realm sensitiveHeaders arrays discarded (high, needs 1.16.2); axios + http-proxy transitive (nx), dev-only
   fast-uri: 3.1.9 # GHSA-v2hh-gcrm-f6hx + GHSA-4c8g-83qw-93j6 + GHSA-7p8r-x3mc-p8w7 + 2026-09 wave (GHSA-f65p-4m7j-42xc, GHSA-jqff-g426-hqxp, GHSA-fph4-wmhf-6fwf, GHSA-5jgf-p345-68v8) host confusion / SSRF + GHSA-58mr-gqgx-xq4g unclosed bracket in the authority (=3.1.6) + GHSA-qw65-cvwx-89v3 port injection in serialize + GHSA-hrr3-gc8f-f4qj percent-encoded host case normalization + 2026-10 wave: GHSA-w74x-v6f9-j3xg percent-encoded scheme spoofing + GHSA-wjr9-j795-jxcr unchecked WHATWG host canonicalization (moderate) + GHSA-333x-w4r6-6crp + GHSA-xhq7-xmqj-769h (low); ajv-transitive (nx/vite, prisma-dev)
   '@babel/plugin-transform-modules-systemjs': 7.29.8 # GHSA-fv7c-fp4j-7gwp arbitrary code generated when compiling malicious input (high, fixed in 7.29.4); @nx/js > @babel/preset-env, dev-only
