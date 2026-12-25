@@ -16,6 +16,7 @@
 		CirclePause
 	} from '@lucide/svelte';
 	import { syncStatus, type SyncStatusType } from '$lib/stores/sync-status.store';
+	import { accountDeleted } from '$lib/stores/session-expired.store';
 	import { syncService } from '$lib/services/sync.service';
 	import { failedOperations, offlineOperationsStore } from '$lib/stores/offline-operations.store';
 	import { t } from '$lib/stores/i18n.store';
@@ -134,7 +135,11 @@
 			case 'pending':
 				return $t('sync.indicator.pending', { values: { count: $syncStatus.pendingCount } });
 			case 'auth-error':
-				return $t('sync.indicator.session_expired');
+				// Unless the server said the account itself is gone (deleted from
+				// another device).
+				return $accountDeleted
+					? $t('sync.indicator.account_deleted')
+					: $t('sync.indicator.session_expired');
 			case 'local_only':
 				return $t('sync.indicator.local_only');
 			case 'update_required':

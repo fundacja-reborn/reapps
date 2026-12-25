@@ -3,6 +3,7 @@ import type { Handle } from '@sveltejs/kit';
 import { sequence } from '@sveltejs/kit/hooks';
 import { createLogger } from '@reborn/utils';
 import { verifyToken } from '@reborn/auth/server';
+import { accountExists } from '$lib/server/auth';
 import {
 	authLimiter,
 	refreshLimiter,
@@ -123,6 +124,16 @@ const authHandle: Handle = async ({ event, resolve }) => {
 			const tokenData = await verifyToken(token, 'access');
 			if (tokenData) {
 				event.locals.userId = tokenData.userId;
+				// The token outlives a deleted account by up to 15 minutes (see
+				// accountExists). The refresh endpoints answer for themselves: they
+				// are where the device learns why (`account_deleted`). A database
+				// error lands in the catch below and the request goes on as before.
+				if (
+					!event.url.pathname.startsWith(`${BASE}/api/auth/refresh`) &&
+					!(await accountExists(tokenData.userId))
+				) {
+					return json({ success: false, error: 'Unauthorized' }, { status: 401 });
+				}
 			} else if (event.cookies.get('reborn_task_token')) {
 				event.cookies.delete('reborn_task_token', { path: '/' });
 			}

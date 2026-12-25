@@ -928,6 +928,7 @@
     "not_synced": "Noch nicht synchronisiert",
     "click_to_sync": "Zum Synchronisieren klicken",
     "session_expired": "Sitzung abgelaufen",
+    "account_deleted": "Konto gelöscht",
     "re_login": "Erneut anmelden",
     "unreadable": {
       "title": "{count, plural, one {# Notiz lässt sich nicht öffnen} other {# Notizen lassen sich nicht öffnen}}",

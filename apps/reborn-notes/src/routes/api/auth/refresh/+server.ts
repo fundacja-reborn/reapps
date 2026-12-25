@@ -73,8 +73,13 @@ export const POST: RequestHandler = async ({ cookies }) => {
         }
       });
     } else {
+      // `code` (account_deleted) rides the 401: see RefreshTokenResult.
       return json(
-        { success: false, error: result.error || 'Token refresh failed' },
+        {
+          success: false,
+          error: result.error || 'Token refresh failed',
+          ...(result.code ? { code: result.code } : {})
+        },
         { status: 401 }
       );
     }

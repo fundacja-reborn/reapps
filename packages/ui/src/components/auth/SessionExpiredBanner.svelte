@@ -6,6 +6,10 @@
 
   The modal handles the full re-auth flow, including the 2FA second step
   when the account has two-factor authentication enabled.
+
+  With `accountDeleted` the session ended because the account was deleted from
+  another device: the banner says that, and its dialog offers to sign out of
+  this device instead of asking for a password.
 -->
 <script lang="ts">
   import { AlertTriangle } from '@lucide/svelte';
@@ -18,17 +22,23 @@
   let {
     username = '',
     visible = false,
+    accountDeleted = false,
     onReAuth,
     onVerifyTotp,
     onSignOut
   } = $props<{
     username?: string;
     visible?: boolean;
-    /** Submit password — may return `two_factor_required` to trigger TOTP step. */
+    /** The session ended because the account was deleted from another device. */
+    accountDeleted?: boolean;
+    /** Submit password - may return `two_factor_required` to trigger TOTP step. */
     onReAuth?: (password: string) => Promise<ReAuthResult>;
     /** Submit the challenge token + TOTP / recovery code after `two_factor_required`. */
     onVerifyTotp?: (challengeToken: string, code: string) => Promise<ReAuthResult>;
-    /** Sign out of this device - offered when the username now belongs to another account. */
+    /**
+     * Sign out of this device - offered when the username now belongs to
+     * another account, and when the account was deleted.
+     */
     onSignOut?: () => Promise<void> | void;
   }>();
 
@@ -59,7 +69,11 @@
       class="flex w-full items-center justify-center gap-2 bg-destructive px-4 pb-2.5 pt-[max(0.625rem,env(safe-area-inset-top,0px))] text-sm font-medium text-white transition-colors hover:bg-destructive/90 dark:bg-destructive/60 dark:hover:bg-destructive/50"
     >
       <AlertTriangle class="h-4 w-4 shrink-0" />
-      <span>{$t('auth.session.expired_banner')}</span>
+      <span>
+        {accountDeleted
+          ? $t('auth.session.account_deleted_banner')
+          : $t('auth.session.expired_banner')}
+      </span>
     </button>
   </div>
 {/if}
@@ -67,6 +81,7 @@
 <ReAuthModal
   bind:open={modalOpen}
   {username}
+  {accountDeleted}
   onSubmitPassword={onReAuth}
   onSubmitTotp={onVerifyTotp}
   {onSignOut}

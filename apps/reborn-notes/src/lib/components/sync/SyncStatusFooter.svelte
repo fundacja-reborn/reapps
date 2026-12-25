@@ -19,7 +19,12 @@
     HardDrive,
     CirclePause
   } from '@lucide/svelte';
-  import { syncStatus, syncProgress, type SyncStatusType } from '$lib/stores/sync-status.store';
+  import {
+    accountDeleted,
+    syncStatus,
+    syncProgress,
+    type SyncStatusType
+  } from '$lib/stores/sync-status.store';
   import {
     pullFromServer,
     pushPendingItems,
@@ -36,6 +41,12 @@
   const backupNotice = __REBORN_NATIVE__;
 
   let manualSyncing = $state(false);
+
+  // An ended session reads "Session expired", unless the server said the
+  // account itself is gone (deleted from another device).
+  let sessionEndText = $derived(
+    $accountDeleted ? $t('sync_status.account_deleted') : $t('sync_status.session_expired')
+  );
 
   async function handleSync() {
     if (
@@ -135,7 +146,7 @@
       case 'needs_sync':
         return $t('sync_status.not_synced');
       case 'session_expired':
-        return $t('sync_status.session_expired');
+        return sessionEndText;
       case 'local_only':
         return $t('sync_status.local_only');
       case 'update_required':
@@ -182,7 +193,7 @@
              text-destructive"
     >
       <AlertTriangle class="h-4 w-4 md:h-3.5 md:w-3.5 shrink-0 mt-0.5" />
-      <span>{$t('sync_status.session_expired')}</span>
+      <span>{sessionEndText}</span>
     </div>
   {:else}
     <button

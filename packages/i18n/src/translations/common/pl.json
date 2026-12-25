@@ -123,6 +123,7 @@
       "logout_confirm": "Wyloguj się"
     },
     "use_without_account": "Użyj bez konta",
+    "delete_account_shared_note": "re/notes i re/task mają jedno wspólne konto. Usunięcie go kasuje Twoje dane z obu aplikacji i kończy sesję na wszystkich Twoich urządzeniach.",
     "login": {
       "title": "Logowanie",
       "description": "Witaj ponownie! Wprowadź swoje dane, aby kontynuować.",
@@ -143,6 +144,8 @@
         "session_creation_failed": "Nie udało się utworzyć sesji. Spróbuj ponownie"
       },
       "success": "Pomyślnie zalogowano",
+      "notice_password_changed": "Hasło zostało zmienione. Zaloguj się nowym hasłem.",
+      "notice_account_deleted": "Konto zostało usunięte razem ze wszystkimi danymi.",
       "progress": {
         "authenticating": "Uwierzytelnianie...",
         "loading_encryption_key": "Ładowanie klucza szyfrowania...",
@@ -191,7 +194,11 @@
       "error_locked": "Konto tymczasowo zablokowane. Zbyt wiele nieudanych prób. Spróbuj ponownie za {seconds} s.",
       "error_account_mismatch": "Ta nazwa użytkownika należy teraz do innego konta. Dane na tym urządzeniu pochodzą z poprzedniego konta i nie da się ich z nim połączyć. Wyloguj się, aby usunąć je z tego urządzenia, a potem zaloguj się ponownie.",
       "sign_out_button": "Wyloguj się",
+      "account_deleted_banner": "To konto zostało usunięte - kliknij, aby wylogować się na tym urządzeniu",
+      "account_deleted_title": "Konto usunięte",
+      "account_deleted_description": "To konto zostało usunięte razem ze wszystkimi danymi na serwerze. Tego, co zostało na tym urządzeniu, nie da się już zsynchronizować. Wyloguj się, aby usunąć te dane z tego urządzenia.",
       "empty_no_data": "Brak danych - sesja wygasła. Zaloguj się ponownie, aby zsynchronizować dane.",
+      "empty_account_deleted": "Brak danych - to konto zostało usunięte.",
       "totp_title": "Weryfikacja dwuetapowa",
       "totp_description": "Wprowadź kod z aplikacji uwierzytelniającej, aby dokończyć ponowne logowanie.",
       "totp_label": "Kod 2FA",

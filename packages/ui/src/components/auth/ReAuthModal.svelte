@@ -7,9 +7,11 @@
     2. TOTP step (6-digit code OR recovery code via toggle)
 
   Does NOT log out or clear the master key - just refreshes tokens so the
-  user keeps offline access to locally decrypted data. The one exception is
-  `account_mismatch` (the username now belongs to another account): the
-  dialog then explains it and offers `onSignOut` instead of a retry.
+  user keeps offline access to locally decrypted data. Two exceptions, where
+  no password can bring the session back and the dialog offers `onSignOut`
+  instead: `account_mismatch` (the username now belongs to another account,
+  found out after the password step) and `accountDeleted` (the server said at
+  the refresh that the account no longer exists - there is no password step).
 -->
 <script lang="ts">
   import { t } from '@reborn/i18n';
@@ -29,6 +31,7 @@
     open = $bindable(false),
     username = '',
     description,
+    accountDeleted = false,
     onSubmitPassword,
     onSubmitTotp,
     onSignOut,
@@ -38,13 +41,19 @@
     username?: string;
     /** Optional override for the password-step description text. Defaults to `auth.session.reauth_description`. */
     description?: string;
+    /**
+     * The account was deleted from another device. The dialog says so and
+     * offers `onSignOut`; the password and 2FA steps are not shown.
+     */
+    accountDeleted?: boolean;
     /** Called with the password. Returns a ReAuthResult. */
     onSubmitPassword?: (password: string) => Promise<ReAuthResult>;
     /** Called with the password-step challenge token and a TOTP or recovery code once 2FA is required. */
     onSubmitTotp?: (challengeToken: string, code: string) => Promise<ReAuthResult>;
     /**
-     * Sign out of this device. Offered only after `account_mismatch`: the data
-     * here belongs to an account that no longer owns the username.
+     * Sign out of this device. Offered after `account_mismatch` (the data here
+     * belongs to an account that no longer owns the username) and when
+     * `accountDeleted` is set.
      */
     onSignOut?: () => Promise<void> | void;
     /** Called when the dialog closes. Receives `true` if a re-auth succeeded, `false` if cancelled. */
@@ -211,7 +220,33 @@
 
 <Dialog bind:open>
   <DialogContent class="sm:max-w-md">
-    {#if step === 'password'}
+    {#if accountDeleted}
+      <DialogHeader>
+        <DialogTitle>{$t('auth.session.account_deleted_title')}</DialogTitle>
+        <DialogDescription>
+          {$t('auth.session.account_deleted_description')}
+        </DialogDescription>
+      </DialogHeader>
+
+      {#if error}
+        <p class="text-sm text-destructive">{error}</p>
+      {/if}
+
+      <DialogFooter>
+        <Button
+          variant="outline"
+          type="button"
+          onclick={() => {
+            open = false;
+          }}>{$t('common.cancel')}</Button
+        >
+        {#if onSignOut}
+          <Button variant="destructive" type="button" disabled={loading} onclick={handleSignOut}>
+            {$t('auth.session.sign_out_button')}
+          </Button>
+        {/if}
+      </DialogFooter>
+    {:else if step === 'password'}
       <DialogHeader>
         <DialogTitle>{$t('auth.session.reauth_title')}</DialogTitle>
         <DialogDescription>

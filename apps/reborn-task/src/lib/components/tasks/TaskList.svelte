@@ -11,7 +11,7 @@
 	import { Accordion as AccordionPrimitive } from 'bits-ui';
 	import { ChevronRightIcon, Trash2 } from '@lucide/svelte';
 	import { t } from '$lib/stores/i18n.store';
-	import { sessionExpired } from '$lib/stores/session-expired.store';
+	import { accountDeleted, sessionExpired } from '$lib/stores/session-expired.store';
 	import { goto } from '$lib/utils/navigation';
 	import { onMount, onDestroy, untrack } from 'svelte';
 	import { fade } from 'svelte/transition';
@@ -303,7 +303,11 @@
 		{#if tasks.length === 0}
 			<div class="text-center py-12 text-muted-foreground">
 				{#if $sessionExpired}
-					<p>{$t('auth.session.empty_no_data')}</p>
+					<p>
+						{$accountDeleted
+							? $t('auth.session.empty_account_deleted')
+							: $t('auth.session.empty_no_data')}
+					</p>
 				{:else}
 					<p>{$t('task.empty_list')}</p>
 				{/if}

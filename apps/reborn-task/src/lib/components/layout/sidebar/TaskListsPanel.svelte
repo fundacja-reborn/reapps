@@ -16,7 +16,7 @@
 	import type { ListDecrypted } from '@reborn/types';
 	import { t } from '$lib/stores/i18n.store';
 	import { taskCounts } from '$lib/stores/task-counts.store';
-	import { sessionExpired } from '$lib/stores/session-expired.store';
+	import { accountDeleted, sessionExpired } from '$lib/stores/session-expired.store';
 
 	let {
 		lists = [],
@@ -63,7 +63,9 @@
 			<div class="px-4 py-8 text-center">
 				{#if $sessionExpired}
 					<p class="text-sm text-muted-foreground">
-						{$t('auth.session.empty_no_data')}
+						{$accountDeleted
+							? $t('auth.session.empty_account_deleted')
+							: $t('auth.session.empty_no_data')}
 					</p>
 				{:else}
 					<p class="text-sm text-muted-foreground">

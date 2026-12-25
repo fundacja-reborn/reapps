@@ -828,6 +828,103 @@ describe('createAuthFetch', () => {
     expect((fetchImpl.mock.calls[0][1] as RequestInit).body).toBe('{}');
   });
 
+  describe('a refresh refused because the account was deleted', () => {
+    const accountDeleted = () =>
+      new Response(
+        JSON.stringify({ success: false, error: 'Account deleted', code: 'account_deleted' }),
+        { status: 401 }
+      );
+
+    it('calls onAccountDeleted, then onSessionExpired, without the grace retry', async () => {
+      const storage = makeStorage('stale');
+      const calls: string[] = [];
+      const fetchImpl = vi
+        .fn()
+        .mockResolvedValueOnce(new Response('unauthorized', { status: 401 }))
+        .mockResolvedValueOnce(accountDeleted());
+
+      const authFetch = createAuthFetch({
+        refreshUrl: '/api/auth/refresh',
+        storage,
+        fetchImpl,
+        onAccountDeleted: () => calls.push('deleted'),
+        onSessionExpired: () => calls.push('expired')
+        // Default grace period: a second refresh call would show up below.
+      });
+
+      const response = await authFetch('/api/things');
+
+      expect(response.status).toBe(401);
+      expect(calls).toEqual(['deleted', 'expired']);
+      expect(fetchImpl).toHaveBeenCalledTimes(2);
+    });
+
+    it('refresh() resolves to null, and a throwing handler does not fail it', async () => {
+      const storage = makeStorage('stale');
+      const fetchImpl = vi.fn().mockResolvedValueOnce(accountDeleted());
+      const onAccountDeleted = vi.fn(() => {
+        throw new Error('handler failed');
+      });
+
+      const authFetch = createAuthFetch({
+        refreshUrl: '/api/auth/refresh',
+        storage,
+        fetchImpl,
+        onAccountDeleted
+      });
+
+      await expect(authFetch.refresh()).resolves.toBeNull();
+      expect(onAccountDeleted).toHaveBeenCalledOnce();
+    });
+
+    it('is not reported for a plain refusal, with or without a JSON body', async () => {
+      for (const refusal of [
+        () => new Response('refresh failed', { status: 401 }),
+        () =>
+          new Response(JSON.stringify({ success: false, error: 'Invalid or expired refresh token' }), {
+            status: 401
+          })
+      ]) {
+        const onAccountDeleted = vi.fn();
+        const onSessionExpired = vi.fn();
+        const authFetch = createAuthFetch({
+          refreshUrl: '/api/auth/refresh',
+          storage: makeStorage('stale'),
+          fetchImpl: vi
+            .fn()
+            .mockResolvedValueOnce(new Response('unauthorized', { status: 401 }))
+            .mockResolvedValueOnce(refusal()),
+          onAccountDeleted,
+          onSessionExpired,
+          gracePeriodMs: 0
+        });
+
+        await authFetch('/api/things');
+
+        expect(onAccountDeleted).not.toHaveBeenCalled();
+        expect(onSessionExpired).toHaveBeenCalledOnce();
+      }
+    });
+
+    it('without onAccountDeleted the device still gets the session-expired handling', async () => {
+      const onSessionExpired = vi.fn();
+      const authFetch = createAuthFetch({
+        refreshUrl: '/api/auth/refresh',
+        storage: makeStorage('stale'),
+        fetchImpl: vi
+          .fn()
+          .mockResolvedValueOnce(new Response('unauthorized', { status: 401 }))
+          .mockResolvedValueOnce(accountDeleted()),
+        onSessionExpired
+      });
+
+      const response = await authFetch('/api/things');
+
+      expect(response.status).toBe(401);
+      expect(onSessionExpired).toHaveBeenCalledOnce();
+    });
+  });
+
   describe('a transport that ignores the abort signal (native POST through CapacitorHttp)', () => {
     /** Never settles, whatever the signal says. */
     const hang = () =>

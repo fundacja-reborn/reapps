@@ -123,6 +123,7 @@
       "logout_confirm": "Cerrar sesión"
     },
     "use_without_account": "Usar sin cuenta",
+    "delete_account_shared_note": "re/notes y re/task comparten una sola cuenta. Al eliminarla se borran sus datos de ambas aplicaciones y se cierra la sesión en todos sus dispositivos.",
     "login": {
       "title": "Iniciar sesión",
       "description": "¡Bienvenido de nuevo! Introduzca sus credenciales para continuar.",
@@ -143,6 +144,8 @@
         "session_creation_failed": "No se pudo crear la sesión. Por favor, inténtelo de nuevo"
       },
       "success": "Sesión iniciada correctamente",
+      "notice_password_changed": "Contraseña cambiada. Inicie sesión con su nueva contraseña.",
+      "notice_account_deleted": "Su cuenta se ha eliminado junto con todos sus datos.",
       "progress": {
         "authenticating": "Autenticando...",
         "loading_encryption_key": "Cargando clave de cifrado...",
@@ -191,7 +194,11 @@
       "error_locked": "Cuenta bloqueada temporalmente. Demasiados intentos fallidos. Inténtelo de nuevo en {seconds}s.",
       "error_account_mismatch": "Este nombre de usuario ahora pertenece a otra cuenta. Los datos de este dispositivo proceden de la cuenta anterior y no se pueden combinar con ella. Cierre sesión para eliminarlos de este dispositivo y vuelva a iniciar sesión.",
       "sign_out_button": "Cerrar sesión",
+      "account_deleted_banner": "Esta cuenta se ha eliminado - haga clic para cerrar sesión en este dispositivo",
+      "account_deleted_title": "Cuenta eliminada",
+      "account_deleted_description": "Esta cuenta se ha eliminado junto con todos sus datos del servidor. Lo que queda en este dispositivo ya no se puede sincronizar. Cierre sesión para eliminarlo de este dispositivo.",
       "empty_no_data": "No hay datos disponibles - sesión expirada. Inicie sesión de nuevo para sincronizar sus datos.",
+      "empty_account_deleted": "No hay datos disponibles - esta cuenta se ha eliminado.",
       "totp_title": "Verificación en dos pasos",
       "totp_description": "Introduzca el código de su aplicación de autenticación para terminar de iniciar sesión de nuevo.",
       "totp_label": "Código 2FA",

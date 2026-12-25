@@ -16,7 +16,7 @@
     Alert,
     AlertDescription
   } from '@reborn/ui';
-  import { toast } from '@reborn/ui';
+  import { leaveSignInNotice, toast } from '@reborn/ui';
   import { cryptoManager } from '@reborn/crypto';
   import { createLogger } from '@reborn/utils';
   import { authStore } from '$lib/stores/auth.store';
@@ -117,7 +117,9 @@
 
         toast.success($t('security.password.changed_toast'));
 
-        // Logout - all tokens invalidated
+        // Logout - all tokens invalidated. The toast goes with this page at
+        // the hard redirect; the sign-in page repeats the confirmation.
+        leaveSignInNotice('password_changed');
         authStore.logout();
       }
     } catch (err: unknown) {

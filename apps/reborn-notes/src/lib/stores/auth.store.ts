@@ -519,6 +519,16 @@ function createAuthStore() {
     } catch (err) {
       logger.error('Failed to clear IndexedDB on logout:', err);
     }
+    // The account leaves this device, not only this app. What re/task keeps of
+    // it in this browser (its database, a localStorage entry) goes too, also
+    // when re/task is not open to do it itself. Never throws, waits two
+    // seconds at most.
+    try {
+      const { clearPeerAppData } = await import('@reborn/storage');
+      await clearPeerAppData('notes');
+    } catch (err) {
+      logger.error('Failed to clear the other app data on logout:', err);
+    }
     // Native: drop the refresh token from secure storage (no-op on web; has its
     // own internal try/catch, so this never throws).
     await clearNativeRefreshToken();

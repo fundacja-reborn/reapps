@@ -18,6 +18,12 @@ export {
   type RequireActiveSessionOptions,
   type RequireSessionPromptState
 } from './require-session';
+export {
+  clearSignInNotice,
+  leaveSignInNotice,
+  readSignInNotice,
+  type SignInNotice
+} from './sign-in-notice';
 export type { ReAuthResult } from './reauth-types';
 export { formatUnlockCountdown } from './unlock-types';
 export type { UnlockOutcome, UnlockFailure } from './unlock-types';

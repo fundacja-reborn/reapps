@@ -123,6 +123,7 @@
       "logout_confirm": "Se déconnecter"
     },
     "use_without_account": "Utiliser sans compte",
+    "delete_account_shared_note": "re/notes et re/task partagent un seul compte. Sa suppression efface vos données des deux applications et met fin à la session sur tous vos appareils.",
     "login": {
       "title": "Connexion",
       "description": "Bon retour ! Entrez vos identifiants pour continuer.",
@@ -143,6 +144,8 @@
         "session_creation_failed": "Impossible de créer la session. Veuillez réessayer"
       },
       "success": "Connexion réussie",
+      "notice_password_changed": "Mot de passe modifié. Connectez-vous avec votre nouveau mot de passe.",
+      "notice_account_deleted": "Votre compte a été supprimé, avec toutes ses données.",
       "progress": {
         "authenticating": "Authentification...",
         "loading_encryption_key": "Chargement de la clé de chiffrement...",
@@ -191,7 +194,11 @@
       "error_locked": "Compte temporairement verrouillé. Trop de tentatives échouées. Réessayez dans {seconds}s.",
       "error_account_mismatch": "Ce nom d'utilisateur appartient désormais à un autre compte. Les données de cet appareil proviennent du compte précédent et ne peuvent pas y être rattachées. Déconnectez-vous pour les supprimer de cet appareil, puis reconnectez-vous.",
       "sign_out_button": "Se déconnecter",
+      "account_deleted_banner": "Ce compte a été supprimé - cliquez pour déconnecter cet appareil",
+      "account_deleted_title": "Compte supprimé",
+      "account_deleted_description": "Ce compte a été supprimé, avec toutes ses données sur le serveur. Ce qui reste sur cet appareil ne peut plus être synchronisé. Déconnectez-vous pour le supprimer de cet appareil.",
       "empty_no_data": "Aucune donnée disponible - session expirée. Reconnectez-vous pour synchroniser vos données.",
+      "empty_account_deleted": "Aucune donnée disponible - ce compte a été supprimé.",
       "totp_title": "Vérification à deux facteurs",
       "totp_description": "Entrez le code de votre application d'authentification pour terminer la reconnexion.",
       "totp_label": "Code 2FA",
