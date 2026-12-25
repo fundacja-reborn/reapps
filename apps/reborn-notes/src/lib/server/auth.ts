@@ -1,4 +1,5 @@
 import { verifyToken } from '@reborn/auth/server';
+import { prisma } from '@reborn/database';
 import { createLogger } from '@reborn/utils';
 
 const logger = createLogger('Notes-API-Auth');
@@ -42,4 +43,18 @@ export async function getTokenInfo(authorization: string | null): Promise<TokenI
     logger.error('Token verification failed:', err);
     return null;
   }
+}
+
+/**
+ * Does the account behind a verified access token still exist? Deleting an
+ * account removes its rows, but the access tokens its other devices already
+ * hold stay validly signed until they expire (15 minutes). Unchecked, such a
+ * device reads empty lists as the account's state and its writes fail on the
+ * missing owner. One primary-key lookup per authenticated request, made in
+ * hooks.server.ts; both apps ask the same database, so it does not matter
+ * which of them deleted the account.
+ */
+export async function accountExists(userId: string): Promise<boolean> {
+  const account = await prisma.user.findUnique({ where: { id: userId }, select: { id: true } });
+  return account !== null;
 }

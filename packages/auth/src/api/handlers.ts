@@ -540,6 +540,34 @@ export interface RefreshTokenResult extends ApiResponse<LoginResult> {
    * change. The web route renews the `session_id` cookie with it.
    */
   sessionId?: string;
+  /**
+   * Set when the refresh failed for a reason the device should hear about:
+   * `account_deleted` - the token is one this server issued, and its account
+   * no longer exists (deleted from another device). The routes pass the code
+   * on in the 401 body; the status stays 401, so a client that does not know
+   * the code still shows the session-expired banner.
+   */
+  code?: 'account_deleted';
+}
+
+/**
+ * A refresh token with no row: was it issued for an account that has since
+ * been deleted? Deleting an account takes its tokens with it (cascade), so its
+ * other devices end up here. The token's signature proves the caller held a
+ * session of that account, so nobody else learns anything from the answer -
+ * a sign-in by name still cannot tell whether the name exists.
+ */
+async function isTokenOfDeletedAccount(
+  dbClient: HandlerOptions['dbClient'],
+  refreshToken: string
+): Promise<boolean> {
+  const payload = await verifyJwtToken(refreshToken, 'refresh');
+  if (!payload) return false;
+  const account = await dbClient.user.findUnique({
+    where: { id: payload.userId },
+    select: { id: true }
+  });
+  return !account;
 }
 
 const REFRESH_TOKEN_REUSE_GRACE_MS = REFRESH_TOKEN_REUSE_GRACE_SECONDS * 1000;
@@ -653,6 +681,9 @@ async function reissueCurrentToken(
  * N2): each refresh slides the session's `expires_at`, a token without a session
  * gets one, and a token whose session has ended no longer refreshes.
  *
+ * A token without a row whose account no longer exists resolves with
+ * `code: 'account_deleted'` (see {@link isTokenOfDeletedAccount}).
+ *
  * Error classification: this handler intentionally does **not** wrap the body in
  * a try/catch. Auth-level failures (validation, missing/revoked/expired token)
  * resolve with `{ success: false, error }` and the route maps them to 401 -
@@ -690,7 +721,12 @@ export async function handleRefreshToken(
     include: { user: true }
   });
 
-  if (!storedToken) return invalid;
+  if (!storedToken) {
+    if (await isTokenOfDeletedAccount(dbClient, refreshToken)) {
+      return { success: false, error: 'Account deleted', code: 'account_deleted' };
+    }
+    return invalid;
+  }
 
   // TOKEN REUSE DETECTION: a revoked token was rotated before. Shortly after the
   // rotation that is a retry or a race (grace window); later it means someone
