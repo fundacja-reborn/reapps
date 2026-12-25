@@ -1,6 +1,7 @@
 // eslint-disable-next-line @nx/enforce-module-boundaries -- base.store is lazy-loaded via dynamic import in initializeStorage; the static @reborn/types value import (DB_CONFIG) is intentional
 import { DB_CONFIG } from '@reborn/types';
 import type { StoreDefinition } from '../core/database';
+import { databaseNameFor } from '../core/peer-app-data';
 import { createLogger } from '@reborn/utils';
 
 const logger = createLogger('storage:base-store');
@@ -169,7 +170,7 @@ export function getDatabaseConfig(appName: 'task' | 'notes') {
     : NOTES_STORE_DEFINITIONS;
 
   const config = {
-    name: `Reborn_${appName}_DB`,
+    name: databaseNameFor(appName),
     version: DB_CONFIG.version,
     stores: [...COMMON_STORE_DEFINITIONS, ...appStores]
   };

@@ -711,6 +711,18 @@ export class AuthOperationsService {
 			// Don't interrupt logout process on error
 		}
 
+		// The account leaves this device, not only this app. What re/notes keeps
+		// of it in this browser (its database, a few localStorage entries) goes
+		// too, also when re/notes is not open to do it itself; so does the copy
+		// of the user's settings this app wrote at sign-in. Neither call throws.
+		try {
+			const { clearAccountLocalStorage, clearPeerAppData } = await import('@reborn/storage');
+			clearAccountLocalStorage('task');
+			await clearPeerAppData('task');
+		} catch (error: unknown) {
+			logger.error('Failed to clear the other app data:', error);
+		}
+
 		// Hard redirect to login - guarantees ALL in-memory state
 		// (Svelte stores, module singletons, $state) is cleared.
 		window.location.href = `${base}/auth/login`;
