@@ -1,9 +1,6 @@
 <script lang="ts">
 	import { API_BASE } from '$lib/utils/api-base';
-	import { clearNativeRefreshToken } from '$lib/utils/native-auth-storage';
-	import { clearNativeSessionId } from '$lib/utils/native-session';
-	import { clearNativeAccountTraces } from '$lib/services/native-account-cleanup';
-	import { pushNotificationService } from '$lib/services/push-notification.service';
+	import { authOperationsService } from '$lib/services/auth-operations.service';
 	import { tick } from 'svelte';
 	import {
 		SettingsLayout,
@@ -20,9 +17,7 @@
 	} from '@reborn/ui';
 	import { AlertTriangle, Trash2, Eye, EyeOff } from '@lucide/svelte';
 	import { t } from '$lib/stores/i18n.store';
-	import { base } from '$app/paths';
 	import { createLogger } from '@reborn/utils';
-	import { logout as authLogout } from '$lib/auth';
 
 	const logger = createLogger('DeleteAccountPage');
 
@@ -79,23 +74,10 @@
 					submitError = $t('settings.delete_account.error_generic');
 				}
 			} else {
-				// Clear local data: auth state + IndexedDB + hard redirect. Native: the
-				// account's refresh token, session id, reminders (planned and shown)
-				// and exported files go too; web: the reminders planned in this
-				// browser and its push subscription (the server rows went with the
-				// account).
-				await pushNotificationService.cancelAllAndUnsubscribe();
-				await authLogout(true);
-				await clearNativeRefreshToken();
-				clearNativeSessionId();
-				await clearNativeAccountTraces();
-				try {
-					const { clearAllUserData } = await import('@reborn/storage');
-					await clearAllUserData();
-				} catch {
-					// Best-effort - pre-login clear will catch any remnants
-				}
-				window.location.href = `${base}/auth/login`;
+				// The account is gone on the server: sign this device out (tokens,
+				// reminders, local data, hard redirect to login). One path for every
+				// sign-out, see signOutLocally().
+				await authOperationsService.signOutLocally();
 			}
 		} catch (err: unknown) {
 			logger.error('Failed to delete account:', err);

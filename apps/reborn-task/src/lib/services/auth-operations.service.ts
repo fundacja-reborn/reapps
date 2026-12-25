@@ -630,52 +630,90 @@ export class AuthOperationsService {
 		try {
 			await authLogout();
 		} finally {
-			// Reset session expired flag - this is an intentional logout, not expiry
-			this.clearSessionExpired();
-
-			// Clear tokens
-			localStorage.removeItem('access_token');
-			// Native: this device's refresh token (Keychain / Keystore) and session
-			// id go with the session. No-ops on web; never throw.
-			await clearNativeRefreshToken();
-			clearNativeSessionId();
-			// Native: the reminders (planned and shown) carry this account's task
-			// titles, and exported files are plaintext.
-			await clearNativeAccountTraces();
-
-			// The Web App Lock is tied to this account's password wrap: the next
-			// session (another account, or local-only mode) starts without it.
-			await this.clearWebLock();
-
-			// Stop background token refresh
-			if (globalThis.__tokenRefreshInterval) {
-				clearInterval(globalThis.__tokenRefreshInterval);
-				globalThis.__tokenRefreshInterval = undefined;
-			}
-
-			// Note: CryptoManager session storage (TEMP_MASTER_KEY_EXPORT) is cleared
-			// by authLogout() → clearMasterKey() above.
-
-			// Clear sync service
-			syncService.setAuthToken('');
-
-			// Clear title index cache
-			taskTitleIndex.clear();
-
-			// Clear all user data from IndexedDB
-			try {
-				const { clearAllUserData } = await import('@reborn/storage');
-				await clearAllUserData();
-				logger.info('All user data cleared from IndexedDB');
-			} catch (error: unknown) {
-				logger.error('Failed to clear user data:', error);
-				// Don't interrupt logout process on error
-			}
-
-			// Hard redirect to login - guarantees ALL in-memory state
-			// (Svelte stores, module singletons, $state) is cleared.
-			window.location.href = `${base}/auth/login`;
+			await this.clearDeviceAfterSignOut();
 		}
+	}
+
+	/**
+	 * Sign this device out when the session is already over on the server: the
+	 * account was deleted, or a password change revoked every session. No
+	 * server call, otherwise the same device half as logout().
+	 *
+	 * Pages call this and do not copy parts of it. The copies in the
+	 * delete-account and password pages left `access_token` in localStorage,
+	 * and the next start took the leftover token for a session: an unlock
+	 * screen with no username, for an account that could not be unlocked.
+	 */
+	async signOutLocally() {
+		if (!browser) return;
+
+		this.ensureAuthServiceInitialized();
+
+		// Web: the reminders planned in this browser and its push subscription.
+		await this.cancelWebReminders();
+
+		// Auth state in memory and the stored credentials (master key, session).
+		try {
+			await authLogout(true); // skipApiCall - there is no session left to end
+		} catch (error: unknown) {
+			logger.warn('Auth state cleanup failed:', error);
+		}
+
+		await this.clearDeviceAfterSignOut();
+	}
+
+	/**
+	 * The device half of every sign-out, after the auth state is cleared
+	 * (authLogout): tokens, what the phone keeps of the account, the Web App
+	 * Lock, background refresh, in-memory caches and IndexedDB, then a hard
+	 * redirect to login.
+	 */
+	private async clearDeviceAfterSignOut(): Promise<void> {
+		// Reset session expired flag - this is an intentional logout, not expiry
+		this.clearSessionExpired();
+
+		// Clear tokens
+		localStorage.removeItem('access_token');
+		// Native: this device's refresh token (Keychain / Keystore) and session
+		// id go with the session. No-ops on web; never throw.
+		await clearNativeRefreshToken();
+		clearNativeSessionId();
+		// Native: the reminders (planned and shown) carry this account's task
+		// titles, and exported files are plaintext.
+		await clearNativeAccountTraces();
+
+		// The Web App Lock is tied to this account's password wrap: the next
+		// session (another account, or local-only mode) starts without it.
+		await this.clearWebLock();
+
+		// Stop background token refresh
+		if (globalThis.__tokenRefreshInterval) {
+			clearInterval(globalThis.__tokenRefreshInterval);
+			globalThis.__tokenRefreshInterval = undefined;
+		}
+
+		// Note: CryptoManager session storage (TEMP_MASTER_KEY_EXPORT) is cleared
+		// by authLogout() → clearMasterKey() before this runs.
+
+		// Clear sync service
+		syncService.setAuthToken('');
+
+		// Clear title index cache
+		taskTitleIndex.clear();
+
+		// Clear all user data from IndexedDB
+		try {
+			const { clearAllUserData } = await import('@reborn/storage');
+			await clearAllUserData();
+			logger.info('All user data cleared from IndexedDB');
+		} catch (error: unknown) {
+			logger.error('Failed to clear user data:', error);
+			// Don't interrupt logout process on error
+		}
+
+		// Hard redirect to login - guarantees ALL in-memory state
+		// (Svelte stores, module singletons, $state) is cleared.
+		window.location.href = `${base}/auth/login`;
 	}
 
 	/**
@@ -703,9 +741,6 @@ export class AuthOperationsService {
 			// Continue with local cleanup regardless
 		}
 
-		// Reset session expired flag - this is an intentional logout, not expiry
-		this.clearSessionExpired();
-
 		// Clear auth state in memory (master key, session manager)
 		try {
 			await authLogout(true); // skipApiCall - server already handled above
@@ -714,34 +749,7 @@ export class AuthOperationsService {
 		}
 
 		// Full local cleanup (same as logout)
-		localStorage.removeItem('access_token');
-		await clearNativeRefreshToken();
-		clearNativeSessionId();
-		await clearNativeAccountTraces();
-		await this.clearWebLock();
-
-		if (globalThis.__tokenRefreshInterval) {
-			clearInterval(globalThis.__tokenRefreshInterval);
-			globalThis.__tokenRefreshInterval = undefined;
-		}
-
-		// Note: CryptoManager session storage (TEMP_MASTER_KEY_EXPORT) is cleared
-		// by authLogout(true) → clearMasterKey() above.
-
-		syncService.setAuthToken('');
-		taskTitleIndex.clear();
-
-		try {
-			const { clearAllUserData } = await import('@reborn/storage');
-			await clearAllUserData();
-			logger.info('All user data cleared from IndexedDB after logout-all');
-		} catch (error: unknown) {
-			logger.error('Failed to clear user data:', error);
-		}
-
-		// Hard redirect to login - guarantees ALL in-memory state
-		// (Svelte stores, module singletons, $state) is cleared.
-		window.location.href = `${base}/auth/login`;
+		await this.clearDeviceAfterSignOut();
 	}
 
 	/**

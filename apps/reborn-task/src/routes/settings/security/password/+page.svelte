@@ -1,16 +1,13 @@
 <script lang="ts">
 	import { API_BASE } from '$lib/utils/api-base';
-	import { clearNativeRefreshToken } from '$lib/utils/native-auth-storage';
-	import { clearNativeSessionId } from '$lib/utils/native-session';
+	import { authOperationsService } from '$lib/services/auth-operations.service';
 	import { tick } from 'svelte';
 	import { SettingsLayout, Card, CardContent, CardHeader, CardTitle, CardDescription, Label, Input, Button, Alert, AlertDescription } from '@reborn/ui';
 	import { Lock, AlertTriangle, Eye, EyeOff } from '@lucide/svelte';
 	import { t } from '$lib/stores/i18n.store';
-	import { goto } from '$lib/utils/navigation';
 	import { toast } from '@reborn/ui';
 	import { cryptoManager } from '@reborn/crypto';
 	import { createLogger } from '@reborn/utils';
-	import { logout as authLogout } from '$lib/auth';
 
 	const logger = createLogger('PasswordSettingsPage');
 
@@ -116,19 +113,18 @@
 					submitError = $t('settings.security.password.error_failed');
 				}
 			} else {
-				// Save new access token (old one was blacklisted server-side)
+				// Save new access token (old one was blacklisted server-side). It only
+				// serves the reminder clean-up below and goes with the rest.
 				if (data.data?.access_token) {
 					localStorage.setItem('access_token', data.data.access_token);
 				}
 
 				toast.success($t('settings.security.password.success'));
 
-				// Logout and redirect to login (all refresh tokens invalidated). Native:
-				// the stored refresh token is dead now - drop it with the session id.
-				await authLogout(true);
-				await clearNativeRefreshToken();
-				clearNativeSessionId();
-				await goto('/auth/login');
+				// Every session is revoked: sign this device out (tokens, reminders,
+				// local data, hard redirect to login). One path for every sign-out,
+				// see signOutLocally().
+				await authOperationsService.signOutLocally();
 			}
 		} catch (err: unknown) {
 			logger.error('Failed to change password:', err);
