@@ -37,15 +37,32 @@ function expectCleanupBeforeRedirect(body: string): void {
 
 const service = () => read('lib/services/auth-operations.service.ts');
 
+/** The device half shared by every sign-out: tokens, traces, local data, redirect. */
+const deviceHalf = () =>
+	between(service(), 'private async clearDeviceAfterSignOut()', 'async logoutAllDevices()');
+const DEVICE_HALF_CALL = 'await this.clearDeviceAfterSignOut()';
+
 describe('the account leaves the device: reminders and exported files go', () => {
+	it('the device half of a sign-out cleans up before its hard redirect', () => {
+		expectCleanupBeforeRedirect(deviceHalf());
+	});
+
 	it('logout', () => {
-		expectCleanupBeforeRedirect(between(service(), 'async logout() {', 'async logoutAllDevices()'));
+		expect(between(service(), 'async logout() {', 'async signOutLocally()')).toContain(
+			DEVICE_HALF_CALL
+		);
 	});
 
 	it('logout everywhere', () => {
-		expectCleanupBeforeRedirect(
-			between(service(), 'async logoutAllDevices() {', 'async unlockE2E(')
+		expect(between(service(), 'async logoutAllDevices() {', 'async unlockE2E(')).toContain(
+			DEVICE_HALF_CALL
 		);
+	});
+
+	it('sign-out with no server call (account deleted, password changed)', () => {
+		expect(
+			between(service(), 'async signOutLocally() {', 'private async clearDeviceAfterSignOut()')
+		).toContain(DEVICE_HALF_CALL);
 	});
 
 	it("another account's login replaces the previous one's data", () => {
@@ -59,7 +76,9 @@ describe('the account leaves the device: reminders and exported files go', () =>
 
 	it('account deletion', () => {
 		const page = read('routes/settings/security/delete-account/+page.svelte');
-		expectCleanupBeforeRedirect(between(page, 'async function handleDelete()', '</script>'));
+		expect(between(page, 'async function handleDelete()', '</script>')).toContain(
+			'await authOperationsService.signOutLocally()'
+		);
 	});
 
 	it('passcode reset (local-only data wipe)', () => {
@@ -84,6 +103,35 @@ describe('the account leaves the device: reminders and exported files go', () =>
 		const offenders = sourceFiles(SRC)
 			.filter((file) => !allowed.has(file))
 			.filter((file) => /\b(cancelNativeReminders|purgeExportCache)\(/.test(read(file)));
+		expect(offenders).toEqual([]);
+	});
+});
+
+/**
+ * Account-deletion audit, 2026-12-25. The delete-account and password pages
+ * each carried their own copy of the sign-out and both left `access_token` in
+ * localStorage. With the credentials gone, the next start took the leftover
+ * token for a session and showed an unlock screen with no username, for an
+ * account that could not be unlocked (after a deletion: no longer existed).
+ */
+describe('a sign-out leaves no session behind', () => {
+	it('the device half drops the access token', () => {
+		expect(deviceHalf()).toContain("localStorage.removeItem('access_token')");
+	});
+
+	it('a password change signs the device out through the service', () => {
+		const page = read('routes/settings/security/password/+page.svelte');
+		expect(between(page, 'async function handleSubmit()', '</script>')).toContain(
+			'await authOperationsService.signOutLocally()'
+		);
+	});
+
+	it('no page signs out by hand', () => {
+		// The auth layer's logout clears the key and the stored credentials only.
+		// Pages reach it through authOperationsService, which does the rest.
+		const offenders = sourceFiles(SRC)
+			.filter((file) => file.startsWith('routes/'))
+			.filter((file) => read(file).includes("from '$lib/auth'"));
 		expect(offenders).toEqual([]);
 	});
 });
