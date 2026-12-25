@@ -3,6 +3,7 @@ import { base } from '$app/paths';
 import { goto } from '$lib/utils/navigation';
 import { get } from 'svelte/store';
 import { session } from '$lib/stores/auth.store';
+import { authOperationsService } from '$lib/services/auth-operations.service';
 import { cryptoManager } from '@reborn/crypto';
 import { createLogger } from '@reborn/utils';
 import type { AuthSession } from '@reborn/auth';
@@ -20,6 +21,46 @@ export interface AuthGuardOptions {
 	returnTo?: string;
 }
 
+/** How long the guard waits for a start-up that has not decided yet (ms). */
+const SESSION_SETTLE_TIMEOUT_MS = 1500;
+
+/** The start-up has not yet decided who is here: an account, local-only mode, or nobody. */
+function isUndecided(current: AuthSession): boolean {
+	if (!current.isInitialized) return true;
+	return !!current.isLoading && !current.isAuthenticated && !current.isLocalOnly;
+}
+
+/**
+ * The session the guard decides on, read from the session manager itself.
+ *
+ * The `session` store trails the manager: when the manager does not exist yet
+ * at import time, the store attaches to it on a 100 ms timer. An account start
+ * hides that behind its network refresh. A local-only start has no network
+ * step, so a reload of an app page reached the guard first; it read the
+ * store's placeholder (not signed in, not local-only) and sent the user to the
+ * sign-in page with their data still on the device (found 2026-12-25).
+ *
+ * While the start-up is undecided the guard waits for it, bounded. A session
+ * that has been decided, either way, is returned at once.
+ */
+async function readSession(): Promise<AuthSession> {
+	let manager: { getCurrentSession(): AuthSession };
+	try {
+		manager = authOperationsService.getSessionManager();
+	} catch {
+		// No session manager: decide on what the store has, as before.
+		return get(session) as AuthSession;
+	}
+
+	const deadline = Date.now() + SESSION_SETTLE_TIMEOUT_MS;
+	let current = manager.getCurrentSession();
+	while (isUndecided(current) && Date.now() < deadline) {
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		current = manager.getCurrentSession();
+	}
+	return current;
+}
+
 /**
  * Auth guard to protect routes
  * @param options - Guard options
@@ -33,7 +74,7 @@ export async function authGuard(options: AuthGuardOptions = {}): Promise<boolean
 		return true;
 	}
 
-	const currentSession = get(session) as AuthSession;
+	const currentSession = await readSession();
 
 	// Only log once per second to avoid spam
 	const now = Date.now();
