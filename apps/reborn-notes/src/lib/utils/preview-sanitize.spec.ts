@@ -2,9 +2,12 @@
 /**
  * The Markdown preview's sanitizing step (preview-sanitize.ts): the image gate
  * for the note's own HTML (security audit 015, S1) and the changes made on the
- * sanitized nodes (S2). jsdom 29 does NOT escape `<` / `>` in serialized
- * attribute values - like the older engines S2 is about - so the attribute
- * cases fail on a pipeline that edits the sanitized string.
+ * sanitized nodes (S2). S2 is about engines that do NOT escape `<` / `>` in
+ * serialized attribute values (older WebKit, old Android WebView). jsdom was
+ * one of them with parse5 8.0; from parse5 8.1.1 (entities 9) it follows the
+ * current HTML standard and escapes both. `serializeLikeOlderEngines` puts the
+ * old behaviour back for this file, so the attribute cases still fail on a
+ * pipeline that edits the sanitized string.
  */
 import { describe, it, expect } from 'vitest';
 import { Marked } from 'marked';
@@ -18,6 +21,32 @@ import {
   sanitizePreviewHtml,
   type PreviewSanitizeOptions
 } from './preview-sanitize';
+
+/**
+ * Makes `innerHTML` / `outerHTML` in this file's jsdom write `<` and `>` in
+ * attribute values as they are, like the engines S2 is about. The rest is the
+ * engine's own output. Done tag by tag: the engine escapes `<` / `>` in text
+ * and in attribute values, so every `<...>` run in its output is one tag and
+ * an escape inside it can only come from an attribute value. (Comments and
+ * raw-text elements such as `<script>` would break that; the sanitizer leaves
+ * none.)
+ */
+function serializeLikeOlderEngines(): void {
+  for (const property of ['innerHTML', 'outerHTML'] as const) {
+    const native = Object.getOwnPropertyDescriptor(Element.prototype, property);
+    if (!native?.get) throw new Error(`Element.prototype.${property} has no getter to wrap`);
+    const nativeGet = native.get;
+    Object.defineProperty(Element.prototype, property, {
+      ...native,
+      get(this: Element): string {
+        const html = nativeGet.call(this) as string;
+        return html.replace(/<[^<>]+>/g, (tag) => tag.replace(/&lt;/g, '<').replace(/&gt;/g, '>'));
+      }
+    });
+  }
+}
+
+serializeLikeOlderEngines();
 
 function preview(html: string, options: Partial<PreviewSanitizeOptions> = {}) {
   return sanitizePreviewHtml(html, {
@@ -46,10 +75,11 @@ function dom(html: string): HTMLElement {
 }
 
 describe('sanitizePreviewHtml - tables', () => {
-  it('this engine leaves `<` unescaped in attribute values (the S2 precondition)', () => {
+  it('serializes `<` unescaped in attribute values, as older engines do (the S2 precondition)', () => {
     const probe = document.createElement('div');
-    probe.innerHTML = '<p title="&lt;table&gt;"></p>';
-    expect(probe.innerHTML).toBe('<p title="<table>"></p>');
+    probe.innerHTML = '<p title="&lt;table&gt;">a &lt; b &amp;lt; c</p>';
+    expect(probe.innerHTML).toBe('<p title="<table>">a &lt; b &amp;lt; c</p>');
+    expect(probe.firstElementChild!.outerHTML).toBe('<p title="<table>">a &lt; b &amp;lt; c</p>');
   });
 
   it('wraps a Markdown table in a scroll container, one top-level node', () => {
