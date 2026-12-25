@@ -7,7 +7,8 @@ import { withRefreshLock } from './refresh-lock';
  * On 401 from any non-auth endpoint, attempts to refresh the access token
  * (single-flight per tab + cross-tab serialized via Web Locks API), then
  * retries the original request once with the new token. If refresh fails,
- * invokes `onSessionExpired` so the app can surface the session-expired UI.
+ * invokes `onSessionExpired` so the app can surface the session-expired UI
+ * (after `onAccountDeleted`, when the server says the account is gone).
  *
  * The cross-tab lock prevents two tabs (or two apps on the same origin) from
  * both POSTing /api/auth/refresh with the same refresh-token cookie, which
@@ -48,6 +49,14 @@ export interface AuthFetchConfig {
   defaultTimeoutMs?: number;
   /** Callback when refresh fails - typically marks session expired. */
   onSessionExpired?: () => void;
+  /**
+   * Callback when the refresh endpoint says the account no longer exists
+   * (`code: 'account_deleted'` in its 401 body: deleted from another device).
+   * The session is over either way, so the usual expiry handling still follows
+   * (`refresh()` resolves to null, `onSessionExpired` runs after a 401); this
+   * tells the app which of the two to show.
+   */
+  onAccountDeleted?: () => void;
   /** Token storage adapter - defaults to localStorage 'access_token'. */
   storage?: AuthFetchTokenStorage;
   /**
@@ -109,6 +118,19 @@ export class TransientRefreshError extends Error {
 const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
 const DEFAULT_REFRESH_GRACE_PERIOD_MS = 1500;
 
+/**
+ * Does a refused refresh carry `code: 'account_deleted'`? A body that cannot
+ * be read is a plain expiry.
+ */
+async function saysAccountDeleted(response: Response): Promise<boolean> {
+  try {
+    const body = (await response.json()) as { code?: unknown } | null;
+    return body?.code === 'account_deleted';
+  } catch {
+    return false;
+  }
+}
+
 const defaultStorage: AuthFetchTokenStorage = {
   getAccessToken: () =>
     typeof localStorage !== 'undefined' ? localStorage.getItem('access_token') : null,
@@ -140,6 +162,10 @@ export function createAuthFetch(config: AuthFetchConfig): AuthFetch {
   // and the key mismatch sends the next refresh() back to the network.
   let cachedExpiryForToken: string | null = null;
   let hasCachedExpiry = false;
+
+  // The last definitive refusal named a deleted account. Nothing to wait out
+  // then: the grace retry is for rotation races, and this answer is final.
+  let accountDeleted = false;
 
   async function doRefreshOnce(tokenBeforeLock: string | null): Promise<string | null> {
     // Inside the cross-tab lock another tab may have already refreshed for us.
@@ -183,6 +209,14 @@ export function createAuthFetch(config: AuthFetchConfig): AuthFetch {
     // or expired beyond the 7-day sliding window). Caller should mark the
     // session as expired and prompt for re-auth.
     if (refreshRes.status === 401 || refreshRes.status === 403) {
+      accountDeleted = await saysAccountDeleted(refreshRes);
+      if (accountDeleted) {
+        try {
+          config.onAccountDeleted?.();
+        } catch {
+          // The app's own handler: never turn a refusal into a thrown refresh.
+        }
+      }
       return null;
     }
 
@@ -235,7 +269,7 @@ export function createAuthFetch(config: AuthFetchConfig): AuthFetch {
   async function doRefreshWithGracePeriod(tokenBeforeLock: string | null): Promise<string | null> {
     const first = await doRefreshOnce(tokenBeforeLock);
     if (first !== null) return first;
-    if (gracePeriodMs <= 0) return null;
+    if (gracePeriodMs <= 0 || accountDeleted) return null;
 
     // Definitive failure on the first attempt. Wait briefly and retry once
     // before reporting session expiry. Hides two classes of false positives

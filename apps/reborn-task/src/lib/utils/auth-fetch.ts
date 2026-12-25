@@ -1,5 +1,5 @@
 import { createAuthFetch } from '@reborn/auth';
-import { sessionExpired } from '$lib/stores/session-expired.store';
+import { accountDeleted, sessionExpired } from '$lib/stores/session-expired.store';
 import { API_BASE } from '$lib/utils/api-base';
 import { IS_NATIVE } from '$lib/utils/native-client';
 import { persistNativeRefreshToken, readNativeRefreshToken } from '$lib/utils/native-auth-storage';
@@ -12,7 +12,8 @@ import { adoptNativeSessionId } from '$lib/utils/native-session';
  * - On 401 from any non-auth endpoint, single-flight refresh (cross-tab via
  *   Web Locks API) and retry the original request once with the new token.
  * - On refresh failure, marks `sessionExpired` so the SessionExpiredBanner
- *   prompts the user to re-authenticate (master key is preserved).
+ *   prompts the user to re-authenticate (master key is preserved). When the
+ *   server answers that the account was deleted, `accountDeleted` as well.
  *
  * Use this wrapper for any direct `fetch()` to the app's API. The same
  * `refresh()` instance is also wired into the `@reborn/api-client` used by
@@ -42,5 +43,11 @@ export const authFetch = createAuthFetch({
 					.catch(() => {});
 			}
 		: undefined,
-	onSessionExpired: () => sessionExpired.set(true)
+	onSessionExpired: () => sessionExpired.set(true),
+	// The account was deleted from another device. Still an ended session (so
+	// both flags), but no password brings it back: the banner offers a sign-out.
+	onAccountDeleted: () => {
+		accountDeleted.set(true);
+		sessionExpired.set(true);
+	}
 });

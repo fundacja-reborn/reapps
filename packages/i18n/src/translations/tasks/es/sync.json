@@ -58,6 +58,7 @@
     "conflict_message": "Se detectaron datos más recientes en el servidor. Los datos actualizados han sido descargados.",
     "conflict_action": "Actualizar",
     "session_expired": "Sesión expirada",
+    "account_deleted": "Cuenta eliminada",
     "local_only": "Solo local"
   },
   "errors": {
