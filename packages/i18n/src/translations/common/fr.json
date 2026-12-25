@@ -123,6 +123,7 @@
       "logout_confirm": "Se déconnecter"
     },
     "use_without_account": "Utiliser sans compte",
+    "delete_account_shared_note": "re/notes et re/task partagent un seul compte. Sa suppression efface vos données des deux applications et met fin à la session sur tous vos appareils.",
     "login": {
       "title": "Connexion",
       "description": "Bon retour ! Entrez vos identifiants pour continuer.",
@@ -143,6 +144,8 @@
         "session_creation_failed": "Impossible de créer la session. Veuillez réessayer"
       },
       "success": "Connexion réussie",
+      "notice_password_changed": "Mot de passe modifié. Connectez-vous avec votre nouveau mot de passe.",
+      "notice_account_deleted": "Votre compte a été supprimé, avec toutes ses données.",
       "progress": {
         "authenticating": "Authentification...",
         "loading_encryption_key": "Chargement de la clé de chiffrement...",

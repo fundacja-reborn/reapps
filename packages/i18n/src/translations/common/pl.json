@@ -123,6 +123,7 @@
       "logout_confirm": "Wyloguj się"
     },
     "use_without_account": "Użyj bez konta",
+    "delete_account_shared_note": "re/notes i re/task mają jedno wspólne konto. Usunięcie go kasuje Twoje dane z obu aplikacji i kończy sesję na wszystkich Twoich urządzeniach.",
     "login": {
       "title": "Logowanie",
       "description": "Witaj ponownie! Wprowadź swoje dane, aby kontynuować.",
@@ -143,6 +144,8 @@
         "session_creation_failed": "Nie udało się utworzyć sesji. Spróbuj ponownie"
       },
       "success": "Pomyślnie zalogowano",
+      "notice_password_changed": "Hasło zostało zmienione. Zaloguj się nowym hasłem.",
+      "notice_account_deleted": "Konto zostało usunięte razem ze wszystkimi danymi.",
       "progress": {
         "authenticating": "Uwierzytelnianie...",
         "loading_encryption_key": "Ładowanie klucza szyfrowania...",

@@ -123,6 +123,7 @@
       "logout_confirm": "Cerrar sesión"
     },
     "use_without_account": "Usar sin cuenta",
+    "delete_account_shared_note": "re/notes y re/task comparten una sola cuenta. Al eliminarla se borran sus datos de ambas aplicaciones y se cierra la sesión en todos sus dispositivos.",
     "login": {
       "title": "Iniciar sesión",
       "description": "¡Bienvenido de nuevo! Introduzca sus credenciales para continuar.",
@@ -143,6 +144,8 @@
         "session_creation_failed": "No se pudo crear la sesión. Por favor, inténtelo de nuevo"
       },
       "success": "Sesión iniciada correctamente",
+      "notice_password_changed": "Contraseña cambiada. Inicie sesión con su nueva contraseña.",
+      "notice_account_deleted": "Su cuenta se ha eliminado junto con todos sus datos.",
       "progress": {
         "authenticating": "Autenticando...",
         "loading_encryption_key": "Cargando clave de cifrado...",

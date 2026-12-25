@@ -14,7 +14,8 @@
     Input,
     Button,
     Alert,
-    AlertDescription
+    AlertDescription,
+    leaveSignInNotice
   } from '@reborn/ui';
   import { createLogger } from '@reborn/utils';
   import { authStore } from '$lib/stores/auth.store';
@@ -68,6 +69,8 @@
           submitError = $t('security.delete_account.failed');
         }
       } else {
+        // The sign-in page this ends on confirms the deletion.
+        leaveSignInNotice('account_deleted');
         authStore.logout();
       }
     } catch (err: unknown) {
@@ -108,6 +111,7 @@
       <AlertDescription class="space-y-1">
         <div class="font-semibold">{$t('security.delete_account.irreversible_title')}</div>
         <div>{$t('security.delete_account.irreversible_desc')}</div>
+        <div>{$t('auth.delete_account_shared_note')}</div>
       </AlertDescription>
     </Alert>
 

@@ -123,6 +123,7 @@
       "logout_confirm": "تسجيل الخروج"
     },
     "use_without_account": "الاستخدام دون حساب",
+    "delete_account_shared_note": "يتشارك re/notes و re/task حسابًا واحدًا. حذفه يزيل بياناتك من التطبيقين وينهي الجلسة على جميع أجهزتك.",
     "login": {
       "title": "تسجيل الدخول",
       "description": "مرحبًا بعودتك! أدخل بيانات تسجيل الدخول للمتابعة.",
@@ -143,6 +144,8 @@
         "session_creation_failed": "تعذّر إنشاء الجلسة. يُرجى المحاولة مرة أخرى"
       },
       "success": "تم تسجيل الدخول بنجاح",
+      "notice_password_changed": "تم تغيير كلمة المرور. سجّل الدخول بكلمة المرور الجديدة.",
+      "notice_account_deleted": "تم حذف حسابك مع جميع بياناته.",
       "progress": {
         "authenticating": "جارٍ المصادقة...",
         "loading_encryption_key": "جارٍ تحميل مفتاح التشفير...",

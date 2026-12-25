@@ -123,6 +123,7 @@
       "logout_confirm": "Sign out"
     },
     "use_without_account": "Use without an account",
+    "delete_account_shared_note": "re/notes and re/task share one account. Deleting it removes your data from both apps and ends the session on all your devices.",
     "login": {
       "title": "Sign In",
       "description": "Welcome back! Enter your credentials to continue.",
@@ -143,6 +144,8 @@
         "session_creation_failed": "Failed to create session. Please try again"
       },
       "success": "Successfully logged in",
+      "notice_password_changed": "Password changed. Sign in with your new password.",
+      "notice_account_deleted": "Your account was deleted, together with all its data.",
       "progress": {
         "authenticating": "Authenticating...",
         "loading_encryption_key": "Loading encryption key...",
