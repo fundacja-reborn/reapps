@@ -5,36 +5,37 @@ import {
 	consumeSingleUseToken,
 	endDeviceSession,
 	generateTokens,
+	readSecondFactorCode,
 	REFRESH_TOKEN_TTL_SECONDS,
 	refreshTokenExpiryDate,
 	startDeviceSession,
 	TWO_FACTOR_CHALLENGE_PURPOSE,
+	verifySecondFactor,
 	verifySingleUseToken,
 	isNativeClient,
 	NATIVE_SESSION_HEADER
 } from '@reborn/auth/server';
 import { prisma } from '@reborn/database';
 import { v4 as uuidv4 } from 'uuid';
-import * as OTPAuth from 'otpauth';
 import { twoFactorLockout } from '$lib/server/rate-limit';
 
 const logger = createLogger('2FA-Verify');
-const ISSUER = 'Reborn Apps';
 
 /**
- * POST /api/auth/2fa/verify — Verify TOTP code during login
+ * POST /api/auth/2fa/verify - Verify TOTP code during login
  * Called after password authentication when 2FA is required
  */
 export const POST: RequestHandler = async ({ request, cookies }) => {
 	try {
 		const body = await request.json();
-		const { challengeToken, code } = body;
+		const { challengeToken, code: rawCode } = body ?? {};
 
 		if (!challengeToken || typeof challengeToken !== 'string' || challengeToken.length > 2048) {
 			return json({ success: false, error: 'Missing challenge token' }, { status: 400 });
 		}
 
-		if (!code || typeof code !== 'string' || code.trim().length === 0 || code.trim().length > 20) {
+		const code = readSecondFactorCode(rawCode);
+		if (code === null) {
 			return json({ success: false, error: 'Invalid verification code' }, { status: 400 });
 		}
 
@@ -68,56 +69,31 @@ export const POST: RequestHandler = async ({ request, cookies }) => {
 			return json({ success: false, error: 'Invalid verification request' }, { status: 400 });
 		}
 
-		// Check if code is a recovery code
-		const trimmedCode = code.trim();
-		const isRecoveryCode = trimmedCode.includes('-') || trimmedCode.length > 6;
-		if (isRecoveryCode) {
-			// Try recovery code — normalize same as generation: strip dashes, uppercase
-			const crypto = await import('crypto');
-			const normalized = trimmedCode.replace(/-/g, '').toUpperCase();
-			const codeHash = crypto.createHash('sha256').update(normalized).digest('hex');
-
-			const recoveryCode = await prisma.recoveryCode.findFirst({
-				where: {
-					user_id: userId,
-					code_hash: codeHash,
-					is_used: false
-				}
-			});
-
-			if (!recoveryCode) {
-				twoFactorLockout.recordFailure(userId);
-				return json({ success: false, error: 'Invalid verification code' }, { status: 400 });
+		// TOTP or recovery code: one check for every endpoint that asks for the
+		// second factor. It counts a wrong code against the lockout and clears
+		// the lockout on a right one.
+		const secondFactor = await verifySecondFactor({
+			db: prisma,
+			lockout: twoFactorLockout,
+			userId,
+			secretServer: user.twoFactorAuth.secret_server,
+			code
+		});
+		if (!secondFactor.ok) {
+			if (secondFactor.reason === 'locked') {
+				return json(
+					{ success: false, error: 'Account temporarily locked. Too many failed attempts.' },
+					{ status: 429, headers: { 'Retry-After': String(secondFactor.retryAfter) } }
+				);
 			}
-
-			// Mark recovery code as used
-			await prisma.recoveryCode.update({
-				where: { id: recoveryCode.id },
-				data: { is_used: true, used_at: new Date() }
-			});
-
+			return json({ success: false, error: 'Invalid verification code' }, { status: 400 });
+		}
+		if (secondFactor.method === 'recovery_code') {
 			logger.info(`Recovery code used for 2FA verification, user ${userId}`);
-		} else {
-			// Verify TOTP code
-			const totp = new OTPAuth.TOTP({
-				issuer: ISSUER,
-				algorithm: 'SHA1',
-				digits: 6,
-				period: 30,
-				secret: OTPAuth.Secret.fromBase32(user.twoFactorAuth.secret_server)
-			});
-
-			const delta = totp.validate({ token: trimmedCode, window: 1 });
-
-			if (delta === null) {
-				twoFactorLockout.recordFailure(userId);
-				return json({ success: false, error: 'Invalid verification code' }, { status: 400 });
-			}
 		}
 
-		// 2FA verified - consume the challenge (single-use) and clear lockout
+		// 2FA verified - consume the challenge (single-use)
 		consumeSingleUseToken(challenge.jti, challenge.expiresAt);
-		twoFactorLockout.reset(userId);
 
 		// A login on a device that still holds a session replaces it: the device
 		// gets the new refresh token below and no longer has the old one. Read the

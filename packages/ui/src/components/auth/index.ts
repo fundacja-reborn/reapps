@@ -12,6 +12,7 @@ export { default as UnlockPage } from './UnlockPage.svelte';
 export { default as SessionExpiredBanner } from './SessionExpiredBanner.svelte';
 export { default as ReAuthModal } from './ReAuthModal.svelte';
 export { default as RequireSessionModal } from './RequireSessionModal.svelte';
+export { default as SecondFactorField } from './SecondFactorField.svelte';
 export {
   createRequireActiveSession,
   requireSessionPromptStore,

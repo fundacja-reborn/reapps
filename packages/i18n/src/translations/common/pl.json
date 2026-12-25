@@ -227,6 +227,11 @@
         "decrypt_failed": "Nie udało się przetworzyć sekretu 2FA. Upewnij się, że hasło jest poprawne.",
         "secret_format": "Nieprawidłowy format sekretu 2FA."
       }
+    },
+    "second_factor": {
+      "code_label": "Kod weryfikacyjny",
+      "code_hint": "Wpisz 6-cyfrowy kod z aplikacji uwierzytelniającej albo jeden z kodów zapasowych.",
+      "code_invalid": "Ten kod jest nieprawidłowy. Użyj aktualnego kodu z aplikacji uwierzytelniającej albo niewykorzystanego kodu zapasowego."
     }
   },
   "common": {

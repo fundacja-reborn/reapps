@@ -227,6 +227,11 @@
         "decrypt_failed": "Failed to process 2FA secret. Please ensure your password is correct.",
         "secret_format": "Invalid 2FA secret format."
       }
+    },
+    "second_factor": {
+      "code_label": "Verification code",
+      "code_hint": "Enter the 6-digit code from your authenticator app or one of your recovery codes.",
+      "code_invalid": "This code is not correct. Use the current code from your authenticator app or a recovery code you have not used yet."
     }
   },
   "common": {

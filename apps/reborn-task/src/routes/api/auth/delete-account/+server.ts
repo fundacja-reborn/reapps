@@ -1,13 +1,20 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { createLogger } from '@reborn/utils';
-import { verifyToken } from '@reborn/auth/server';
+import { requireSecondFactor, verifyToken } from '@reborn/auth/server';
 import { verifyPassword } from '@reborn/crypto';
 import { prisma } from '@reborn/database';
-import { deleteAccountLockout } from '$lib/server/rate-limit';
+import { deleteAccountLockout, twoFactorLockout } from '$lib/server/rate-limit';
 
 const logger = createLogger('DeleteAccount');
 
+/**
+ * DELETE /api/auth/delete-account
+ *
+ * Needs the password and, when 2FA is on, a code from the authenticator app or
+ * a recovery code. The code is checked after the password, so it can be neither
+ * guessed nor used up without it. An account without 2FA stays on the password.
+ */
 export const DELETE: RequestHandler = async ({ request, cookies }) => {
 	try {
 		const authHeader = request.headers.get('authorization');
@@ -36,15 +43,18 @@ export const DELETE: RequestHandler = async ({ request, cookies }) => {
 			);
 		}
 
-		const body = await request.json();
-		const { password } = body;
+		const body = await request.json().catch(() => null);
+		const { password, code } = body ?? {};
 
 		if (!password || typeof password !== 'string') {
 			return json({ success: false, error: 'Password is required' }, { status: 400 });
 		}
 
 		// Verify password before deleting
-		const userRecord = await prisma.user.findUnique({ where: { id: userId } });
+		const userRecord = await prisma.user.findUnique({
+			where: { id: userId },
+			include: { twoFactorAuth: true }
+		});
 		if (!userRecord) {
 			return json({ success: false, error: 'User not found' }, { status: 404 });
 		}
@@ -53,6 +63,21 @@ export const DELETE: RequestHandler = async ({ request, cookies }) => {
 		if (!passwordValid) {
 			deleteAccountLockout.recordFailure(userId);
 			return json({ success: false, error: 'Invalid password' }, { status: 400 });
+		}
+
+		deleteAccountLockout.reset(userId);
+
+		if (userRecord.twoFactorAuth?.is_enabled) {
+			const rejection = await requireSecondFactor({
+				db: prisma,
+				lockout: twoFactorLockout,
+				userId,
+				secretServer: userRecord.twoFactorAuth.secret_server,
+				code
+			});
+			if (rejection) {
+				return json(rejection.body, { status: rejection.status, headers: rejection.headers });
+			}
 		}
 
 		// Delete user - all related data cascades (tasks, lists, sessions, tokens, etc.)

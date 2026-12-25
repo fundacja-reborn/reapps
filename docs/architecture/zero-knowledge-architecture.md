@@ -82,9 +82,10 @@ Archiving a note or a folder hides it from the everyday lists and from search wi
 Since no email is stored, account recovery relies on:
 
 1. **Recovery Codes**
-   - 8 codes generated at registration (`XXXXX-XXXXX` format)
-   - **Hashed with SHA-256 before server-side storage** - the server never sees the plaintext codes
-   - Single-use only - each code is deleted after successful use
+   - 8 codes generated when two-factor authentication is turned on (`XXXXX-XXXXX` format); a new set can be generated in Settings
+   - **Hashed with SHA-256 before server-side storage** - the server generates the codes, returns them once and keeps only the hashes
+   - Single-use only - each code is marked as used after a successful use
+   - With 2FA on, replacing the set needs a code from the authenticator app or one of the current recovery codes, and turning 2FA off deletes the set
    - The user is solely responsible for storing them securely
 
 ## Authentication Flow

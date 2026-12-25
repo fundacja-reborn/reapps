@@ -227,6 +227,11 @@
         "decrypt_failed": "No se pudo procesar el secreto 2FA. Por favor, asegúrese de que su contraseña sea correcta.",
         "secret_format": "Formato de secreto 2FA no válido."
       }
+    },
+    "second_factor": {
+      "code_label": "Código de verificación",
+      "code_hint": "Introduzca el código de 6 dígitos de su aplicación de autenticación o uno de sus códigos de recuperación.",
+      "code_invalid": "Este código no es correcto. Use el código actual de su aplicación de autenticación o un código de recuperación que aún no haya usado."
     }
   },
   "common": {

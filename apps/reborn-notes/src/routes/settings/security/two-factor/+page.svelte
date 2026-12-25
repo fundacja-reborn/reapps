@@ -27,10 +27,16 @@
     Button,
     Alert,
     AlertDescription,
-    Separator
+    Separator,
+    SecondFactorField
   } from '@reborn/ui';
   import { toast } from '@reborn/ui';
-  import { createLogger } from '@reborn/utils';
+  import {
+    createLogger,
+    secondFactorFieldErrorKey,
+    TWO_FACTOR_INVALID,
+    TWO_FACTOR_REQUIRED
+  } from '@reborn/utils';
   import QRCode from 'qrcode';
   import { t, locale } from '$lib/stores/i18n.store';
   import { formatDateTime } from '@reborn/i18n';
@@ -70,6 +76,10 @@
   let showDisableConfirm = $state(false);
   let isDisabling = $state(false);
   let disablePasswordInput = $state<HTMLElement | null>(null);
+  // Turning 2FA off takes the second factor too (authenticator or recovery code).
+  let disableCode = $state('');
+  let disableCodeRejected = $state(false);
+  let disableCodeInput = $state<HTMLElement | null>(null);
 
   // Status
   let is2FAEnabled = $state(false);
@@ -202,15 +212,23 @@
     showDisablePassword = false;
     disableAttempted = false;
     passwordRejected = false;
+    disableCode = '';
+    disableCodeRejected = false;
     disableError = null;
   }
 
   async function disable2FA() {
     disableAttempted = true;
     passwordRejected = false;
+    disableCodeRejected = false;
     disableError = null;
     if (!disablePassword) {
       disablePasswordInput?.focus();
+      return;
+    }
+    // A text that cannot be a code is not sent: it would only use up an attempt.
+    if (secondFactorFieldErrorKey(disableCode, { attempted: true, rejected: false })) {
+      disableCodeInput?.focus();
       return;
     }
     isDisabling = true;
@@ -218,7 +236,7 @@
       const response = await authFetch(`${API_BASE}/auth/2fa`, {
         method: 'DELETE',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password: disablePassword })
+        body: JSON.stringify({ password: disablePassword, code: disableCode.trim() })
       });
       const data = await response.json();
       if (data.success) {
@@ -228,6 +246,8 @@
         resetDisableForm();
       } else if (data.error === 'Invalid password') {
         passwordRejected = true;
+      } else if (data.code === TWO_FACTOR_INVALID || data.code === TWO_FACTOR_REQUIRED) {
+        disableCodeRejected = true;
       } else {
         disableError = failureMessage(response.status, $t('security.two_factor.disable_error'));
       }
@@ -240,6 +260,9 @@
     if (passwordRejected) {
       await tick();
       disablePasswordInput?.focus();
+    } else if (disableCodeRejected) {
+      await tick();
+      disableCodeInput?.focus();
     }
   }
 
@@ -296,6 +319,14 @@
     if (!disablePassword) return $t('auth.validation.required');
     if (passwordRejected) return $t('security.two_factor.invalid_password');
     return null;
+  });
+
+  const disableCodeError = $derived.by(() => {
+    const key = secondFactorFieldErrorKey(disableCode, {
+      attempted: disableAttempted,
+      rejected: disableCodeRejected
+    });
+    return key ? $t(key) : null;
   });
 
   onMount(() => {
@@ -638,6 +669,15 @@
                   </p>
                 {/if}
               </div>
+
+              <SecondFactorField
+                id="disable-code"
+                bind:value={disableCode}
+                bind:ref={disableCodeInput}
+                error={disableCodeError}
+                disabled={isDisabling}
+                oninput={() => (disableCodeRejected = false)}
+              />
 
               {#if disableError}
                 <Alert variant="destructive">

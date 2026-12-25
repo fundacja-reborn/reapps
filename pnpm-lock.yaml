@@ -655,6 +655,9 @@ importers:
       jose:
         specifier: 6.2.18
         version: 6.2.18
+      otpauth:
+        specifier: 9.5.1
+        version: 9.5.1
       uuid:
         specifier: 14.0.3
         version: 14.0.3

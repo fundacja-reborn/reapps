@@ -62,6 +62,27 @@ export {
 } from './api/device-sessions';
 export type { DeviceSessionDb, DeviceRef } from './api/device-sessions';
 
+// Second factor (TOTP or recovery code): the one check behind login 2FA,
+// turning 2FA off, deleting the account and replacing the recovery codes
+export {
+  verifySecondFactor,
+  requireSecondFactor,
+  readSecondFactorCode,
+  verifyTotpCode,
+  generateRecoveryCode,
+  hashRecoveryCode,
+  RECOVERY_CODE_COUNT,
+  SECOND_FACTOR_CODE_MAX_LENGTH
+} from './api/second-factor';
+export type {
+  SecondFactorDb,
+  SecondFactorInput,
+  SecondFactorLockout,
+  SecondFactorMethod,
+  SecondFactorRejection,
+  SecondFactorResult
+} from './api/second-factor';
+
 // E2E handlers
 export { handleE2ERegister } from './api/e2eHandlers';
 

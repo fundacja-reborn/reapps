@@ -2,7 +2,7 @@
 	import { API_BASE } from '$lib/utils/api-base';
 	import { copyText } from '$lib/utils/clipboard';
 	import { downloadBlob } from '$lib/utils/download';
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import {
 		SettingsLayout,
 		Card,
@@ -13,7 +13,8 @@
 		Button,
 		Alert,
 		AlertDescription,
-		Separator
+		Separator,
+		SecondFactorField
 	} from '@reborn/ui';
 	import {
 		ShieldCheck,
@@ -28,7 +29,12 @@
 	import { formatDateTime } from '@reborn/i18n';
 	import { timeFormat } from '$lib/stores/app-settings.store';
 	import { toast } from '@reborn/ui';
-	import { createLogger } from '@reborn/utils';
+	import {
+		createLogger,
+		secondFactorFieldErrorKey,
+		TWO_FACTOR_INVALID,
+		TWO_FACTOR_REQUIRED
+	} from '@reborn/utils';
 
 	const logger = createLogger('RecoveryCodesPage');
 
@@ -38,6 +44,8 @@
 		usedCount: number;
 		availableCount: number;
 		generatedAt: string | null;
+		/** New codes would replace a set that guards an account with 2FA on. */
+		secondFactorRequired?: boolean;
 	};
 
 	let isLoading = $state(true);
@@ -50,6 +58,34 @@
 	// (nothing clicked) at the top, a failed generate right above its button.
 	let loadError = $state<string | null>(null);
 	let generateError = $state<string | null>(null);
+
+	// Replacing the codes of an account with 2FA on takes a second factor
+	// (authenticator or one of the current codes): the status says so, and if it
+	// is out of date the server asks (`two_factor_required`, not a failed attempt).
+	let codeRequested = $state(false);
+	let code = $state('');
+	let codeAttempted = $state(false);
+	let codeRejected = $state(false);
+	let codeInput = $state<HTMLElement | null>(null);
+
+	const needsCode = $derived(Boolean(status?.secondFactorRequired) || codeRequested);
+
+	const codeError = $derived.by(() => {
+		const key = secondFactorFieldErrorKey(code, {
+			attempted: codeAttempted,
+			rejected: codeRejected
+		});
+		return key ? $t(key) : null;
+	});
+
+	function resetRegenerateForm() {
+		showConfirmRegenerate = false;
+		codeRequested = false;
+		code = '';
+		codeAttempted = false;
+		codeRejected = false;
+		generateError = null;
+	}
 
 	async function fetchStatus() {
 		try {
@@ -73,20 +109,40 @@
 	}
 
 	async function generateCodes() {
-		isGenerating = true;
-		showConfirmRegenerate = false;
 		generateError = null;
+		codeRejected = false;
+		if (needsCode) {
+			codeAttempted = true;
+			// A text that cannot be a code is not sent: it would only use up an attempt.
+			if (secondFactorFieldErrorKey(code, { attempted: true, rejected: false })) {
+				codeInput?.focus();
+				return;
+			}
+		}
+
+		let focusCode = false;
+		isGenerating = true;
 
 		try {
 			const accessToken = localStorage.getItem('access_token');
-			const response = await fetch(`${API_BASE}/auth/recovery-codes`, {
-				method: 'POST',
-				headers: { Authorization: `Bearer ${accessToken}` }
-			});
+			const response = await fetch(
+				`${API_BASE}/auth/recovery-codes`,
+				needsCode
+					? {
+							method: 'POST',
+							headers: {
+								'Content-Type': 'application/json',
+								Authorization: `Bearer ${accessToken}`
+							},
+							body: JSON.stringify({ code: code.trim() })
+						}
+					: { method: 'POST', headers: { Authorization: `Bearer ${accessToken}` } }
+			);
 			const data = await response.json();
 
 			if (data.success) {
 				newCodes = data.data.codes;
+				resetRegenerateForm();
 				await fetchStatus();
 				toast.success(
 					$t('settings.security.backup_codes.generated_success').replace(
@@ -94,6 +150,18 @@
 						String(data.data.count)
 					)
 				);
+			} else if (data.code === TWO_FACTOR_REQUIRED) {
+				// The status on this page was out of date: show the field, no error yet.
+				codeRequested = true;
+				codeAttempted = false;
+				showConfirmRegenerate = true;
+				focusCode = true;
+				await fetchStatus();
+			} else if (data.code === TWO_FACTOR_INVALID) {
+				codeRejected = true;
+				focusCode = true;
+			} else if (response.status === 429) {
+				generateError = $t('settings.security.two_factor.too_many_attempts');
 			} else {
 				generateError = $t('settings.security.backup_codes.error_generate');
 			}
@@ -102,6 +170,10 @@
 			generateError = $t('settings.security.backup_codes.error_generate');
 		} finally {
 			isGenerating = false;
+		}
+		if (focusCode) {
+			await tick();
+			codeInput?.focus();
 		}
 	}
 
@@ -145,6 +217,14 @@
 		fetchStatus();
 	});
 </script>
+
+{#snippet generateFailure()}
+	{#if generateError}
+		<Alert variant="destructive">
+			<AlertDescription>{generateError}</AlertDescription>
+		</Alert>
+	{/if}
+{/snippet}
 
 <SettingsLayout title={$t('settings.security.backup_codes.title')} backHref="/settings">
 	<div class="space-y-6">
@@ -195,13 +275,9 @@
 					</CardDescription>
 				</CardHeader>
 				<CardContent class="space-y-4">
-					{#if generateError}
-						<Alert variant="destructive">
-							<AlertDescription>{generateError}</AlertDescription>
-						</Alert>
-					{/if}
-					{#if !status?.hasCodesGenerated}
+					{#if !status?.hasCodesGenerated && !needsCode}
 						<!-- No codes yet -->
+						{@render generateFailure()}
 						<Button onclick={generateCodes} disabled={isGenerating} class="w-full sm:w-auto">
 							{isGenerating
 								? $t('common.loading')
@@ -220,26 +296,49 @@
 						</Button>
 					{:else}
 						<!-- Confirm regenerate -->
-						<Alert variant="destructive">
-							<AlertTriangle class="h-4 w-4" />
-							<AlertDescription>
-								{$t('settings.security.backup_codes.regenerate_warning')}
-							</AlertDescription>
-						</Alert>
-						<div class="flex gap-2 flex-wrap">
-							<Button variant="destructive" onclick={generateCodes} disabled={isGenerating}>
-								{isGenerating
-									? $t('common.loading')
-									: $t('settings.security.backup_codes.regenerate_confirm')}
-							</Button>
-							<Button
-								variant="outline"
-								onclick={() => (showConfirmRegenerate = false)}
-								disabled={isGenerating}
-							>
-								{$t('common.cancel')}
-							</Button>
-						</div>
+						<form
+							onsubmit={(e) => {
+								e.preventDefault();
+								generateCodes();
+							}}
+							class="space-y-4"
+						>
+							<Alert variant="destructive">
+								<AlertTriangle class="h-4 w-4" />
+								<AlertDescription>
+									{$t('settings.security.backup_codes.regenerate_warning')}
+								</AlertDescription>
+							</Alert>
+
+							{#if needsCode}
+								<SecondFactorField
+									id="regenerate-code"
+									bind:value={code}
+									bind:ref={codeInput}
+									error={codeError}
+									disabled={isGenerating}
+									oninput={() => (codeRejected = false)}
+								/>
+							{/if}
+
+							{@render generateFailure()}
+
+							<div class="flex gap-2 flex-wrap">
+								<Button type="submit" variant="destructive" disabled={isGenerating}>
+									{isGenerating
+										? $t('common.loading')
+										: $t('settings.security.backup_codes.regenerate_confirm')}
+								</Button>
+								<Button
+									type="button"
+									variant="outline"
+									onclick={resetRegenerateForm}
+									disabled={isGenerating}
+								>
+									{$t('common.cancel')}
+								</Button>
+							</div>
+						</form>
 					{/if}
 				</CardContent>
 			</Card>
