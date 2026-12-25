@@ -58,6 +58,7 @@
     "conflict_message": "تم اكتشاف بيانات أحدث على الخادم، وتم تنزيل البيانات المحدّثة.",
     "conflict_action": "تحديث",
     "session_expired": "انتهت صلاحية الجلسة",
+    "account_deleted": "تم حذف الحساب",
     "local_only": "محلي فقط"
   },
   "errors": {

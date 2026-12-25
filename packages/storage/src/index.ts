@@ -16,6 +16,11 @@ export {
   isDatabaseInitialized
 } from './core/database';
 export type { StoreDefinition } from './core/database';
+export {
+  ACCOUNT_LOCAL_STORAGE,
+  clearAccountLocalStorage,
+  clearPeerAppData
+} from './core/peer-app-data';
 export { IndexedDBStore } from './core/store';
 export type { StoreConfig, IndexConfig, QueryOptions, BatchResult, WithId } from './core/types';
 

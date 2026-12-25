@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { handleLogout, handleRefreshToken } from './handlers';
 import { REFRESH_TOKEN_REUSE_GRACE_SECONDS } from '../config/token-ttl';
+import { generateTokens } from '../utils/jwt';
 
 /**
  * Regression coverage for the "false 'Session expired' banner after local
@@ -224,6 +225,66 @@ describe('handleRefreshToken - auth vs infrastructure failure classification', (
  * a repeat shortly after the rotation (a race, a lost response after the client's
  * 15-second timeout) must not end the family. Later repeats are still reuse.
  */
+describe('handleRefreshToken - token of a deleted account', () => {
+  /** A database where the presented token has no row (as after the cascade). */
+  function dbWithoutTheToken(account: unknown) {
+    const dbClient = makeDbClient({ findUnique: vi.fn().mockResolvedValue(null) });
+    const findUser = vi.fn().mockResolvedValue(account);
+    (dbClient as { user: { findUnique: Mock } }).user.findUnique = findUser;
+    return { dbClient, findUser };
+  }
+
+  it('says so when the token is one we signed and its account is gone', async () => {
+    const { refreshToken } = await generateTokens('user-deleted');
+    const { dbClient, findUser } = dbWithoutTheToken(null);
+
+    const result = await handleRefreshToken({ refresh_token: refreshToken }, { dbClient });
+
+    expect(result).toEqual({ success: false, error: 'Account deleted', code: 'account_deleted' });
+    expect(findUser).toHaveBeenCalledWith({ where: { id: 'user-deleted' }, select: { id: true } });
+  });
+
+  it('stays a plain refusal while the account exists (session ended, token revoked)', async () => {
+    const { refreshToken } = await generateTokens('user-1');
+    const { dbClient } = dbWithoutTheToken({ id: 'user-1' });
+
+    const result = await handleRefreshToken({ refresh_token: refreshToken }, { dbClient });
+
+    expect(result).toEqual({ success: false, error: 'Invalid or expired refresh token' });
+  });
+
+  it('never asks about an account for a token we did not sign', async () => {
+    const { dbClient, findUser } = dbWithoutTheToken(null);
+
+    const result = await handleRefreshToken({ refresh_token: 'not-a-jwt' }, { dbClient });
+
+    expect(result).toEqual({ success: false, error: 'Invalid or expired refresh token' });
+    expect(findUser).not.toHaveBeenCalled();
+  });
+
+  it('does not take an access token as proof', async () => {
+    const { accessToken } = await generateTokens('user-deleted');
+    const { dbClient, findUser } = dbWithoutTheToken(null);
+
+    const result = await handleRefreshToken({ refresh_token: accessToken }, { dbClient });
+
+    expect(result.code).toBeUndefined();
+    expect(findUser).not.toHaveBeenCalled();
+  });
+
+  it('propagates a database error from the account lookup (route maps it to 5xx)', async () => {
+    const { refreshToken } = await generateTokens('user-deleted');
+    const dbClient = makeDbClient({ findUnique: vi.fn().mockResolvedValue(null) });
+    (dbClient as { user: { findUnique: Mock } }).user.findUnique = vi
+      .fn()
+      .mockRejectedValue(new Error('connection refused'));
+
+    await expect(
+      handleRefreshToken({ refresh_token: refreshToken }, { dbClient })
+    ).rejects.toThrow('connection refused');
+  });
+});
+
 describe('handleRefreshToken - conditional rotation and reuse grace window', () => {
   it('gives the loser of a race the family current token, without revoking the family', async () => {
     const deleteMany = vi.fn().mockResolvedValue({ count: 1 });

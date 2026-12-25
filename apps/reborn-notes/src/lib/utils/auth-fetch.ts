@@ -1,6 +1,6 @@
 import { API_BASE } from '$lib/utils/api-base';
 import { createAuthFetch } from '@reborn/auth';
-import { sessionExpired } from '$lib/stores/sync-status.store';
+import { accountDeleted, sessionExpired } from '$lib/stores/sync-status.store';
 import { IS_NATIVE } from '$lib/utils/native-client';
 import { persistNativeRefreshToken, readNativeRefreshToken } from '$lib/utils/native-auth-storage';
 import { adoptNativeSessionId } from '$lib/utils/native-session';
@@ -35,5 +35,11 @@ export const authFetch = createAuthFetch({
           .catch(() => {});
       }
     : undefined,
-  onSessionExpired: () => sessionExpired.set(true)
+  onSessionExpired: () => sessionExpired.set(true),
+  // The account was deleted from another device. Still an ended session (so
+  // both flags), but no password brings it back: the banner offers a sign-out.
+  onAccountDeleted: () => {
+    accountDeleted.set(true);
+    sessionExpired.set(true);
+  }
 });

@@ -123,6 +123,7 @@
       "logout_confirm": "Abmelden"
     },
     "use_without_account": "Ohne Konto verwenden",
+    "delete_account_shared_note": "re/notes und re/task teilen sich ein Konto. Wenn Sie es löschen, werden Ihre Daten aus beiden Apps entfernt und die Sitzung auf allen Ihren Geräten beendet.",
     "login": {
       "title": "Anmelden",
       "description": "Willkommen zurück! Geben Sie Ihre Zugangsdaten ein, um fortzufahren.",
@@ -143,6 +144,8 @@
         "session_creation_failed": "Sitzung konnte nicht erstellt werden. Bitte versuchen Sie es erneut"
       },
       "success": "Erfolgreich angemeldet",
+      "notice_password_changed": "Passwort geändert. Melden Sie sich mit Ihrem neuen Passwort an.",
+      "notice_account_deleted": "Ihr Konto wurde zusammen mit allen Daten gelöscht.",
       "progress": {
         "authenticating": "Authentifizierung...",
         "loading_encryption_key": "Verschlüsselungsschlüssel wird geladen...",
@@ -191,7 +194,11 @@
       "error_locked": "Konto vorübergehend gesperrt. Zu viele fehlgeschlagene Versuche. Erneut versuchen in {seconds}s.",
       "error_account_mismatch": "Dieser Benutzername gehört jetzt zu einem anderen Konto. Die Daten auf diesem Gerät stammen vom vorherigen Konto und lassen sich nicht damit zusammenführen. Melden Sie sich ab, um sie von diesem Gerät zu entfernen, und melden Sie sich dann erneut an.",
       "sign_out_button": "Abmelden",
+      "account_deleted_banner": "Dieses Konto wurde gelöscht - klicken Sie, um dieses Gerät abzumelden",
+      "account_deleted_title": "Konto gelöscht",
+      "account_deleted_description": "Dieses Konto wurde zusammen mit allen Daten auf dem Server gelöscht. Was noch auf diesem Gerät gespeichert ist, lässt sich nicht mehr synchronisieren. Melden Sie sich ab, um es von diesem Gerät zu entfernen.",
       "empty_no_data": "Keine Daten verfügbar - Sitzung abgelaufen. Melden Sie sich erneut an, um Ihre Daten zu synchronisieren.",
+      "empty_account_deleted": "Keine Daten verfügbar - dieses Konto wurde gelöscht.",
       "totp_title": "Zwei-Faktor-Verifizierung",
       "totp_description": "Geben Sie den Code aus Ihrer Authenticator-App ein, um die erneute Anmeldung abzuschließen.",
       "totp_label": "2FA-Code",

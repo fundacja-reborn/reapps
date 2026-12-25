@@ -58,6 +58,7 @@
     "conflict_message": "Newer data was detected on the server. Updated data has been downloaded.",
     "conflict_action": "Refresh",
     "session_expired": "Session expired",
+    "account_deleted": "Account deleted",
     "local_only": "Local only"
   },
   "errors": {

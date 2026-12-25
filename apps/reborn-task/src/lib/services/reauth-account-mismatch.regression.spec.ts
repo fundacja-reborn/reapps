@@ -65,8 +65,25 @@ describe('re-auth never adopts a different account', () => {
 
 	it('the banner and the session prompt can sign out', () => {
 		const layout = readFileSync(resolve(SRC, 'routes/+layout.svelte'), 'utf-8');
-		expect(layout.match(/onSignOut=\{\(\) => authOperationsService\.logout\(\)\}/g)).toHaveLength(
-			2
-		);
+		expect(layout.match(/onSignOut=\{signOutOfThisDevice\}/g)).toHaveLength(2);
+		// A full logout, except for a deleted account: nothing is left on the
+		// server to end or to push to, so that one signs out locally.
+		const signOut = between(layout, 'function signOutOfThisDevice()', '// What');
+		expect(signOut).toContain('get(accountDeleted)');
+		expect(signOut).toContain('? authOperationsService.signOutLocally()');
+		expect(signOut).toContain(': authOperationsService.logout()');
+	});
+
+	it('a deleted account shows in the banner, the session prompt and the sync status', () => {
+		const layout = readFileSync(resolve(SRC, 'routes/+layout.svelte'), 'utf-8');
+		expect(layout.match(/accountDeleted=\{\$accountDeleted\}/g)).toHaveLength(2);
+		const authFetch = readFileSync(resolve(SRC, 'lib/utils/auth-fetch.ts'), 'utf-8');
+		const handler = between(authFetch, 'onAccountDeleted: () => {', '});');
+		expect(handler).toContain('accountDeleted.set(true)');
+		expect(handler).toContain('sessionExpired.set(true)');
+		for (const file of ['SyncStatusFooter.svelte', 'SyncStatusIndicator.svelte']) {
+			const indicator = readFileSync(resolve(SRC, 'lib/components/sync', file), 'utf-8');
+			expect(indicator, file).toContain("$t('sync.indicator.account_deleted')");
+		}
 	});
 });

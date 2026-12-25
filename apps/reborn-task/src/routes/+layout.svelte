@@ -9,7 +9,7 @@
 	import { session } from '$lib/stores/auth.store';
 	import { get } from 'svelte/store';
 	import { isOnline } from '$lib/stores/network.store';
-	import { sessionExpired } from '$lib/stores/session-expired.store';
+	import { accountDeleted, sessionExpired } from '$lib/stores/session-expired.store';
 	import { syncService } from '$lib/services/sync.service';
 	import { authOperationsService } from '$lib/services/auth-operations.service';
 	import { SessionExpiredBanner, RequireSessionModal } from '@reborn/ui';
@@ -61,6 +61,14 @@
 	const logger = createLogger('Layout');
 
 	let { children }: { children: Snippet } = $props();
+
+	// "Sign out" in the session dialogs. A deleted account has no session left
+	// to end and no server to push to, so it takes the local-only path.
+	function signOutOfThisDevice(): Promise<void> {
+		return get(accountDeleted)
+			? authOperationsService.signOutLocally()
+			: authOperationsService.logout();
+	}
 
 	// What's new dialog: release notes are filtered by the platform the app runs
 	// on (web, android, ios, macos), resolved once at start-up; the auto-open
@@ -563,18 +571,20 @@
 	     could not get through (UpdatePausedBanner says why). -->
 	<SessionExpiredBanner
 		visible={$sessionExpired && navigator.onLine && !$appUpdateStore.paused}
+		accountDeleted={$accountDeleted}
 		username={$session?.user?.username ?? ''}
 		onReAuth={(password) => authOperationsService.reAuthenticate(password)}
 		onVerifyTotp={(challengeToken, code) =>
 			authOperationsService.verifyTotpForReauth(challengeToken, code)}
-		onSignOut={() => authOperationsService.logout()}
+		onSignOut={signOutOfThisDevice}
 	/>
 	<RequireSessionModal
+		accountDeleted={$accountDeleted}
 		username={$session?.user?.username ?? ''}
 		onReAuth={(password) => authOperationsService.reAuthenticate(password)}
 		onVerifyTotp={(challengeToken, code) =>
 			authOperationsService.verifyTotpForReauth(challengeToken, code)}
-		onSignOut={() => authOperationsService.logout()}
+		onSignOut={signOutOfThisDevice}
 	/>
 	<div class="svelte-app-ready min-h-screen bg-background text-foreground transition-colors">
 		{#if children}

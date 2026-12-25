@@ -58,6 +58,7 @@
     "conflict_message": "Wykryto nowsze dane na serwerze. Pobrano zaktualizowane dane.",
     "conflict_action": "Odśwież",
     "session_expired": "Sesja wygasła",
+    "account_deleted": "Konto usunięte",
     "local_only": "Tylko lokalnie"
   },
   "errors": {

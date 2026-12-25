@@ -13,7 +13,8 @@
 		Input,
 		Button,
 		Alert,
-		AlertDescription
+		AlertDescription,
+		leaveSignInNotice
 	} from '@reborn/ui';
 	import { AlertTriangle, Trash2, Eye, EyeOff } from '@lucide/svelte';
 	import { t } from '$lib/stores/i18n.store';
@@ -76,7 +77,8 @@
 			} else {
 				// The account is gone on the server: sign this device out (tokens,
 				// reminders, local data, hard redirect to login). One path for every
-				// sign-out, see signOutLocally().
+				// sign-out, see signOutLocally(). The sign-in page confirms the deletion.
+				leaveSignInNotice('account_deleted');
 				await authOperationsService.signOutLocally();
 			}
 		} catch (err: unknown) {
@@ -101,6 +103,7 @@
 			<AlertDescription class="space-y-1">
 				<div class="font-semibold">{$t('settings.delete_account.warning_title')}</div>
 				<div>{$t('settings.delete_account.warning_description')}</div>
+				<div>{$t('auth.delete_account_shared_note')}</div>
 			</AlertDescription>
 		</Alert>
 

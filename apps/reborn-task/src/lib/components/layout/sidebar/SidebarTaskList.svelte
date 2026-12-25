@@ -23,7 +23,7 @@
 	import { taskOperationsService } from '$lib/services/task-operations.service';
 	import { trashManagementService } from '$lib/services/trash-management.service';
 	import { t } from '$lib/stores/i18n.store';
-	import { sessionExpired } from '$lib/stores/session-expired.store';
+	import { accountDeleted, sessionExpired } from '$lib/stores/session-expired.store';
 	import { isInitialSync } from '$lib/stores/sync-status.store';
 	import { createLogger } from '@reborn/utils';
 	import { TaskItem, TaskSortButton } from '$lib/components/tasks';
@@ -446,7 +446,9 @@
 					</button>
 				{:else if $sessionExpired}
 					<p class="text-sm text-muted-foreground">
-						{$t('auth.session.empty_no_data')}
+						{$accountDeleted
+							? $t('auth.session.empty_account_deleted')
+							: $t('auth.session.empty_no_data')}
 					</p>
 				{:else if $isInitialSync}
 					<p class="text-sm text-muted-foreground">

@@ -13,6 +13,7 @@
   let {
     loading = false,
     error = null,
+    notice = null,
     initialUsername = '',
     rememberMe = false,
     extra,
@@ -20,6 +21,8 @@
   } = $props<{
     loading?: boolean;
     error?: string | null;
+    /** What brought the user here (password changed, account deleted). */
+    notice?: string | null;
     initialUsername?: string;
     rememberMe?: boolean;
     extra?: Snippet;
@@ -66,6 +69,14 @@
 </script>
 
 <form onsubmit={handleSubmit} class="space-y-6">
+  <!-- The first thing on the page, where the user looks on arrival; an error
+       sits above the button instead (see below). -->
+  {#if notice}
+    <Alert>
+      {notice}
+    </Alert>
+  {/if}
+
   <div class="space-y-1">
     <Label for="username">{$t('auth.login.username_label')}</Label>
     <Input

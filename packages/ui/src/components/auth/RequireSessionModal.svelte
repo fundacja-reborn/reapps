@@ -5,7 +5,8 @@
 
   Same flow as SessionExpiredBanner's modal (password → optional TOTP), but
   the description text is customisable per call site so the user understands
-  which action triggered the prompt.
+  which action triggered the prompt. With `accountDeleted` it is the same
+  sign-out dialog as the banner's (no password can bring that session back).
 -->
 <script lang="ts">
   import ReAuthModal from './ReAuthModal.svelte';
@@ -14,14 +15,20 @@
 
   let {
     username = '',
+    accountDeleted = false,
     onReAuth,
     onVerifyTotp,
     onSignOut
   } = $props<{
     username?: string;
+    /** The session ended because the account was deleted from another device. */
+    accountDeleted?: boolean;
     onReAuth?: (password: string) => Promise<ReAuthResult>;
     onVerifyTotp?: (challengeToken: string, code: string) => Promise<ReAuthResult>;
-    /** Sign out of this device - offered when the username now belongs to another account. */
+    /**
+     * Sign out of this device - offered when the username now belongs to
+     * another account, and when the account was deleted.
+     */
     onSignOut?: () => Promise<void> | void;
   }>();
 
@@ -58,6 +65,7 @@
   bind:open
   {username}
   {description}
+  {accountDeleted}
   onSubmitPassword={onReAuth}
   onSubmitTotp={onVerifyTotp}
   {onSignOut}

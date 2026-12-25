@@ -1,9 +1,10 @@
 <!-- LoginPage.svelte -->
 <script lang="ts">
-  import type { Snippet } from 'svelte';
+  import { onMount, type Snippet } from 'svelte';
   import { t } from 'svelte-i18n';
   import AuthLayout from './AuthLayout.svelte';
   import LoginForm from './LoginForm.svelte';
+  import { clearSignInNotice, readSignInNotice, type SignInNotice } from './sign-in-notice';
   let {
     loading = false,
     error = null,
@@ -32,13 +33,35 @@
     onlocalmode?: () => void;
   }>();
 
+  // Left by the page that signed the user out (password changed, account
+  // deleted): shown above the form until the user acts on this page. Reading
+  // does not remove it, see sign-in-notice.ts.
+  let signInNotice = $state<SignInNotice | null>(null);
+  onMount(() => {
+    signInNotice = readSignInNotice();
+  });
+  const noticeText = $derived(
+    signInNotice === 'password_changed'
+      ? $t('auth.login.notice_password_changed')
+      : signInNotice === 'account_deleted'
+        ? $t('auth.login.notice_account_deleted')
+        : null
+  );
+
   function handleLogin(detail: { username: string; password: string; rememberMe: boolean }) {
+    clearSignInNotice();
     onlogin?.(detail);
   }
 
   function navigateToRegister(event: Event) {
     event.preventDefault();
+    clearSignInNotice();
     onnavigate?.({ url: registerUrl });
+  }
+
+  function useWithoutAccount() {
+    clearSignInNotice();
+    onlocalmode?.();
   }
 </script>
 
@@ -60,7 +83,7 @@
       <button
         type="button"
         class="font-medium text-primary underline underline-offset-4 hover:text-primary/90"
-        onclick={() => onlocalmode?.()}
+        onclick={useWithoutAccount}
       >
         {$t('auth.use_without_account')}
       </button>
@@ -76,6 +99,6 @@
   {themeStorageKey}
 >
   {#snippet children()}
-    <LoginForm {loading} {error} onsubmit={handleLogin} />
+    <LoginForm {loading} {error} notice={noticeText} onsubmit={handleLogin} />
   {/snippet}
 </AuthLayout>

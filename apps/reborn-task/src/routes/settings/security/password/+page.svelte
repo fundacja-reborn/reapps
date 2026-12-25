@@ -5,7 +5,7 @@
 	import { SettingsLayout, Card, CardContent, CardHeader, CardTitle, CardDescription, Label, Input, Button, Alert, AlertDescription } from '@reborn/ui';
 	import { Lock, AlertTriangle, Eye, EyeOff } from '@lucide/svelte';
 	import { t } from '$lib/stores/i18n.store';
-	import { toast } from '@reborn/ui';
+	import { leaveSignInNotice, toast } from '@reborn/ui';
 	import { cryptoManager } from '@reborn/crypto';
 	import { createLogger } from '@reborn/utils';
 
@@ -123,7 +123,9 @@
 
 				// Every session is revoked: sign this device out (tokens, reminders,
 				// local data, hard redirect to login). One path for every sign-out,
-				// see signOutLocally().
+				// see signOutLocally(). The toast goes with this page at the redirect;
+				// the sign-in page repeats the confirmation.
+				leaveSignInNotice('password_changed');
 				await authOperationsService.signOutLocally();
 			}
 		} catch (err: unknown) {

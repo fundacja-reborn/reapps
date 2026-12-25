@@ -928,6 +928,7 @@
     "not_synced": "Not synced yet",
     "click_to_sync": "Click to sync",
     "session_expired": "Session expired",
+    "account_deleted": "Account deleted",
     "re_login": "Log in again",
     "unreadable": {
       "title": "{count, plural, one {# note can't be opened} other {# notes can't be opened}}",

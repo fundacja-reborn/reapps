@@ -38,7 +38,12 @@
   import { SidebarTrigger } from '@reborn/ui/sidebar';
   import { t } from '$lib/stores/i18n.store';
   import { confirmBeforeDelete } from '$lib/stores/app-settings.store';
-  import { sessionExpired, isInitialSync, syncProgress } from '$lib/stores/sync-status.store';
+  import {
+    accountDeleted,
+    sessionExpired,
+    isInitialSync,
+    syncProgress
+  } from '$lib/stores/sync-status.store';
   import { requireActiveSession } from '$lib/utils/require-active-session';
   import { useIsMobile } from '$lib/utils/mediaQuery.svelte';
   import ConfirmDialog from './shared/ConfirmDialog.svelte';
@@ -1407,7 +1412,11 @@
           {:else if isArchive}
             <p class="text-sm text-muted-foreground">{$t('archive.empty')}</p>
           {:else if $sessionExpired}
-            <p class="text-sm text-muted-foreground">{$t('auth.session.empty_no_data')}</p>
+            <p class="text-sm text-muted-foreground">
+              {$accountDeleted
+                ? $t('auth.session.empty_account_deleted')
+                : $t('auth.session.empty_no_data')}
+            </p>
           {:else if $isInitialSync}
             <p class="text-sm text-muted-foreground">{$t('sync_status.initial.title')}</p>
             {#if $syncProgress && $syncProgress.total > 0}

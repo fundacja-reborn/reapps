@@ -58,6 +58,7 @@
     "conflict_message": "Neuere Daten wurden auf dem Server erkannt. Aktualisierte Daten wurden heruntergeladen.",
     "conflict_action": "Aktualisieren",
     "session_expired": "Sitzung abgelaufen",
+    "account_deleted": "Konto gelöscht",
     "local_only": "Nur lokal"
   },
   "errors": {
