@@ -1,5 +1,42 @@
 [
   {
+    "version": "0.67.3",
+    "date": "2026-12-26",
+    "items": [
+      {
+        "id": "0.67.3-task-list-sync-soon",
+        "category": "improved",
+        "apps": [
+          "task"
+        ],
+        "platforms": "all"
+      },
+      {
+        "id": "0.67.3-task-sign-in-lists-not-showing",
+        "category": "fixed",
+        "apps": [
+          "task"
+        ],
+        "platforms": [
+          "android",
+          "ios",
+          "macos"
+        ]
+      },
+      {
+        "id": "0.67.3-task-icon-bar-landscape",
+        "category": "fixed",
+        "apps": [
+          "task"
+        ],
+        "platforms": [
+          "android",
+          "ios"
+        ]
+      }
+    ]
+  },
+  {
     "version": "0.67.2",
     "date": "2026-12-26",
     "items": [
