@@ -1,4 +1,5 @@
 {
+  "0.67.2-server-account-separation": "Ulepszono bezpieczeństwo po stronie serwera: baza danych dodaje teraz własną, niezależną warstwę rozdzielenia kont. Szczegóły są w dokumencie Security Overview w repozytorium (docs/security/security-overview.md, sekcja 4).",
   "0.67.2-task-banner-layout": "Naprawiono banery u góry re/task, takie jak „Sesja wygasła”, które wypychały aplikację poza ekran. Przy widocznym banerze menu konta z „Wyloguj” było na telefonie pod krawędzią ekranu, a na szerokim ekranie góra panelu bocznego była zasłonięta.",
   "0.67.2-task-first-sync-failed": "Naprawiono komunikat „Brak zadań” pokazywany po zalogowaniu, gdy pierwsza synchronizacja nie mogła się zakończyć, na przykład przy słabym połączeniu. Aplikacja pokazuje teraz „Nie udało się jeszcze pobrać Twoich zadań.” i „Spróbuj ponownie”, a status na dole mówi „Błąd synchronizacji” zamiast „Zsynchronizowano”.",
   "0.67.2-notes-first-sync-failed": "Naprawiono komunikat „Brak notatek.” pokazywany po zalogowaniu, gdy pierwsza synchronizacja nie mogła się zakończyć. Lista pokazuje teraz „Nie udało się jeszcze pobrać Twoich notatek.” i „Spróbuj ponownie”.",

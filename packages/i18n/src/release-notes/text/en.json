@@ -1,4 +1,5 @@
 {
+  "0.67.2-server-account-separation": "Improved security on the server side: the database now adds its own, independent layer of separation between accounts. Details are in the Security Overview in the repository (docs/security/security-overview.md, section 4).",
   "0.67.2-task-banner-layout": "Fixed the banners at the top of re/task, such as “Session expired”, pushing the app off the screen. With a banner shown, the account menu with “Logout” was below the edge on a phone, and the top of the side panel was covered on a wide screen.",
   "0.67.2-task-first-sync-failed": "Fixed “No tasks” showing after signing in when the first sync could not finish, for example on a weak connection. The app now says “Your tasks could not be downloaded yet.” with “Try again”, and the status at the bottom says “Sync error” instead of “Synced”.",
   "0.67.2-notes-first-sync-failed": "Fixed “No notes yet.” showing after signing in when the first sync could not finish. The list now says “Your notes could not be downloaded yet.” with “Try again”.",
