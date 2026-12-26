@@ -171,4 +171,42 @@ describe('initial-sync UX - banner + periodic pending (2026-06-28)', () => {
       expect(layout).toMatch(/<PeriodicDuplicatesDialog\b/);
     });
   });
+
+  /**
+   * A first pull that failed (2026-12-26, found with the same case in re/task).
+   * After a sign-in the local database is empty; when the pull then failed, the
+   * note list said "No notes yet" with "Create one", for an account whose notes
+   * were still on the server. The sync indicator did report the error.
+   */
+  describe('NoteList - a first pull that failed is not "No notes yet"', () => {
+    const list = readSource('../NoteList.svelte');
+    const failed = readSource('./FirstSyncFailedState.svelte');
+
+    it('says the notes could not be downloaded, between the first-sync branch and the empty state', () => {
+      const firstSync = list.indexOf('{:else if $isInitialSync}');
+      const failedPull = list.indexOf(
+        '{:else if $syncError && $lastSyncedAt === null && noteIndex.count === 0}'
+      );
+      const empty = list.indexOf("$t('notes.no_notes_short')");
+      expect(firstSync).toBeGreaterThan(-1);
+      // Only on a device that holds no notes at all: with notes on the device
+      // an empty folder is just empty.
+      expect(failedPull).toBeGreaterThan(firstSync);
+      expect(empty).toBeGreaterThan(failedPull);
+      expect(list.slice(failedPull, empty)).toContain('<FirstSyncFailedState />');
+    });
+
+    it('offers the retry: the same pull as the sync indicator, then the store refresh', () => {
+      expect(failed).toContain("$t('sync_status.initial.failed')");
+      expect(failed).toContain("$t('error.retry')");
+      const start = failed.indexOf('function retry()');
+      expect(start).toBeGreaterThan(-1);
+      const body = failed.slice(start, failed.indexOf('</script>'));
+      expect(body).toMatch(
+        /pullFromServer\(\)\s*\.then\(\(synced\) => \(synced \? refreshStoresAfterPull\(\) : undefined\)\)/
+      );
+      // Called without await: it must not leave a rejection unhandled.
+      expect(body).toMatch(/\.catch\(/);
+    });
+  });
 });

@@ -952,6 +952,7 @@
     "initial": {
       "title": "Notizen werden synchronisiert",
       "message": "Das Herunterladen Ihrer verschlüsselten Daten vom Server kann einen Moment dauern.",
+      "failed": "Ihre Notizen konnten noch nicht heruntergeladen werden.",
       "building": "Lokale Datenbank wird aufgebaut",
       "count": "{done} / {total}",
       "building_hint": "Einmalig nach der Anmeldung - danach öffnen sich Ihre Notizen sofort, auch offline."

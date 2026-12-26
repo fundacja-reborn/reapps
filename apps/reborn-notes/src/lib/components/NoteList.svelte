@@ -42,8 +42,12 @@
     accountDeleted,
     sessionExpired,
     isInitialSync,
+    lastSyncedAt,
+    syncError,
     syncProgress
   } from '$lib/stores/sync-status.store';
+  import FirstSyncFailedState from './sync/FirstSyncFailedState.svelte';
+  import { noteIndex } from '$lib/services/note-index.svelte';
   import { requireActiveSession } from '$lib/utils/require-active-session';
   import { useIsMobile } from '$lib/utils/mediaQuery.svelte';
   import ConfirmDialog from './shared/ConfirmDialog.svelte';
@@ -185,7 +189,7 @@
   }: {
     activeFolderName?: string;
     activeSection?: string;
-    /** Current folder ID — used to render a breadcrumb under search results from subfolders. */
+    /** Current folder ID - used to render a breadcrumb under search results from subfolders. */
     activeFolderId?: string | null;
     isTrash?: boolean;
     /** The Archive view: archived notes, with the archived folders listed above them. */
@@ -219,7 +223,7 @@
     /** Subfolder row menu: "New note here" / "New subfolder" for that subfolder. */
     onSubfolderNewNote?: (folderId: string) => void;
     onSubfolderNewSubfolder?: (folderId: string) => void;
-    /** Only provided when we're inside a specific folder — renders the "new subfolder" icon. */
+    /** Only provided when we're inside a specific folder - renders the "new subfolder" icon. */
     onNewSubfolder?: () => void;
     /** Clicking a saved search pinned to the current folder - jumps to the search section. */
     onsavedsearchselect?: (search: SavedSearchDecrypted) => void;
@@ -550,7 +554,7 @@
 
   // Mobile: returning from a note panel to the list also exits selection.
   // Tracks the previous activeNoteId so we only fire on the transition
-  // "note open → list" — not on every render where activeNoteId is null
+  // "note open → list" - not on every render where activeNoteId is null
   // (which would re-fire the moment we *enter* selection mode from the list
   // and immediately undo it).
   let prevActiveNoteIdForSelection: string | null = null;
@@ -593,7 +597,7 @@
     if (selectedIds.has(noteId)) {
       selectedIds.delete(noteId);
       if (selectedIds.size === 0) {
-        // Empty selection naturally exits the mode — symmetric with delete/move that
+        // Empty selection naturally exits the mode - symmetric with delete/move that
         // empties the set.
         selectionMode = false;
         lastAnchorId = null;
@@ -825,7 +829,7 @@
     movingNoteId ? ($notesStore.find((n) => n.id === movingNoteId) ?? null) : null
   );
 
-  // Header button sizing — matches the mobile sidebar header (h-11/h-5) when
+  // Header button sizing - matches the mobile sidebar header (h-11/h-5) when
   // `prominentHeader` is on, smaller (h-9/h-4) for desktop sidebar panes.
   const headerBtnClass = $derived(prominentHeader ? 'h-11 w-11' : 'h-9 w-9');
   const headerIconClass = $derived(prominentHeader ? 'h-5 w-5' : 'h-4 w-4');
@@ -1426,6 +1430,13 @@
                 })}
               </p>
             {/if}
+          {:else if $syncError && $lastSyncedAt === null && noteIndex.count === 0}
+            <!-- The first pull of the session failed, none has succeeded since
+                 and this device holds no notes at all: after a sign-in nothing
+                 came down, so this is not "No notes yet" (the notes are still
+                 on the server). With notes on the device an empty folder is
+                 just empty. -->
+            <FirstSyncFailedState />
           {:else}
             <p class="text-sm text-muted-foreground">{$t('notes.no_notes_short')}</p>
             <button
@@ -1551,7 +1562,7 @@
   }}
 />
 
-<!-- Bulk: move-to-folder picker (bottom sheet on both desktop and mobile —
+<!-- Bulk: move-to-folder picker (bottom sheet on both desktop and mobile -
      no per-item anchor for an absolute desktop popup) -->
 <MoveToFolderMenu
   selection={selectedIds.size > 0
