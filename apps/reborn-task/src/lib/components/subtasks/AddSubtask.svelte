@@ -11,7 +11,7 @@
 	}: {
 		disabled?: boolean;
 		placeholder?: string;
-		onAdd?: (title: string) => void;
+		onAdd?: (title: string) => void | Promise<void>;
 		class?: string;
 	} = $props();
 
@@ -48,7 +48,7 @@
 
 	function handleAdd() {
 		if (newSubtaskTitle.trim()) {
-			onAdd?.(newSubtaskTitle.trim());
+			void onAdd?.(newSubtaskTitle.trim());
 			newSubtaskTitle = '';
 
 			// Reset height and keep focused for adding multiple subtasks
