@@ -2,7 +2,7 @@
   "name": "@reborn-apps/source",
   "version": "0.67.4",
   "license": "AGPL-3.0-only",
-  "packageManager": "pnpm@11.1.2",
+  "packageManager": "pnpm@11.29.1",
   "scripts": {
     "clean": "chmod +x ./scripts/clean-all.sh && ./scripts/clean-all.sh",
     "clean:install": "pnpm clean && pnpm install && pnpm nx reset",
@@ -52,7 +52,7 @@
     "jiti": "2.7.0",
     "jsdom": "29.1.1",
     "jsonc-eslint-parser": "3.3.2",
-    "knip": "6.57.0",
+    "knip": "6.58.0",
     "nx": "22.7.12",
     "playwright-core": "1.66.1",
     "prettier": "3.10.3",
