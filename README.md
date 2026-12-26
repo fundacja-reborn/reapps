@@ -234,9 +234,13 @@ Generate a secret with `openssl rand -base64 48`.
 The apps and the migrations use two database roles:
 
 - `DB_USER` owns the schema. It runs the migrations when the `reborn-task` container starts, and it is the role for backups (`pg_dump`) and `psql`.
-- `DB_APP_USER` is what both apps connect as. It is not a superuser and owns nothing, so PostgreSQL Row Level Security applies to it: the database itself refuses rows of another account, on top of the checks in the application code. The container creates this role at start (after the migrations) and sets its password from `DB_APP_PASSWORD`; changing the password means changing `.env` and restarting.
+- `DB_APP_USER` is what both apps connect as. It is not a superuser and owns nothing, so PostgreSQL Row Level Security applies to it: the database itself refuses rows of another account, on top of the checks in the application code. The container creates this role at start (after the migrations) and sets its password from `DB_APP_PASSWORD`; changing the password means changing `.env` and restarting. The role gets access only to tables that have a row security policy; the policies come with the migrations.
 
 Use a password that needs no URL-encoding (letters, digits, `-`, `_`), or encode it. Leaving `DB_APP_USER` and `DB_APP_PASSWORD` out keeps the previous behaviour: the apps connect as the owner, everything works, Row Level Security does not apply to them, and the server log says so once at start. An existing installation can add the two variables at any time; the role is created on the next start.
+
+Restoring a backup on a server that does not have the `DB_APP_USER` role yet: the `GRANT` lines of the dump report an error, everything else is restored, and the next start of the `reborn-task` container creates the role and its grants again.
+
+Row Level Security guards against a bug in a query, not against someone who controls the server or the database. What it covers and what it does not: [Security Overview](docs/security/security-overview.md), section 4.
 
 Build and start:
 

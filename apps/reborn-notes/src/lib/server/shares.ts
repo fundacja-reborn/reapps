@@ -7,7 +7,6 @@
  *   - Generated slug is unique random output, not derived from user content.
  */
 
-import type { UserDb } from '@reborn/database';
 import { SHARE_SLUG_LENGTH } from '@reborn/types';
 
 /**
@@ -22,22 +21,31 @@ function randomSlug(): string {
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '').slice(0, SHARE_SLUG_LENGTH);
 }
 
+/** Prisma's "unique constraint failed": here, the slug is already taken. */
+function isUniqueViolation(error: unknown): boolean {
+  return (error as { code?: unknown } | null)?.code === 'P2002';
+}
+
 /**
- * Pick a slug that does not collide with an existing row. Retries up to
- * `attempts` times - collisions at 96-bit entropy are statistically impossible
- * but we still guard against UNIQUE constraint races.
+ * Create a share under a fresh random slug. `create` gets the slug and writes
+ * the row; when the database reports the slug as taken, it runs again with
+ * another one, up to `attempts` times in all. Any other error is passed on.
+ *
+ * The unique index decides, not a lookup before the write: Row Level Security
+ * hides the shares of other accounts from this connection, so a lookup could
+ * not see a slug another account holds. A collision at 96 bits of entropy is
+ * statistically impossible either way; this only keeps the rare case from
+ * surfacing as an error.
  */
-export async function generateUniqueShareSlug(
-  db: Pick<UserDb, 'sharedSnapshot'>,
+export async function createWithUniqueShareSlug<T>(
+  create: (slug: string) => Promise<T>,
   attempts = 3
-): Promise<string> {
-  for (let i = 0; i < attempts; i++) {
-    const candidate = randomSlug();
-    const existing = await db.sharedSnapshot.findUnique({
-      where: { slug: candidate },
-      select: { id: true }
-    });
-    if (!existing) return candidate;
+): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await create(randomSlug());
+    } catch (error) {
+      if (attempt >= attempts || !isUniqueViolation(error)) throw error;
+    }
   }
-  throw new Error('Failed to generate unique share slug after retries');
 }

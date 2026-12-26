@@ -1,12 +1,12 @@
 /**
- * Support for the Row Level Security integration suite: a throwaway database
- * with the schema and its policies (from the migrations), the policies still
- * planned for the remaining tables (./planned-policies.sql) and a runtime role
- * that is neither a superuser nor the owner - what the applications connect as.
+ * Support for the Row Level Security integration suites: a throwaway database
+ * with the schema and its policies, both from the migrations alone, and a
+ * runtime role that is neither a superuser nor the owner - what the
+ * applications connect as.
  *
  * `DATABASE_TEST_URL` is an owner (superuser) URL of a PostgreSQL server the
- * suite may create a database and a role on. The suite never touches another
- * database of that server and removes what it created.
+ * suites may create databases and roles on. They never touch another database
+ * of that server and remove what they created.
  */
 import { randomBytes, randomUUID } from 'node:crypto';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
@@ -24,22 +24,23 @@ export const DATABASE_TESTS_REQUIRED = process.env.REQUIRE_DATABASE_TESTS === '1
 
 const here = dirname(fileURLToPath(import.meta.url));
 const MIGRATIONS_DIR = resolve(here, '../../prisma/migrations');
-const PLANNED_POLICIES = join(here, 'planned-policies.sql');
 
-export interface TestDatabase {
+/** A database of its own on the test server, still empty. */
+export interface EmptyDatabase {
   /** Owner URL of the throwaway database: seeding and ground truth. */
   ownerUrl: string;
-  /** Runtime role URL: what the code under test connects with. */
-  appUrl: string;
-  /** Name of the runtime role. */
-  appRole: string;
   /** The same server and database as `ownerUrl`, as another role. */
   urlFor(role: string, password: string): string;
   /** Roles a test created on the server; dropped together with the database. */
   extraRoles: string[];
-  /** Tables the migrations alone put under row security, before the planned policies. */
-  securedByMigrations: string[];
   drop(): Promise<void>;
+}
+
+export interface TestDatabase extends EmptyDatabase {
+  /** Runtime role URL: what the code under test connects with. */
+  appUrl: string;
+  /** Name of the runtime role. */
+  appRole: string;
 }
 
 function withDatabase(url: string, database: string, user?: string, password?: string): string {
@@ -58,14 +59,13 @@ function migrationFiles(): string[] {
     .map((entry) => join(MIGRATIONS_DIR, entry, 'migration.sql'));
 }
 
-export async function createTestDatabase(): Promise<TestDatabase> {
+/** A name no other run of the suites uses, for a database or a role. */
+export const uniqueName = (prefix: string) => `${prefix}_${randomBytes(6).toString('hex')}`;
+
+export async function createEmptyDatabase(): Promise<EmptyDatabase> {
   if (!DATABASE_TEST_URL) throw new Error('DATABASE_TEST_URL is not set');
   const serverUrl = DATABASE_TEST_URL;
-
-  const suffix = randomBytes(6).toString('hex');
-  const database = `reborn_rls_test_${suffix}`;
-  const appRole = `reapps_test_${suffix}`;
-  const appPassword = randomBytes(12).toString('hex');
+  const database = uniqueName('reborn_rls_test');
   const extraRoles: string[] = [];
 
   const admin = new pg.Client({ connectionString: serverUrl });
@@ -76,36 +76,10 @@ export async function createTestDatabase(): Promise<TestDatabase> {
     await admin.end();
   }
 
-  const ownerUrl = withDatabase(serverUrl, database);
-  const appUrl = withDatabase(serverUrl, database, appRole, appPassword);
-  const owner = new pg.Client({ connectionString: ownerUrl });
-  await owner.connect();
-  let securedByMigrations: string[];
-  try {
-    for (const file of migrationFiles()) {
-      await owner.query(readFileSync(file, 'utf8'));
-    }
-    const secured = await owner.query<{ relname: string }>(
-      `SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-       WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relrowsecurity
-         AND EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid = c.oid)
-       ORDER BY c.relname`
-    );
-    securedByMigrations = secured.rows.map((row) => row.relname);
-    await owner.query(readFileSync(PLANNED_POLICIES, 'utf8'));
-  } finally {
-    await owner.end();
-  }
-  // The runtime role is set up the way a deployment does it: after the migrations.
-  await provisionAppRole({ ownerUrl, appUrl });
-
   return {
-    ownerUrl,
-    appUrl,
-    appRole,
+    ownerUrl: withDatabase(serverUrl, database),
     urlFor: (role, password) => withDatabase(serverUrl, database, role, password),
     extraRoles,
-    securedByMigrations,
     async drop() {
       const cleanup = new pg.Client({ connectionString: serverUrl });
       await cleanup.connect();
@@ -113,7 +87,7 @@ export async function createTestDatabase(): Promise<TestDatabase> {
         await cleanup.query(
           `DROP DATABASE IF EXISTS ${cleanup.escapeIdentifier(database)} WITH (FORCE)`
         );
-        for (const role of [appRole, ...extraRoles]) {
+        for (const role of extraRoles) {
           await cleanup.query(`DROP ROLE IF EXISTS ${cleanup.escapeIdentifier(role)}`);
         }
       } finally {
@@ -121,6 +95,62 @@ export async function createTestDatabase(): Promise<TestDatabase> {
       }
     }
   };
+}
+
+/**
+ * A database the way a deployment builds it: the migrations (schema, row
+ * security and policies), then the runtime role.
+ */
+export async function createTestDatabase(): Promise<TestDatabase> {
+  const database = await createEmptyDatabase();
+  const appRole = uniqueName('reapps_test');
+  const appUrl = database.urlFor(appRole, randomBytes(12).toString('hex'));
+  database.extraRoles.push(appRole);
+
+  const owner = new pg.Client({ connectionString: database.ownerUrl });
+  await owner.connect();
+  try {
+    for (const file of migrationFiles()) {
+      await owner.query(readFileSync(file, 'utf8'));
+    }
+  } finally {
+    await owner.end();
+  }
+  await provisionAppRole({ ownerUrl: database.ownerUrl, appUrl });
+
+  return { ...database, appUrl, appRole };
+}
+
+/** Row security state of every application table, read as the owner. */
+export function readTableSecurity(owner: PrismaClient) {
+  return owner.$queryRaw<{ relname: string; relrowsecurity: boolean; policies: number }[]>`
+    SELECT c.relname, c.relrowsecurity,
+           (SELECT count(*)::int FROM pg_policy p WHERE p.polrelid = c.oid) AS policies
+    FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relname <> '_prisma_migrations'
+    ORDER BY c.relname`;
+}
+
+/** What the role of this connection is allowed to be. */
+export async function readCurrentRole(client: PrismaClient) {
+  const [role] = await client.$queryRaw<
+    { name: string; rolsuper: boolean; rolbypassrls: boolean; owned: number }[]
+  >`
+    SELECT current_user::text AS name, r.rolsuper, r.rolbypassrls,
+           (SELECT count(*)::int FROM pg_class c WHERE c.relowner = r.oid) AS owned
+    FROM pg_roles r WHERE r.rolname = current_user`;
+  return role;
+}
+
+/** Tables `role` may read although they are not under row security. */
+export async function readGrantsWithoutRowSecurity(owner: PrismaClient, role: string) {
+  const rows = await owner.$queryRaw<{ relname: string }[]>`
+    SELECT c.relname
+    FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'public' AND c.relkind = 'r' AND NOT c.relrowsecurity
+      AND has_table_privilege(${role}, c.oid, 'SELECT, INSERT, UPDATE, DELETE')
+    ORDER BY c.relname`;
+  return rows.map((row) => row.relname);
 }
 
 /** SQLSTATE of a database refusal, from both shapes Prisma 7 gives it. */
@@ -141,22 +171,6 @@ export async function rejection(fn: () => Promise<unknown>): Promise<unknown> {
   }
   throw new Error('Expected the operation to be rejected, but it resolved');
 }
-
-/**
- * Tables whose policies a migration already ships (the content tables). The
- * rest gets them from ./planned-policies.sql until the next migration.
- */
-export const TABLES_SECURED_BY_MIGRATIONS = [
-  'Folder',
-  'Note',
-  'NoteVersion',
-  'SavedSearch',
-  'SubTask',
-  'Tag',
-  'Task',
-  'TaskList',
-  'UserSettings'
-] as const;
 
 export const MODELS = [
   'user',

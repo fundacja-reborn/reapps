@@ -1,7 +1,6 @@
 /**
  * Integration suite on a real PostgreSQL: the scoped clients of ../scoped.ts
- * against the Row Level Security policies - those the migrations ship (the
- * content tables) and those still planned (./planned-policies.sql).
+ * against the Row Level Security policies the migrations ship.
  *
  * It answers two questions the mocked specs cannot: does the context a scoped
  * client declares reach the database for every kind of operation, and does the
@@ -19,7 +18,6 @@ import {
   DATABASE_TEST_URL,
   DATABASE_TESTS_REQUIRED,
   MODELS,
-  TABLES_SECURED_BY_MIGRATIONS,
   belongsTo,
   createTestDatabase,
   future,
@@ -27,6 +25,9 @@ import {
   ownedBy,
   past,
   prismaCode,
+  readCurrentRole,
+  readGrantsWithoutRowSecurity,
+  readTableSecurity,
   rejection,
   seedAccount,
   sqlState,
@@ -78,13 +79,7 @@ describe.skipIf(!DATABASE_TEST_URL)('scoped clients under Row Level Security', (
 
   describe('the runtime role and the schema', () => {
     it('is neither a superuser nor exempt from row security, and owns nothing', async () => {
-      const [role] = await plain.$queryRaw<
-        { name: string; rolsuper: boolean; rolbypassrls: boolean; owned: number }[]
-      >`
-        SELECT current_user::text AS name, r.rolsuper, r.rolbypassrls,
-               (SELECT count(*)::int FROM pg_class c WHERE c.relowner = r.oid) AS owned
-        FROM pg_roles r WHERE r.rolname = current_user`;
-      expect(role).toEqual({
+      expect(await readCurrentRole(plain)).toEqual({
         name: database.appRole,
         rolsuper: false,
         rolbypassrls: false,
@@ -99,21 +94,16 @@ describe.skipIf(!DATABASE_TEST_URL)('scoped clients under Row Level Security', (
     });
 
     it('has row security and at least one policy on every table', async () => {
-      const tables = await owner.$queryRaw<
-        { relname: string; relrowsecurity: boolean; policies: number }[]
-      >`
-        SELECT c.relname, c.relrowsecurity,
-               (SELECT count(*)::int FROM pg_policy p WHERE p.polrelid = c.oid) AS policies
-        FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-        WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relname <> '_prisma_migrations'`;
+      // The database of this suite holds nothing but the migrations.
+      const tables = await readTableSecurity(owner);
       expect(tables).toHaveLength(MODELS.length);
       expect(
         tables.filter((t) => !t.relrowsecurity || t.policies === 0).map((t) => t.relname)
       ).toEqual([]);
     });
 
-    it('gets the policies of the content tables from the migrations, not from the planned file', () => {
-      expect(database.securedByMigrations).toEqual([...TABLES_SECURED_BY_MIGRATIONS]);
+    it('gives the runtime role no table that is outside row security', async () => {
+      expect(await readGrantsWithoutRowSecurity(owner, database.appRole)).toEqual([]);
     });
   });
 
@@ -178,25 +168,81 @@ describe.skipIf(!DATABASE_TEST_URL)('scoped clients under Row Level Security', (
       });
     });
 
-    it('grants a table added later only when it runs again, and never the migrations table', async () => {
+    it('grants only tables that have a policy, and never the migrations table', async () => {
       const role = newRole();
       const secret = password();
       const appUrl = database.urlFor(role, secret);
-      await provisionAppRole({ ownerUrl: database.ownerUrl, appUrl });
+      const provision = async () => {
+        const result = await provisionAppRole({ ownerUrl: database.ownerUrl, appUrl });
+        if (result.status !== 'provisioned') throw new Error('expected the role to be provisioned');
+        return result;
+      };
       const can = async (table: string) =>
         (
           await owner.$queryRaw<{ ok: boolean }[]>`
             SELECT has_table_privilege(${role}, ${`public."${table}"`}, 'SELECT') AS ok`
         )[0].ok;
 
+      const first = await provision();
+      expect(first.tables).toHaveLength(MODELS.length);
+      expect(first.withheld).toEqual([]);
+      expect(first.unprotected).toEqual([]);
+
       await owner.$executeRawUnsafe('CREATE TABLE "_prisma_migrations" (id text PRIMARY KEY)');
       await owner.$executeRawUnsafe('CREATE TABLE "LaterTable" (id text PRIMARY KEY)');
       try {
+        // A new table nobody wrote a policy for: out of reach, and reported.
+        const messages: string[] = [];
+        const withheld = await provisionAppRole({
+          ownerUrl: database.ownerUrl,
+          appUrl,
+          log: (message) => messages.push(message)
+        });
+        expect(withheld).toMatchObject({ withheld: ['LaterTable'], unprotected: [] });
+        expect(messages.join('\n')).toContain('without a row security policy: LaterTable');
         expect(await can('LaterTable')).toBe(false);
-        await provisionAppRole({ ownerUrl: database.ownerUrl, appUrl });
-        expect(await can('LaterTable')).toBe(true);
         expect(await can('_prisma_migrations')).toBe(false);
         expect(await can('Note')).toBe(true);
+
+        // Row security on, still no policy: with access every read would come
+        // back empty. It stays out of reach, so the query fails instead.
+        await owner.$executeRawUnsafe('ALTER TABLE "LaterTable" ENABLE ROW LEVEL SECURITY');
+        expect((await provision()).withheld).toEqual(['LaterTable']);
+        expect(await can('LaterTable')).toBe(false);
+        const asRole = new PrismaClient({ adapter: new PrismaPg({ connectionString: appUrl }) });
+        try {
+          const refused = await rejection(() =>
+            asRole.$queryRawUnsafe('SELECT id FROM "LaterTable"')
+          );
+          expect(sqlState(refused)).toBe(REFUSED);
+        } finally {
+          await asRole.$disconnect();
+        }
+
+        // With a policy the table is reachable, and nothing is reported.
+        await owner.$executeRawUnsafe(
+          'CREATE POLICY later_table_all ON "LaterTable" USING (true) WITH CHECK (true)'
+        );
+        const protectedTable = await provision();
+        expect(protectedTable.withheld).toEqual([]);
+        expect(protectedTable.unprotected).toEqual([]);
+        expect(protectedTable.tables).toContain('LaterTable');
+        expect(await can('LaterTable')).toBe(true);
+
+        // Switched off by hand while it has a policy: the documented way to take
+        // one table out. It keeps its access (a restart must not turn that step
+        // into an outage) and is reported as unprotected.
+        await owner.$executeRawUnsafe('ALTER TABLE "LaterTable" DISABLE ROW LEVEL SECURITY');
+        const switchedOff = await provision();
+        expect(switchedOff.unprotected).toEqual(['LaterTable']);
+        expect(switchedOff.withheld).toEqual([]);
+        expect(await can('LaterTable')).toBe(true);
+
+        // The policy is gone: so is the access.
+        await owner.$executeRawUnsafe('DROP POLICY later_table_all ON "LaterTable"');
+        expect((await provision()).withheld).toEqual(['LaterTable']);
+        expect(await can('LaterTable')).toBe(false);
+        expect(await can('_prisma_migrations')).toBe(false);
       } finally {
         await owner.$executeRawUnsafe('DROP TABLE "LaterTable"');
         await owner.$executeRawUnsafe('DROP TABLE "_prisma_migrations"');

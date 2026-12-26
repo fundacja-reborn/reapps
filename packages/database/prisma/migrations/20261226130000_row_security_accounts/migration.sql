@@ -1,17 +1,27 @@
--- Row Level Security: the policies of the tables that no migration covers yet
--- (account, sessions, shares, push).
+-- Row Level Security, part 2 of 2: the policies of the account, session, share
+-- and push tables. With this migration every application table has row security
+-- and at least one policy; the context function they call (reapps_ctx) came with
+-- part 1 (20261226120000_row_security_content).
 --
--- PLANNED, NOT APPLIED: the content tables got their policies, and the functions
--- these policies call (reapps_ctx), with the migration
--- 20261226120000_row_security_content. The integration suite in this directory
--- applies the migrations and then this file to its own throwaway database, so the
--- contexts the applications declare (forUser, forLogin, forRefreshToken,
--- forShareSlug, forJob in ../scoped.ts) are tested against the policies of all
--- tables. These policies ship as a migration in the next step; this file then
--- goes away.
+-- Most rows here belong to one account, like the content tables. Four paths have
+-- no signed-in account yet or work across accounts, so they get a narrow policy
+-- of their own instead of a role that bypasses row security:
+--   login          sign-in and registration: the one account with that name
+--   refresh_token  refresh and sign-out: the one row of the presented token
+--   share_slug     public read of a share: the one row with that slug
+--   job            push delivery (push tables) and lazy cleanup (expired rows only)
+-- The applications declare these contexts in packages/database/src/scoped.ts.
+--
+-- The policies use only what the server already sees (ids, the account name, the
+-- token, the slug, timestamps): nothing here reads or needs user content.
 --
 -- No role names here: a policy without TO applies to every role that is neither
--- the table owner nor a superuser. Roles and grants are provisioned separately.
+-- the table owner nor a superuser. The runtime role and its grants are set up
+-- after the migrations (packages/database/src/provision-role.ts), and from this
+-- point on it is granted only tables that have a policy.
+--
+-- To take one table out again: ALTER TABLE "<table>" DISABLE ROW LEVEL SECURITY;
+-- (the policies stay, so the runtime role keeps its access to the table).
 
 ALTER TABLE "User" ENABLE ROW LEVEL SECURITY;
 CREATE POLICY user_owner ON "User" FOR ALL

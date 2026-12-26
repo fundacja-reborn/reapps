@@ -2,7 +2,7 @@ import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { createLogger } from '@reborn/utils';
 import { verifyToken } from '@reborn/auth/server';
-import { forUser } from '@reborn/database';
+import { forUser, isRowSecurityDenied } from '@reborn/database';
 import { validateBody, schemas } from '@reborn/types';
 import { notificationLimiter } from '$lib/server/rate-limit';
 
@@ -65,44 +65,55 @@ export const POST: RequestHandler = async ({ request }) => {
 			return json({ success: false, error: 'Forbidden' }, { status: 403 });
 		}
 
-		await db.transaction(async (tx) => {
-			// Upsert by endpoint (same browser may re-subscribe)
-			await tx.userWebPushSubscription.upsert({
-				where: { endpoint },
-				create: {
-					user_id: userId,
-					endpoint,
-					keys_encrypted: JSON.stringify(keys),
-					device_info_encrypted: device_info_encrypted ?? null,
-					is_active: true
-				},
-				update: {
-					keys_encrypted: JSON.stringify(keys),
-					device_info_encrypted: device_info_encrypted ?? null,
-					is_active: true
+		try {
+			await db.transaction(async (tx) => {
+				// Upsert by endpoint (same browser may re-subscribe)
+				await tx.userWebPushSubscription.upsert({
+					where: { endpoint },
+					create: {
+						user_id: userId,
+						endpoint,
+						keys_encrypted: JSON.stringify(keys),
+						device_info_encrypted: device_info_encrypted ?? null,
+						is_active: true
+					},
+					update: {
+						keys_encrypted: JSON.stringify(keys),
+						device_info_encrypted: device_info_encrypted ?? null,
+						is_active: true
+					}
+				});
+
+				// Keep the newest MAX_ACTIVE_SUBSCRIPTIONS_PER_USER; the row just
+				// saved is the newest (`last_used_at` is @updatedAt). The rest go
+				// inactive with their pending schedule, like DELETE below.
+				const surplus = await tx.userWebPushSubscription.findMany({
+					where: { user_id: userId, is_active: true },
+					orderBy: [{ last_used_at: 'desc' }, { id: 'asc' }],
+					skip: MAX_ACTIVE_SUBSCRIPTIONS_PER_USER,
+					select: { id: true }
+				});
+				if (surplus.length > 0) {
+					const ids = surplus.map((sub) => sub.id);
+					await tx.userWebPushSubscription.updateMany({
+						where: { id: { in: ids }, user_id: userId },
+						data: { is_active: false }
+					});
+					await tx.pushSchedule.deleteMany({
+						where: { subscription_id: { in: ids }, user_id: userId, sent_at: null }
+					});
 				}
 			});
-
-			// Keep the newest MAX_ACTIVE_SUBSCRIPTIONS_PER_USER; the row just
-			// saved is the newest (`last_used_at` is @updatedAt). The rest go
-			// inactive with their pending schedule, like DELETE below.
-			const surplus = await tx.userWebPushSubscription.findMany({
-				where: { user_id: userId, is_active: true },
-				orderBy: [{ last_used_at: 'desc' }, { id: 'asc' }],
-				skip: MAX_ACTIVE_SUBSCRIPTIONS_PER_USER,
-				select: { id: true }
-			});
-			if (surplus.length > 0) {
-				const ids = surplus.map((sub) => sub.id);
-				await tx.userWebPushSubscription.updateMany({
-					where: { id: { in: ids }, user_id: userId },
-					data: { is_active: false }
-				});
-				await tx.pushSchedule.deleteMany({
-					where: { subscription_id: { in: ids }, user_id: userId, sent_at: null }
-				});
+		} catch (error) {
+			// Row Level Security hides a subscription of another account from the
+			// lookup above (two accounts in one browser share an endpoint), so the
+			// upsert reaches that row and the database refuses the write. Nothing
+			// else in this transaction can be refused: the rest touches own rows.
+			if (isRowSecurityDenied(error)) {
+				return json({ success: false, error: 'Forbidden' }, { status: 403 });
 			}
-		});
+			throw error;
+		}
 
 		return json({ success: true });
 	} catch (error: unknown) {
