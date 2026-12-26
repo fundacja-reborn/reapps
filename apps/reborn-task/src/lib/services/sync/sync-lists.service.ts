@@ -1,5 +1,6 @@
 import { SyncBaseService } from './sync-base.service';
 import { ensureOperationOk } from './operation-error';
+import { listsMissingOnServer } from './remote-list-deletion';
 import { listStore } from '@reborn/storage';
 import { cryptoManager } from '@reborn/crypto';
 import type { ListEncrypted, StorageOfflineOperation } from '@reborn/types';
@@ -11,8 +12,34 @@ import { get } from 'svelte/store';
  * Service responsible for syncing task lists
  */
 export class SyncListsService extends SyncBaseService {
+	/**
+	 * Lists the last pull found on this device but not on the server: deleted
+	 * on another device. syncLists() only names them; the orchestrator drops
+	 * them after the task pull has said what became of their tasks (see
+	 * remote-list-deletion.ts).
+	 */
+	private missingOnServer: string[] = [];
+
 	constructor() {
 		super('SyncListsService');
+	}
+
+	/** The lists the last pull found missing on the server; reading clears them. */
+	takeListsMissingOnServer(): string[] {
+		const ids = this.missingOnServer;
+		this.missingOnServer = [];
+		return ids;
+	}
+
+	/** Lists with an operation still in the offline queue (anything not completed). */
+	private async listIdsWithPendingOps(): Promise<Set<string>> {
+		const { offlineOperationsStore } = await import('@reborn/storage');
+		const ops = await offlineOperationsStore.getAll();
+		return new Set(
+			ops
+				.filter((op) => op.entityType === 'task_list' && op.status !== 'completed')
+				.map((op) => op.entityId)
+		);
 	}
 
 	/**
@@ -33,7 +60,17 @@ export class SyncListsService extends SyncBaseService {
 	async syncLists(): Promise<number> {
 		let serverUpdates = 0;
 		this.beginPull();
+		this.missingOnServer = [];
 		try {
+			// Taken before the request: a list created and pushed while it is
+			// in flight is missing from the answer only because the server
+			// answered first, and must not count as deleted there.
+			const syncedBeforePull = new Set(
+				(await listStore.getAll())
+					.filter((list) => list.sync_status === 'synced')
+					.map((list) => list.id)
+			);
+
 			// Fetch lists from server
 			const response = await this.apiClient.get<ListEncrypted[]>('tasklists');
 
@@ -92,6 +129,26 @@ export class SyncListsService extends SyncBaseService {
 				} catch (error: unknown) {
 					this.logger.error(`Failed to save list ${list.id}:`, error);
 				}
+			}
+
+			// The answer is the account's full set of live lists (never empty
+			// here), so a synced local list that is not in it was deleted on
+			// another device. Named only; see takeListsMissingOnServer().
+			try {
+				this.missingOnServer = listsMissingOnServer({
+					localLists: await listStore.getAll(),
+					serverListIds: new Set(lists.map((list) => list.id)),
+					syncedBeforePull,
+					listIdsWithPendingOps: await this.listIdsWithPendingOps()
+				});
+				if (this.missingOnServer.length > 0) {
+					this.logger.info(
+						`${this.missingOnServer.length} local lists are no longer on the server`
+					);
+				}
+			} catch (error: unknown) {
+				this.missingOnServer = [];
+				this.logger.error('Failed to compare local lists with the server:', error);
 			}
 
 			// Load lists into the store after sync
@@ -219,6 +276,14 @@ export class SyncListsService extends SyncBaseService {
 				const deleteResponse = deleteBody
 					? await this.apiClient.delete(`tasklists/${listData.id}`, deleteBody)
 					: await this.apiClient.delete(`tasklists/${listData.id}`);
+
+				// Already gone on the server (another device deleted it first):
+				// nothing is left to delete, like a task that is already deleted
+				// there. Without this the operation was retried for ever.
+				if (!deleteResponse.success && deleteResponse.status === 404) {
+					this.logger.debug(`List ${listData.id} is already deleted on the server`);
+					break;
+				}
 
 				ensureOperationOk(deleteResponse, `DELETE /api/tasklists/${listData.id}`);
 				break;

@@ -9,6 +9,7 @@ import { SyncTasksService } from './sync-tasks.service';
 import { SyncSubtasksService } from './sync-subtasks.service';
 import { SyncOfflineService } from './sync-offline.service';
 import { PermanentOperationError } from './operation-error';
+import { planRemoteListDeletion } from './remote-list-deletion';
 import { connectivityStore, checkOnline } from '$lib/stores/connectivity.store';
 import { isNetworkError } from '$lib/stores/network.store';
 import { refreshSyncErrors } from '$lib/stores/sync-errors.store';
@@ -361,6 +362,8 @@ class SyncService {
 			// Sync subtasks with retry
 			await this.subtasksService.retryWithBackoff(() => this.subtasksService.syncSubtasks());
 
+			await this.dropListsDeletedElsewhere();
+
 			// Refresh task counts after sync
 			taskCounts.refresh();
 
@@ -415,6 +418,84 @@ class SyncService {
 			// Don't re-throw - let the app work offline
 		} finally {
 			this.isSyncing = false;
+		}
+	}
+
+	/**
+	 * Drop the lists another device deleted, with the tasks the server deleted
+	 * along with them. Runs after the list, task and subtask pulls of one sync.
+	 *
+	 * The list pull names the lists the server no longer has; the task pull
+	 * says what the server did with their tasks. Without both nothing is
+	 * dropped: a failed pull leaves this for the next sync. A list goes only
+	 * once no local task points at it any more, so a task the server has not
+	 * seen (added here while the list was being deleted elsewhere) keeps its
+	 * list and stays visible. The rules are in remote-list-deletion.ts.
+	 */
+	private async dropListsDeletedElsewhere(): Promise<void> {
+		const listIds = this.listsService.takeListsMissingOnServer();
+		const pulled = this.tasksService.takePulledTasks();
+		if (listIds.length === 0) return;
+		if (!pulled || this.anyPullFailed()) {
+			logger.info('Lists deleted on another device are kept until a complete pull');
+			return;
+		}
+
+		try {
+			const { offlineOperationsStore } = await import('@reborn/storage');
+			const taskIdsWithPendingOps = new Set(
+				(await offlineOperationsStore.getAll())
+					.filter((op) => op.entityType === 'task' && op.status !== 'completed')
+					.map((op) => op.entityId)
+			);
+			const serverTaskListIds = new Map<string, string>();
+			for (const [id, task] of pulled.byId) serverTaskListIds.set(id, task.task_list_id);
+
+			const plan = planRemoteListDeletion({
+				listIds,
+				localTasks: await taskStore.getAll(),
+				serverTaskListIds,
+				syncedBeforePull: pulled.syncedBeforePull,
+				taskIdsWithPendingOps
+			});
+
+			const moved = plan.adoptTaskIds.flatMap((id) => {
+				const task = pulled.byId.get(id);
+				return task ? [task] : [];
+			});
+			if (moved.length > 0) await this.tasksService.adoptServerTasks(moved);
+
+			if (plan.removeTaskIds.length > 0) {
+				for (const taskId of plan.removeTaskIds) {
+					const subtasks = await subtaskStore.query('task_id', taskId);
+					if (subtasks.length > 0) await subtaskStore.deleteMany(subtasks.map((s) => s.id));
+				}
+				await taskStore.deleteMany(plan.removeTaskIds);
+			}
+
+			// Read again instead of trusting the plan: a save that was skipped
+			// (shadow indexes not derivable) leaves its task on the list.
+			let droppedLists = 0;
+			for (const listId of listIds) {
+				const stillThere = await taskStore.query('task_list_id', listId);
+				if (stillThere.length > 0) {
+					logger.info(`List ${listId} is gone on the server but still holds local tasks - kept`);
+					continue;
+				}
+				await listStore.delete(listId);
+				droppedLists++;
+			}
+
+			if (droppedLists > 0) {
+				const { taskListStore } = await import('$lib/stores/decrypted-lists.store');
+				await taskListStore.loadLists();
+			}
+			logger.info(
+				`Lists deleted on another device: dropped ${droppedLists} of ${listIds.length}, ` +
+					`${plan.removeTaskIds.length} tasks removed, ${moved.length} tasks moved`
+			);
+		} catch (error: unknown) {
+			logger.error('Failed to drop lists deleted on another device:', error);
 		}
 	}
 
@@ -475,6 +556,8 @@ class SyncService {
 				this.tasksService.syncTasks()
 			);
 			await this.subtasksService.retryWithBackoff(() => this.subtasksService.syncSubtasks());
+
+			await this.dropListsDeletedElsewhere();
 
 			// Refresh task counts and title index
 			taskCounts.refresh();

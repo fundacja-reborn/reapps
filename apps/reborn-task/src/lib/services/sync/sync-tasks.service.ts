@@ -8,12 +8,36 @@ import type {
 	StorageOfflineOperation
 } from '@reborn/types';
 
+/** Every task of the account on the server at the time of a pull. */
+export interface PulledTasks {
+	/** Live and trashed tasks by id. */
+	byId: Map<string, TaskEncrypted>;
+	/** Ids of the local tasks that were synced before the pull started. */
+	syncedBeforePull: Set<string>;
+}
+
 /**
  * Service responsible for syncing tasks
  */
 export class SyncTasksService extends SyncBaseService {
+	/**
+	 * What the last task pull learned, when both of its requests (live tasks
+	 * and trash) brought their full sets: every task the account has on the
+	 * server, and the local tasks that were synced before the pull started.
+	 * Read by the orchestrator to settle the tasks of a list deleted on
+	 * another device (see remote-list-deletion.ts).
+	 */
+	private pulled: PulledTasks | null = null;
+
 	constructor() {
 		super('SyncTasksService');
+	}
+
+	/** The result of the last complete task pull, or null; reading clears it. */
+	takePulledTasks(): PulledTasks | null {
+		const pulled = this.pulled;
+		this.pulled = null;
+		return pulled;
 	}
 
 	/**
@@ -34,6 +58,7 @@ export class SyncTasksService extends SyncBaseService {
 	async syncTasks(): Promise<number> {
 		let serverUpdates = 0;
 		this.beginPull();
+		this.pulled = null;
 		try {
 			// First, get pending delete operations to avoid re-creating deleted tasks
 			const pendingDeletes = await this.getPendingDeleteOperations();
@@ -47,6 +72,12 @@ export class SyncTasksService extends SyncBaseService {
 			const allLocalTasks = await taskStore.getAll();
 			const locallyDeletedTaskIds = new Set(
 				allLocalTasks.filter((task) => task.deleted_at !== null).map((task) => task.id)
+			);
+			// Taken before the request, for takePulledTasks(): a task created and
+			// pushed while it is in flight is missing from the answer only
+			// because the server answered first.
+			const syncedBeforePull = new Set(
+				allLocalTasks.filter((task) => task.sync_status === 'synced').map((task) => task.id)
 			);
 			this.logger.debug(
 				`Found ${locallyDeletedTaskIds.size} locally deleted tasks to preserve during sync`
@@ -214,7 +245,16 @@ export class SyncTasksService extends SyncBaseService {
 			}
 
 			// Also sync deleted tasks (for trash)
-			await this.syncDeletedTasks();
+			const deletedTasks = await this.syncDeletedTasks();
+
+			// Both answers are full sets, so together they are every task the
+			// account has on the server. Kept only when both arrived.
+			if (Array.isArray(response.data) && deletedTasks) {
+				const byId = new Map<string, TaskEncrypted>();
+				for (const task of deletedTasks) byId.set(task.id, task);
+				for (const task of tasks) byId.set(task.id, task);
+				this.pulled = { byId, syncedBeforePull };
+			}
 		} catch (error: unknown) {
 			this.logger.error('Failed to sync tasks:', error);
 			// Don't throw - partial sync is better than no sync
@@ -354,8 +394,10 @@ export class SyncTasksService extends SyncBaseService {
 
 	/**
 	 * Sync deleted tasks from server (for trash view)
+	 * @returns The deleted tasks the server sent, or null when the request
+	 * failed or brought no array (then nothing is known about the trash).
 	 */
-	async syncDeletedTasks(): Promise<void> {
+	async syncDeletedTasks(): Promise<TaskEncrypted[] | null> {
 		try {
 			// First, get pending delete operations to avoid re-creating deleted tasks
 			const pendingDeletes = await this.getPendingDeleteOperations();
@@ -373,7 +415,7 @@ export class SyncTasksService extends SyncBaseService {
 			const response = await this.apiClient.get<TaskEncrypted[]>('tasks?include_deleted=true');
 
 			this.handleApiError(response, 'deleted tasks');
-			if (!response.success) return;
+			if (!response.success) return null;
 
 			// Handle empty or null data
 			const deletedTasks = response.data || [];
@@ -442,9 +484,11 @@ export class SyncTasksService extends SyncBaseService {
 					this.logger.error(`Failed to save deleted task ${task.id}:`, error);
 				}
 			}
+			return Array.isArray(response.data) ? response.data : null;
 		} catch (error: unknown) {
 			this.logger.error('Failed to sync deleted tasks:', error);
 			// Don't throw - partial sync is better than no sync
+			return null;
 		}
 	}
 
@@ -468,6 +512,22 @@ export class SyncTasksService extends SyncBaseService {
 		} catch (error: unknown) {
 			this.logger.error('Failed to queue orphaned instance cleanup:', error);
 			// Don't throw - this is a cleanup operation
+		}
+	}
+
+	/**
+	 * Save the server's version of tasks over the local one, whatever their
+	 * sync_version. For a settled task the server moved to another list when
+	 * it deleted the task's list: that move does not raise sync_version, so
+	 * the normal pull keeps the local copy with the deleted list.
+	 */
+	async adoptServerTasks(tasks: TaskEncrypted[]): Promise<void> {
+		for (const task of tasks) {
+			try {
+				await this.saveWithShadowIndexes(task);
+			} catch (error: unknown) {
+				this.logger.error(`Failed to save moved task ${task.id}:`, error);
+			}
 		}
 	}
 
@@ -500,8 +560,19 @@ export class SyncTasksService extends SyncBaseService {
 
 		switch (operation.type) {
 			case 'create': {
+				// The queued copy names the list the task was created in. If the
+				// task is in another list by now (moved by hand, or its list was
+				// deleted here with "move tasks"), send that one: the old list
+				// may be gone on the server, and the create would be refused
+				// with 404 on every retry.
+				const localTask = await taskStore.get(taskData.id);
+				const createBody =
+					localTask?.task_list_id && localTask.task_list_id !== taskData.task_list_id
+						? { ...taskData, task_list_id: localTask.task_list_id }
+						: taskData;
+
 				// Create task on server
-				const createResponse = await this.apiClient.post<TaskEncrypted>('tasks', taskData);
+				const createResponse = await this.apiClient.post<TaskEncrypted>('tasks', createBody);
 				// Permanent 4xx (413/400/403) -> PermanentOperationError; the queue
 				// dead-letters the op and marks the task sync_error. Transient -> plain
 				// Error, left in the queue as today.

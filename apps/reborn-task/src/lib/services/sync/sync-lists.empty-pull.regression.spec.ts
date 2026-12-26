@@ -33,8 +33,9 @@ describe('task sync - list pull never invents a default list from a missing answ
 
 	it('does not add a default list while this device already holds one', () => {
 		const body = syncListsBody();
-		const localCheck = body.indexOf('listStore.getAll()');
+		const emptyBranch = body.slice(body.indexOf('if (lists.length === 0)'));
+		const localCheck = emptyBranch.indexOf('const localLists = await listStore.getAll()');
 		expect(localCheck).toBeGreaterThan(-1);
-		expect(localCheck).toBeLessThan(body.indexOf('this.createDefaultList()'));
+		expect(localCheck).toBeLessThan(emptyBranch.indexOf('this.createDefaultList()'));
 	});
 });
