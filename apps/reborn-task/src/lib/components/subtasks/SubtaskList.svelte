@@ -8,6 +8,7 @@
 	import { subtaskOperationsService } from '$lib/services/subtask-operations.service';
 	import type { Subtask } from '@reborn/types';
 	import { createLogger } from '@reborn/utils';
+	import { createSerialQueue } from '$lib/utils/serial-queue';
 	import { dndzone } from 'svelte-dnd-action';
 	import { flip } from 'svelte/animate';
 	import { fade } from 'svelte/transition';
@@ -68,7 +69,19 @@
 	);
 
 	// Handlers
-	async function handleAddSubtask(title: string) {
+
+	// Adds run one after another. The field stays usable while a subtask is
+	// being saved (see AddSubtask below), so a second Enter can arrive before
+	// the first save is done, and createSubtask() reads the position of a new
+	// subtask from the ones already saved: two overlapping adds would get the
+	// same position.
+	const enqueueAdd = createSerialQueue();
+
+	function handleAddSubtask(title: string): Promise<void> {
+		return enqueueAdd(() => addSubtask(title));
+	}
+
+	async function addSubtask(title: string) {
 		try {
 			isLoading = true;
 			// Reset any active editing
@@ -303,9 +316,12 @@
 		</div>
 	{/if}
 
-	<!-- Add new subtask -->
+	<!-- Add new subtask. Not disabled while a subtask is being saved: a disabled
+	     field loses focus, and AddSubtask then folds back into its button, so
+	     every further subtask needed a click first. handleAddSubtask queues the
+	     adds instead. -->
 	<AddSubtask
-		disabled={disabled || isLoading}
+		{disabled}
 		placeholder={$t('task.subtasks.add_placeholder')}
 		onAdd={handleAddSubtask}
 	/>
