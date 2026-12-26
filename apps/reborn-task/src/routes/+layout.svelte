@@ -83,6 +83,14 @@
 	// Track initialization timeout
 	let initTimeout = $state(false);
 
+	// Measured height of the top banners (update pause, session expired or
+	// account deleted). They sit in normal flow above the viewport-height shell,
+	// so the shell subtracts this height (--rn-banner-h, the name the shared
+	// settings layout already reads). Without it a banner pushed the bottom of
+	// the app off screen (the avatar menu on a phone) and, in the wide layout,
+	// covered the top of the fixed sidebar. 0 when no banner is shown.
+	let bannerStackHeight = $state(0);
+
 	// Native: a clicked reminder opens its task once the app can show it - after
 	// start-up (storage and the decrypted stores) and while the key is unlocked,
 	// outside the sign-in and lock screens. The click may arrive while the app
@@ -193,6 +201,15 @@
 		if (hasTriggeredInitialSync) return;
 
 		hasTriggeredInitialSync = true;
+		// The start-up sync counts as running from the moment the key is there,
+		// before anything below is read. After a sign-in the app is on screen
+		// while these steps still load the lists and the task index (about
+		// 0.1 s on a phone); announced only after them, the views said "No
+		// tasks" and the footer "Synced" for that long, with the account's
+		// tasks still on the server. Untracked: the progress store notifies its
+		// subscribers inside this call, and whatever they read must not become
+		// a dependency of this effect.
+		if (navigator.onLine) untrack(() => syncService.announceInitialSync());
 		const runSync = async () => {
 			if (!isDatabaseInitialized()) {
 				await initializeStorage('task');
@@ -214,11 +231,11 @@
 			await taskTitleIndex.rebuild();
 
 			if (navigator.onLine) {
-				// The settings pull below is the first request of the start-up
-				// sync. Report the sync as running from here: the index above is
-				// already read, so with an empty local database the lists would
-				// say "No tasks" and the footer "Synced" until initialSync() starts.
-				// (On a cold start init() has announced it already, see there.)
+				// Announced at the top already; said again for a network that
+				// came back during the steps above. The settings pull below is
+				// the first request of the start-up sync, and with an empty local
+				// database the lists would say "No tasks" and the footer "Synced"
+				// until initialSync() starts.
 				syncService.announceInitialSync();
 
 				// Pull E2E synced settings now that the master key is available.
@@ -236,10 +253,18 @@
 				await Promise.all([refreshDecryptedLists(), refreshDecryptedSubtasks()]);
 				await taskTitleIndex.rebuild();
 				taskCounts.refresh();
+			} else {
+				// The network went away during the steps above: no sync will end
+				// the progress announced at the top.
+				syncService.retractAnnouncement();
 			}
 		};
 		runSync().catch((err) => {
 			logger.error('Sync-on-E2E-unlock failed:', err);
+			// A step before initialSync() failed, so the sync announced at the
+			// top never started. (After a sync that did start this does nothing:
+			// that one ended its own progress.)
+			syncService.retractAnnouncement();
 		});
 	});
 
@@ -606,20 +631,22 @@
      here used to swap #app-loading out for a differently styled spinner,
      producing a visible mid-boot flash. -->
 {#if $session?.isInitialized || initTimeout || isPublicShareRoute}
-	{#if __REBORN_NATIVE__}
-		<UpdatePausedBanner />
-	{/if}
-	<!-- Not while the update pause holds the server traffic: signing in again
-	     could not get through (UpdatePausedBanner says why). -->
-	<SessionExpiredBanner
-		visible={$sessionExpired && navigator.onLine && !$appUpdateStore.paused}
-		accountDeleted={$accountDeleted}
-		username={$session?.user?.username ?? ''}
-		onReAuth={(password) => authOperationsService.reAuthenticate(password)}
-		onVerifyTotp={(challengeToken, code) =>
-			authOperationsService.verifyTotpForReauth(challengeToken, code)}
-		onSignOut={signOutOfThisDevice}
-	/>
+	<div bind:clientHeight={bannerStackHeight}>
+		{#if __REBORN_NATIVE__}
+			<UpdatePausedBanner />
+		{/if}
+		<!-- Not while the update pause holds the server traffic: signing in again
+		     could not get through (UpdatePausedBanner says why). -->
+		<SessionExpiredBanner
+			visible={$sessionExpired && navigator.onLine && !$appUpdateStore.paused}
+			accountDeleted={$accountDeleted}
+			username={$session?.user?.username ?? ''}
+			onReAuth={(password) => authOperationsService.reAuthenticate(password)}
+			onVerifyTotp={(challengeToken, code) =>
+				authOperationsService.verifyTotpForReauth(challengeToken, code)}
+			onSignOut={signOutOfThisDevice}
+		/>
+	</div>
 	<RequireSessionModal
 		accountDeleted={$accountDeleted}
 		username={$session?.user?.username ?? ''}
@@ -628,7 +655,10 @@
 			authOperationsService.verifyTotpForReauth(challengeToken, code)}
 		onSignOut={signOutOfThisDevice}
 	/>
-	<div class="svelte-app-ready min-h-screen bg-background text-foreground transition-colors">
+	<div
+		class="svelte-app-ready min-h-[calc(100vh-var(--rn-banner-h,0px))] bg-background text-foreground transition-colors"
+		style="--rn-banner-h: {bannerStackHeight}px"
+	>
 		{#if children}
 			{@render children()}
 		{/if}

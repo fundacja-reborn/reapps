@@ -12,6 +12,7 @@
 	import { ChevronRightIcon, Trash2 } from '@lucide/svelte';
 	import { t } from '$lib/stores/i18n.store';
 	import { accountDeleted, sessionExpired } from '$lib/stores/session-expired.store';
+	import { isInitialSync } from '$lib/stores/sync-status.store';
 	import { goto } from '$lib/utils/navigation';
 	import { onMount, onDestroy, untrack } from 'svelte';
 	import { fade } from 'svelte/transition';
@@ -308,6 +309,10 @@
 							? $t('auth.session.empty_account_deleted')
 							: $t('auth.session.empty_no_data')}
 					</p>
+				{:else if $isInitialSync}
+					<!-- The first sync of the session may not have brought this
+					     list's tasks in yet. -->
+					<p>{$t('sync.initial.title')}</p>
 				{:else}
 					<p>{$t('task.empty_list')}</p>
 				{/if}

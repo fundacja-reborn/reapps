@@ -6,8 +6,10 @@
 	import { overdueTasks } from '$lib/stores/decrypted-tasks.store';
 	import { decryptedLists } from '$lib/stores/decrypted-lists.store';
 	import { taskOperationsService } from '$lib/services/task-operations.service';
-	import type { TaskListItem } from '$lib/services/task-title-index.svelte';
+	import { taskIndex, type TaskListItem } from '$lib/services/task-title-index.svelte';
+	import { isInitialSync } from '$lib/stores/sync-status.store';
 	import { TaskItem } from '$lib/components/tasks';
+	import InitialSyncState from '$lib/components/sync/InitialSyncState.svelte';
 
 	let activeTasks = $derived(($overdueTasks ?? []).filter((t: TaskListItem) => !t.is_completed));
 
@@ -44,15 +46,23 @@
 <div class="container mx-auto p-6 max-w-4xl">
 	<div class="mt-6">
 		{#if activeTasks.length === 0}
-			<div class="flex flex-col items-center justify-center py-12 text-center">
-				<CircleAlert class="h-12 w-12 text-muted-foreground mb-4" />
-				<p class="text-lg font-medium mb-2">
-					{$t('task.empty_state', { default: 'Brak zadań' })}
-				</p>
-				<p class="text-sm text-muted-foreground">
-					{$t('taskList.filter.date.overdue')}
-				</p>
-			</div>
+			<!-- "No tasks" only once it is known: the task index has been read
+			     and the first sync of the session is not running. This page also
+			     sits in the phone layout's off-screen detail panel, where a screen
+			     reader still reaches it. -->
+			{#if $isInitialSync}
+				<InitialSyncState compact />
+			{:else if taskIndex.isReady}
+				<div class="flex flex-col items-center justify-center py-12 text-center">
+					<CircleAlert class="h-12 w-12 text-muted-foreground mb-4" />
+					<p class="text-lg font-medium mb-2">
+						{$t('task.empty_state', { default: 'Brak zadań' })}
+					</p>
+					<p class="text-sm text-muted-foreground">
+						{$t('taskList.filter.date.overdue')}
+					</p>
+				</div>
+			{/if}
 		{:else}
 			<div class="space-y-2">
 				{#each activeTasks as task (task.id)}

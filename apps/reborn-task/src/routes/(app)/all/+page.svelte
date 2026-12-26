@@ -9,7 +9,7 @@
 	import { decryptedLists } from '$lib/stores/decrypted-lists.store';
 	import { isInitialSync } from '$lib/stores/sync-status.store';
 	import { taskOperationsService } from '$lib/services/task-operations.service';
-	import type { TaskListItem } from '$lib/services/task-title-index.svelte';
+	import { taskIndex, type TaskListItem } from '$lib/services/task-title-index.svelte';
 	import { TaskItem } from '$lib/components/tasks';
 	import InitialSyncState from '$lib/components/sync/InitialSyncState.svelte';
 
@@ -50,9 +50,13 @@
 <div class="container mx-auto p-6 max-w-4xl">
 	<div class="mt-6">
 		{#if activeTasks.length === 0 && completedTasks.length === 0}
+			<!-- "No tasks" only once it is known: the task index has been read
+			     and the first sync of the session is not running. This page also
+			     sits in the phone layout's off-screen detail panel, where a screen
+			     reader still reaches it. -->
 			{#if $isInitialSync}
 				<InitialSyncState compact />
-			{:else}
+			{:else if taskIndex.isReady}
 				<div class="flex flex-col items-center justify-center py-12 text-center">
 					<ListTodo class="h-12 w-12 text-muted-foreground mb-4" />
 					<p class="text-lg font-medium mb-2">{$t('task.empty_state', { default: 'Brak zadań' })}</p>

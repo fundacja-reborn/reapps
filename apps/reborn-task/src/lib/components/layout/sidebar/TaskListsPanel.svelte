@@ -17,6 +17,7 @@
 	import { t } from '$lib/stores/i18n.store';
 	import { taskCounts } from '$lib/stores/task-counts.store';
 	import { accountDeleted, sessionExpired } from '$lib/stores/session-expired.store';
+	import { isInitialSync } from '$lib/stores/sync-status.store';
 
 	let {
 		lists = [],
@@ -66,6 +67,12 @@
 						{$accountDeleted
 							? $t('auth.session.empty_account_deleted')
 							: $t('auth.session.empty_no_data')}
+					</p>
+				{:else if $isInitialSync}
+					<!-- The first sync of the session is still bringing the lists in:
+					     "No lists" and the offer to create one would be wrong. -->
+					<p class="text-sm text-muted-foreground">
+						{$t('sync.initial.title')}
 					</p>
 				{:else}
 					<p class="text-sm text-muted-foreground">

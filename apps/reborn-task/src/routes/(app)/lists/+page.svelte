@@ -3,6 +3,7 @@
 	import { goto } from '$lib/utils/navigation';
 	import { decryptedLists } from '$lib/stores/decrypted-lists.store';
 	import { session } from '$lib/stores/auth.store';
+	import { isInitialSync } from '$lib/stores/sync-status.store';
 	import { Skeleton } from '@reborn/ui';
 	import { t } from '$lib/stores/i18n.store';
 	import { onMount } from 'svelte';
@@ -28,8 +29,10 @@
 </script>
 
 <div class="container mx-auto p-6">
-	{#if isLoading}
-		<!-- Loading skeleton -->
+	{#if isLoading || $isInitialSync}
+		<!-- Loading skeleton. Also while the first sync of the session runs:
+		     the lists may still be on their way, and "no lists yet" would be
+		     wrong. -->
 		<div class="space-y-4">
 			<Skeleton class="h-8 w-64" />
 			<Skeleton class="h-4 w-48" />

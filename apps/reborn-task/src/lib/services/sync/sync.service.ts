@@ -176,9 +176,11 @@ class SyncService {
 	 *
 	 * Call it only on a path that ends in initialSync(): that call takes the
 	 * progress over and always ends it, whether the sync succeeds or fails.
-	 * Should the sync not start after all (the caller failed in between), the
-	 * announcement is taken back after ANNOUNCE_TIMEOUT_MS, so "syncing" can
-	 * never stay on screen for good.
+	 * A caller that sees the sync will not start after all (a step in between
+	 * failed, the network went away) takes the announcement back with
+	 * retractAnnouncement(). Should it not get that far, the announcement is
+	 * taken back after ANNOUNCE_TIMEOUT_MS, so "syncing" can never stay on
+	 * screen for good.
 	 *
 	 * Does nothing where initialSync() does nothing either (local-only mode)
 	 * and nothing while a sync is already running, which reports its own
@@ -214,6 +216,27 @@ class SyncService {
 			clearTimeout(this.announceTimer);
 			this.announceTimer = null;
 		}
+	}
+
+	/**
+	 * Take back an announcement whose sync will not start: the caller failed,
+	 * or lost the network, between announceInitialSync() and initialSync().
+	 * Without it "syncing" stayed on screen until the time limit.
+	 *
+	 * Does nothing when no announcement is waiting, which includes every sync
+	 * that did start: _doInitialSync() takes the announcement over and ends
+	 * the progress itself.
+	 */
+	retractAnnouncement(): void {
+		if (!this.announceTimer) return;
+		this.clearAnnouncement();
+		if (this._initialSyncPromise) return;
+		this.updateProgress({
+			isInProgress: false,
+			stage: 'idle',
+			progress: 0,
+			message: ''
+		});
 	}
 
 	private async _doInitialSync(): Promise<void> {

@@ -62,34 +62,83 @@ describe('re/task root layout - initial sync trigger (regression)', () => {
  * Regression: with an empty local database (a fresh sign-in, an account
  * without tasks) the lists showed "No tasks" and the footer "Synced" before
  * the first sync of the session had started. Both render from
- * `syncProgress.isInProgress`, and that flag came up late twice: the start-up
- * effect pulls the synced settings before it calls initialSync(), and
- * initialSync() itself reported progress only after a clean-up read.
+ * `syncProgress.isInProgress`, and that flag came up late three times: the
+ * start-up effect read the lists and the task index before it announced the
+ * sync (after a sign-in the app is on screen by then: about 0.1 s of "No
+ * tasks" and "Synced" on a phone, measured on 2026-12-26), it pulls the
+ * synced settings before it calls initialSync(), and initialSync() itself
+ * reported progress only after a clean-up read.
  */
 describe('re/task start-up sync - reported as running from its first request (regression)', () => {
-	it('the hasE2E effect announces the sync before the settings pull', () => {
-		const start = layout.indexOf('if (hasTriggeredInitialSync) return;');
-		const effect = layout.slice(start, layout.indexOf('runSync().catch'));
+	const effectStart = layout.indexOf('if (hasTriggeredInitialSync) return;');
+	const effectEnd = layout.indexOf('});', layout.indexOf('runSync().catch', effectStart));
+	const effect = layout.slice(effectStart, effectEnd);
+	const ANNOUNCE = 'syncService.announceInitialSync()';
+	const RETRACT = 'syncService.retractAnnouncement();';
 
-		const announce = effect.indexOf('syncService.announceInitialSync()');
+	it('the hasE2E effect announces the sync before it reads anything', () => {
+		const announce = effect.indexOf(ANNOUNCE);
+		const body = effect.indexOf('const runSync = async () => {');
+		expect(announce).toBeGreaterThan(-1);
+		expect(body).toBeGreaterThan(announce);
+
+		// In the effect itself, so before the first await of the steps below
+		// and before the navigation a sign-in starts at the same moment.
+		const head = effect.slice(0, body);
+		expect(head).not.toMatch(/\bawait\b/);
+		// Only with a network: offline no sync follows.
+		expect(head).toMatch(
+			/if \(navigator\.onLine\) untrack\(\(\) => syncService\.announceInitialSync\(\)\);/
+		);
+	});
+
+	it('announces it again before the settings pull, for a network that came back', () => {
+		const announce = effect.lastIndexOf(ANNOUNCE);
 		const settingsPull = effect.indexOf('syncedSettings.pullAndMerge()');
 		const sync = effect.indexOf('await syncService.initialSync()');
-		expect(announce).toBeGreaterThan(-1);
+		expect(announce).toBeGreaterThan(effect.indexOf(ANNOUNCE));
 		expect(settingsPull).toBeGreaterThan(announce);
 		expect(sync).toBeGreaterThan(settingsPull);
 
-		// Announced only on the path that goes on to initialSync(), which is
-		// what ends the progress again.
 		const online = effect.indexOf('if (navigator.onLine) {');
 		expect(online).toBeGreaterThan(-1);
 		expect(announce).toBeGreaterThan(online);
 
-		// Nothing between the announcement and initialSync() can throw past it:
-		// the settings pull is wrapped, so the sync always gets to end the
+		// Nothing between this announcement and initialSync() can throw past
+		// it: the settings pull is wrapped, so the sync always gets to end the
 		// progress it was handed.
 		const between = effect.slice(announce, sync);
 		expect(between).toMatch(/try\s*\{[\s\S]*syncedSettings\.pullAndMerge\(\)[\s\S]*\}\s*catch/);
 		expect(between.match(/\bawait\b/g) ?? []).toHaveLength(2);
+	});
+
+	it('takes the announcement back on every path that does not reach initialSync()', () => {
+		// The network went away while the lists and the index were read.
+		const sync = effect.indexOf('await syncService.initialSync()');
+		const offline = effect.indexOf('} else {', sync);
+		expect(offline).toBeGreaterThan(sync);
+		expect(effect.indexOf(RETRACT, offline)).toBeGreaterThan(offline);
+
+		// One of those steps failed.
+		const failed = effect.indexOf('runSync().catch');
+		expect(failed).toBeGreaterThan(offline);
+		expect(effect.indexOf(RETRACT, failed)).toBeGreaterThan(failed);
+		expect(effect.split(RETRACT)).toHaveLength(3);
+	});
+
+	it('retractAnnouncement() leaves a sync that did start alone', () => {
+		const start = syncService.indexOf('retractAnnouncement(): void {');
+		expect(start).toBeGreaterThan(-1);
+		const body = syncService.slice(start, syncService.indexOf('private async _doInitialSync'));
+
+		const report = body.indexOf('this.updateProgress(');
+		expect(report).toBeGreaterThan(-1);
+		// No announcement waiting: nothing to take back. _doInitialSync() clears
+		// the announcement first thing, so this covers every sync that started.
+		expect(body.slice(0, report)).toMatch(/if \(!this\.announceTimer\) return;/);
+		expect(body.slice(0, report)).toMatch(/if \(this\._initialSyncPromise\) return;/);
+		expect(body.slice(0, report)).toMatch(/this\.clearAnnouncement\(\);/);
+		expect(body.slice(report)).toMatch(/isInProgress:\s*false/);
 	});
 
 	it('init() announces the sync before it puts the task index on screen', () => {
