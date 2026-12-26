@@ -16,7 +16,7 @@
 <script lang="ts">
 	import { onMount, onDestroy, untrack } from 'svelte';
 	import { ChevronRightIcon, Trash2 } from '@lucide/svelte';
-	import type { TaskListItem } from '$lib/services/task-title-index.svelte';
+	import { taskIndex, type TaskListItem } from '$lib/services/task-title-index.svelte';
 	import { Accordion, AccordionItem, AccordionContent, toastStore } from '@reborn/ui';
 	import { Accordion as AccordionPrimitive } from 'bits-ui';
 	import { activeLists } from '$lib/stores/decrypted-lists.store';
@@ -386,8 +386,12 @@
 <div class="flex h-full flex-col">
 	<!-- Header -->
 	<div class="flex h-10 shrink-0 items-center gap-1 px-5">
+		<!-- The count only once the task index has been read: "(0)" before that
+		     is not the number of tasks, it is a list that has not loaded yet. -->
 		<span class="min-w-0 flex-1 truncate text-sm font-normal"
-			>{getSectionTitle(section)} ({isTrash ? trashTaskCount : activeTasks.length})</span
+			>{getSectionTitle(section)}{taskIndex.isReady
+				? ` (${isTrash ? trashTaskCount : activeTasks.length})`
+				: ''}</span
 		>
 		{#if isTrash && trashTaskCount > 0}
 			<button
@@ -454,7 +458,10 @@
 					<p class="text-sm text-muted-foreground">
 						{$t('sync.initial.title')}
 					</p>
-				{:else}
+				{:else if taskIndex.isReady}
+					<!-- Only once the index has been read. Before that the list is
+					     not empty, it is not loaded yet, and "No tasks" would flash
+					     on every cold start until the first build finishes. -->
 					<p class="text-sm text-muted-foreground">
 						{$t('task.empty_state', { default: 'Brak zadań' })}
 					</p>

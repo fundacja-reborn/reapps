@@ -1,10 +1,10 @@
 /**
- * TaskIndex — in-memory cache of decrypted task metadata for list views.
+ * TaskIndex - in-memory cache of decrypted task metadata for list views.
  *
  * Security: RAM-only, NEVER persisted. Cleared on logout.
  * Rebuilt after sync. ~3 MB for 10K tasks (vs ~50 MB full decrypt with description).
  *
- * Only `title_encrypted` is decrypted here — all other fields are unencrypted metadata
+ * Only `title_encrypted` is decrypted here - all other fields are unencrypted metadata
  * copied directly from IndexedDB. Description and recurrence_rule are loaded on-demand
  * by task-detail.service.ts when a task is opened.
  *
@@ -40,7 +40,7 @@ export interface TaskIndexEntry {
 	parentTaskId: string | null;
 }
 
-/** Lightweight task type for list views — all fields needed by TaskItem. */
+/** Lightweight task type for list views - all fields needed by TaskItem. */
 export interface TaskListItem {
 	id: string;
 	task_list_id: string;
@@ -106,7 +106,7 @@ async function decryptTaskEntry(
 	try {
 		title = await cryptoManager.decryptText(enc.title_encrypted);
 	} catch {
-		// Decryption failed — likely stale data from another user's session.
+		// Decryption failed - likely stale data from another user's session.
 		// Return null so build() can filter this entry out instead of showing
 		// a blank task card in the UI.
 		return null;
@@ -167,11 +167,26 @@ function toListItem(id: string, e: TaskIndexEntry): TaskListItem {
 	};
 }
 
+type IndexMap = Map<string, TaskIndexEntry>;
+
 class TaskIndex {
-	private _map = new Map<string, TaskIndexEntry>();
+	private _map: IndexMap = new Map<string, TaskIndexEntry>();
 	private _version = $state(0);
 	private _building = $state(false);
+	private _ready = $state(false);
 	private _listeners = new Set<() => void>();
+
+	/** Number of the newest build. A build publishes only while it is the newest. */
+	private _buildSeq = 0;
+	private _activeBuilds = 0;
+	private _latestBuild: Promise<void> | null = null;
+	/**
+	 * Incremental changes made while a build is running. A build reads the
+	 * store first and decrypts for a while, so a change made in between is
+	 * missing from its fresh map; the build replays the changes recorded since
+	 * it started before it publishes.
+	 */
+	private _journal: Array<(map: IndexMap) => void> = [];
 
 	/** Subscribe to index changes (for bridging to Svelte 4 stores). */
 	onChange(fn: () => void): () => void {
@@ -186,15 +201,32 @@ class TaskIndex {
 
 	// ── Bulk operations ────────────────────────────────────────────
 
-	async build(): Promise<void> {
-		if (!cryptoManager.isInitialized()) return;
+	/**
+	 * Read the store, decrypt into a fresh map and swap it in with a single
+	 * assignment. The current map stays readable until the swap, so a list
+	 * that is already on screen never goes through an empty state.
+	 */
+	build(): Promise<void> {
+		if (!cryptoManager.isInitialized()) return Promise.resolve();
+		const run = this._runBuild(++this._buildSeq);
+		this._latestBuild = run;
+		return run;
+	}
+
+	private async _runBuild(seq: number): Promise<void> {
+		this._activeBuilds++;
 		this._building = true;
+		const journalStart = this._journal.length;
 		try {
 			const allEncrypted = await taskStore.getAll();
 			// eslint-disable-next-line svelte/prefer-svelte-reactivity -- local temp variable, not reactive state
-			const map = new Map<string, TaskIndexEntry>();
+			const map: IndexMap = new Map<string, TaskIndexEntry>();
 
 			for (let i = 0; i < allEncrypted.length; i += BATCH_SIZE) {
+				// Superseded by a newer build, or the index was cleared (lock,
+				// logout): nothing from this run may be published, so stop
+				// decrypting.
+				if (seq !== this._buildSeq) break;
 				const batch = allEncrypted.slice(i, i + BATCH_SIZE);
 				const entries = await Promise.all(batch.map(decryptTaskEntry));
 				for (const e of entries) {
@@ -205,33 +237,79 @@ class TaskIndex {
 				await new Promise((r) => setTimeout(r, 0));
 			}
 
-			this._map = map;
-			this._bump();
+			if (seq === this._buildSeq) {
+				for (const apply of this._journal.slice(journalStart)) apply(map);
+				this._map = map;
+				this._ready = true;
+				this._bump();
+				return;
+			}
 		} finally {
-			this._building = false;
+			this._activeBuilds--;
+			if (this._activeBuilds === 0) {
+				this._building = false;
+				this._journal = [];
+			}
 		}
+
+		// A newer build started while this one ran. It read the store later, so
+		// its result is at least as fresh: wait for it, so that "the index
+		// reflects the store" holds for this caller as well.
+		const newer = this._latestBuild;
+		if (newer) await newer;
 	}
 
+	/**
+	 * Refresh the index after the store changed (sync pull, import, re-auth).
+	 *
+	 * It must not clear the map first. `build()` yields between decrypt
+	 * batches, so a cleared map would be observably empty for the whole
+	 * rebuild: the task list on screen blinked to its empty state and back on
+	 * every sync (three times during a cold start). Entries deleted on the
+	 * server still go away, because the build reads the store as it is now.
+	 * Same fix as the note index of re/notes (guideline 57).
+	 *
+	 * Without a key there is nothing to decrypt with, and decrypted titles
+	 * must not outlive the key, so that case still empties the index.
+	 */
 	async rebuild(): Promise<void> {
-		this._map.clear();
-		this._bump();
+		if (!cryptoManager.isInitialized()) {
+			this.clear();
+			return;
+		}
 		await this.build();
 	}
 
+	/**
+	 * Wipe the index (lock, logout). A build still running must not bring the
+	 * decrypted titles back afterwards, so it is cancelled as well.
+	 */
 	clear(): void {
+		this._buildSeq++;
+		this._latestBuild = null;
 		this._map.clear();
+		this._ready = false;
 		this._bump();
 	}
 
 	// ── Incremental updates ────────────────────────────────────────
 
+	private _record(apply: (map: IndexMap) => void): void {
+		if (this._activeBuilds > 0) this._journal.push(apply);
+	}
+
 	update(id: string, entry: TaskIndexEntry): void {
 		this._map.set(id, entry);
+		this._record((map) => map.set(id, entry));
 		this._bump();
 	}
 
-	/** Partial update — merges with existing entry. */
+	/** Partial update - merges with existing entry. */
 	patch(id: string, partial: Partial<TaskIndexEntry>): void {
+		this._record((map) => {
+			const fresh = map.get(id);
+			if (fresh) map.set(id, { ...fresh, ...partial });
+		});
 		const existing = this._map.get(id);
 		if (!existing) return;
 		this._map.set(id, { ...existing, ...partial });
@@ -239,6 +317,7 @@ class TaskIndex {
 	}
 
 	remove(id: string): void {
+		this._record((map) => map.delete(id));
 		if (this._map.delete(id)) {
 			this._bump();
 		}
@@ -291,12 +370,22 @@ class TaskIndex {
 		return this._building;
 	}
 
+	/**
+	 * True once a build has filled the index (and until the next `clear()`).
+	 * Before that an empty index means "not read yet", not "no tasks": a list
+	 * shows its empty state only when this is true, otherwise a cold start
+	 * flashed "No tasks" until the first build finished. Reactive.
+	 */
+	get isReady(): boolean {
+		return this._ready;
+	}
+
 	// ── Filtered list API ──────────────────────────────────────────
 
 	/**
 	 * Unified filtering + sorting over the in-memory index.
 	 *
-	 * All operations are synchronous on the Map — no IndexedDB hit, no decryption.
+	 * All operations are synchronous on the Map - no IndexedDB hit, no decryption.
 	 * Typical cost: <1ms for 10K entries.
 	 */
 	getFiltered(options: TaskFilterOptions = {}): TaskFilterResult {
@@ -362,7 +451,7 @@ class TaskIndex {
 				case 'no_date':
 					entries = entries.filter(([, e]) => !e.dueDate && !e.isCompleted);
 					break;
-				// 'all' — no additional filter
+				// 'all' - no additional filter
 			}
 		}
 
@@ -443,7 +532,7 @@ class TaskIndex {
 	 *
 	 * Pre-filter (deleted/excludeTemplates/listId/section/completed/starred) narrows
 	 * the candidate set, then each remaining entry is mapped to a SearchEntity and
-	 * evaluated against the AST. `bodyById` is optional — when present, it populates
+	 * evaluated against the AST. `bodyById` is optional - when present, it populates
 	 * `entity.body` so operators that require content (e.g. `has:link`, freetext
 	 * substring across description) can match. When absent, those operators evaluate
 	 * to false and the caller is expected to be on the title-only path.
@@ -458,7 +547,7 @@ class TaskIndex {
 	 *   - `due:`         → `entity.dueAt = entry.dueDate`
 	 *
 	 * `entity.flags.trashed = entry.isDeleted` is plumbed for the `is:overdue`
-	 * derivation only — there is no public `is:trashed` operator (the active/trash
+	 * derivation only - there is no public `is:trashed` operator (the active/trash
 	 * split is handled by the pre-filter above).
 	 */
 	getFilteredByAst(
