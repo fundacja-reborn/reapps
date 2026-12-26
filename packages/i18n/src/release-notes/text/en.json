@@ -1,4 +1,7 @@
 {
+  "0.67.3-task-list-sync-soon": "Sped up the sync of new and deleted lists: they now reach the account's other devices within a couple of seconds, like other changes. Before, they could wait up to 5 minutes.",
+  "0.67.3-task-sign-in-lists-not-showing": "Fixed the display of lists and some tasks after signing in and the first sync in the Android, iOS and Mac apps.",
+  "0.67.3-task-icon-rail-landscape": "Fixed the account menu being partly hidden at the bottom of the icon rail on a phone held sideways while a banner, such as “Session expired”, was showing. The icon rail now scrolls when it does not fit.",
   "0.67.2-server-account-separation": "Improved security on the server side: the database now adds its own, independent layer of separation between accounts. Details are in the Security Overview in the repository (docs/security/security-overview.md, section 4).",
   "0.67.2-task-banner-layout": "Fixed the banners at the top of re/task, such as “Session expired”, pushing the app off the screen. With a banner shown, the account menu with “Logout” was below the edge on a phone, and the top of the side panel was covered on a wide screen.",
   "0.67.2-task-first-sync-failed": "Fixed “No tasks” showing after signing in when the first sync could not finish, for example on a weak connection. The app now says “Your tasks could not be downloaded yet.” with “Try again”, and the status at the bottom says “Sync error” instead of “Synced”.",
