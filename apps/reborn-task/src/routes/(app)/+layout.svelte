@@ -1148,8 +1148,11 @@
 			await syncService.initialSync();
 			await taskListStore.loadLists();
 
-			// If still no lists, create default
-			if ($activeLists.length === 0) {
+			// If still no lists, create default. Only after a sync that brought
+			// the lists in: when the pull failed, the account's lists are still
+			// on the server and a default list made here would be pushed next to
+			// them. The blocking screen stays, and the retry stays available.
+			if ($activeLists.length === 0 && syncService.hasPulledAccountData()) {
 				await listOperationsService.ensureDefaultList($session.user.id);
 				await taskListStore.loadLists();
 			}

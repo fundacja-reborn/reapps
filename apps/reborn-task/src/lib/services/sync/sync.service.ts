@@ -26,7 +26,10 @@ function reportIfNetwork(err: unknown): void {
 
 export interface SyncProgress {
 	isInProgress: boolean;
-	stage: 'idle' | 'lists' | 'tasks' | 'complete';
+	/** `failed`: the last initialSync() ended with an error. The lists read it
+	 * to tell "nothing came down" from "there is nothing" (isInitialSyncFailed
+	 * in sync-status.store). */
+	stage: 'idle' | 'lists' | 'tasks' | 'complete' | 'failed';
 	progress: number; // 0-100
 	message: string;
 }
@@ -211,6 +214,25 @@ class SyncService {
 		}, SyncService.ANNOUNCE_TIMEOUT_MS);
 	}
 
+	/** True when a pull of the sync that just ran gave up (see lastPullFailed). */
+	private anyPullFailed(): boolean {
+		return (
+			this.listsService.lastPullFailed ||
+			this.tasksService.lastPullFailed ||
+			this.subtasksService.lastPullFailed
+		);
+	}
+
+	/**
+	 * True once a sync of this session has pulled the lists, the tasks and the
+	 * subtasks without a failure. Until then an empty local database says
+	 * nothing about the account: do not create a default list on the strength
+	 * of it (the next sync would push it next to the one on the server).
+	 */
+	hasPulledAccountData(): boolean {
+		return get(lastSyncedAt) !== null;
+	}
+
 	private clearAnnouncement(): void {
 		if (this.announceTimer) {
 			clearTimeout(this.announceTimer);
@@ -345,6 +367,20 @@ class SyncService {
 			// Rebuild title index cache after sync
 			await taskTitleIndex.rebuild();
 
+			if (this.anyPullFailed()) {
+				// The pulls do not throw (what did come down is kept and shown),
+				// but this sync has not brought the account's data in: no
+				// "complete", no lastSyncedAt. See the catch below for 'failed'.
+				logger.warn('Initial sync finished with a failed pull');
+				this.updateProgress({
+					isInProgress: false,
+					stage: 'failed',
+					progress: 0,
+					message: 'Sync incomplete'
+				});
+				return;
+			}
+
 			this.updateProgress({
 				isInProgress: false,
 				stage: 'complete',
@@ -369,7 +405,10 @@ class SyncService {
 			logger.error('Initial sync failed:', error);
 			this.updateProgress({
 				isInProgress: false,
-				stage: 'idle',
+				// Not 'idle': after a sign-in the local database is still empty, and
+				// the lists must not say "No tasks" (nor the footer "Synced") about
+				// an account whose tasks never came down.
+				stage: 'failed',
 				progress: 0,
 				message: 'Sync failed'
 			});
@@ -440,6 +479,13 @@ class SyncService {
 			// Refresh task counts and title index
 			taskCounts.refresh();
 			await taskTitleIndex.rebuild();
+
+			if (this.anyPullFailed()) {
+				// Not a sync that brought the account's data in: a first sync
+				// that failed stays "failed" for the lists and the indicator.
+				logger.warn('Periodic sync finished with a failed pull');
+				return;
+			}
 
 			lastSyncedAt.set(new Date().toISOString());
 

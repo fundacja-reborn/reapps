@@ -33,6 +33,7 @@ export class SyncTasksService extends SyncBaseService {
 	 */
 	async syncTasks(): Promise<number> {
 		let serverUpdates = 0;
+		this.beginPull();
 		try {
 			// First, get pending delete operations to avoid re-creating deleted tasks
 			const pendingDeletes = await this.getPendingDeleteOperations();
@@ -55,7 +56,12 @@ export class SyncTasksService extends SyncBaseService {
 			const response = await this.apiClient.get<TaskEncrypted[]>('tasks');
 
 			this.handleApiError(response, 'tasks');
-			if (!response.success) return 0;
+			if (!response.success) {
+				this.failPull();
+				return 0;
+			}
+			// A success without a task array is not "the account has no tasks".
+			if (!Array.isArray(response.data)) this.failPull();
 
 			// Log the full response for debugging
 			this.logger.debug('Tasks API response:', response);
@@ -212,6 +218,7 @@ export class SyncTasksService extends SyncBaseService {
 		} catch (error: unknown) {
 			this.logger.error('Failed to sync tasks:', error);
 			// Don't throw - partial sync is better than no sync
+			this.failPull();
 		}
 		return serverUpdates;
 	}
@@ -466,7 +473,7 @@ export class SyncTasksService extends SyncBaseService {
 
 	/**
 	 * Wrap {@link rebuildShadowIndexes} and persist to IDB. If the rebuild throws
-	 * (crypto not ready or decrypt failed), log a warn and skip the save —
+	 * (crypto not ready or decrypt failed), log a warn and skip the save -
 	 * server ciphertext is unchanged so the next successful sync will retry.
 	 */
 	private async saveWithShadowIndexes(task: TaskEncrypted): Promise<void> {
@@ -475,7 +482,7 @@ export class SyncTasksService extends SyncBaseService {
 			prepared = await rebuildShadowIndexes(task);
 		} catch (error: unknown) {
 			this.logger.warn(
-				`Skipping save of task ${task.id} — shadow indexes could not be derived. ` +
+				`Skipping save of task ${task.id} - shadow indexes could not be derived. ` +
 					`Will retry on next successful sync.`,
 				error
 			);

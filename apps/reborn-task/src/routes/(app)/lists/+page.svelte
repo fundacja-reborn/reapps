@@ -3,7 +3,8 @@
 	import { goto } from '$lib/utils/navigation';
 	import { decryptedLists } from '$lib/stores/decrypted-lists.store';
 	import { session } from '$lib/stores/auth.store';
-	import { isInitialSync } from '$lib/stores/sync-status.store';
+	import { isInitialSync, isInitialSyncFailed } from '$lib/stores/sync-status.store';
+	import FirstSyncFailedState from '$lib/components/sync/FirstSyncFailedState.svelte';
 	import { Skeleton } from '@reborn/ui';
 	import { t } from '$lib/stores/i18n.store';
 	import { onMount } from 'svelte';
@@ -39,6 +40,11 @@
 			<div class="mt-8">
 				<Skeleton class="h-32 w-full" />
 			</div>
+		</div>
+	{:else if $isInitialSyncFailed}
+		<!-- Nothing came down: not "you have no lists yet". -->
+		<div class="py-12 text-center">
+			<FirstSyncFailedState />
 		</div>
 	{:else}
 		<!-- No lists found -->

@@ -17,7 +17,8 @@
 	import { t } from '$lib/stores/i18n.store';
 	import { taskCounts } from '$lib/stores/task-counts.store';
 	import { accountDeleted, sessionExpired } from '$lib/stores/session-expired.store';
-	import { isInitialSync } from '$lib/stores/sync-status.store';
+	import { isInitialSync, isInitialSyncFailed } from '$lib/stores/sync-status.store';
+	import FirstSyncFailedState from '$lib/components/sync/FirstSyncFailedState.svelte';
 
 	let {
 		lists = [],
@@ -74,6 +75,9 @@
 					<p class="text-sm text-muted-foreground">
 						{$t('sync.initial.title')}
 					</p>
+				{:else if $isInitialSyncFailed}
+					<!-- Nothing came down: not "No lists". -->
+					<FirstSyncFailedState />
 				{:else}
 					<p class="text-sm text-muted-foreground">
 						{$t('taskList.empty', { default: 'Brak list' })}

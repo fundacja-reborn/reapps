@@ -15,7 +15,11 @@ import { join, relative, resolve } from 'path';
  * after a sign-in, with 16 tasks on the server).
  *
  * The rule, pinned here for every place that renders one of these texts:
- *   - never while the first sync of the session runs ($isInitialSync), and
+ *   - never while the first sync of the session runs ($isInitialSync),
+ *   - never after that sync failed ($isInitialSyncFailed): nothing came
+ *     down, so the view says so and offers a retry (FirstSyncFailedState).
+ *     Before, the list said "No tasks" and the indicator "Synced" until the
+ *     next periodic sync, up to five minutes later, and
  *   - for the texts that read the task index, only once the index has been
  *     read (taskIndex.isReady): before that an empty index means "not loaded".
  *
@@ -63,29 +67,65 @@ describe('re/task - an empty state is shown only once it is known (regression)',
 		for (const { name, source } of users) {
 			const chain = chainBefore(source, "$t('task.empty_state'");
 			const firstSync = chain.indexOf('$isInitialSync}');
+			// Only on a device that holds no tasks at all: with tasks on the
+			// device an empty view is just empty.
+			const failedSync = chain.indexOf('{:else if $isInitialSyncFailed && taskIndex.count === 0}');
 			const indexRead = chain.indexOf('{:else if taskIndex.isReady}');
 			expect(firstSync, name).toBeGreaterThan(-1);
+			expect(failedSync, name).toBeGreaterThan(firstSync);
+			expect(chain.slice(failedSync, indexRead), name).toContain('<FirstSyncFailedState />');
 			// The index guard is the branch the text sits in, after the
-			// first-sync branch of the same chain.
-			expect(indexRead, name).toBeGreaterThan(firstSync);
+			// first-sync branches of the same chain.
+			expect(indexRead, name).toBeGreaterThan(failedSync);
 			expect(chain.slice(indexRead), name).not.toMatch(/\{:else\}|\{\/if\}/);
 		}
 	});
 
+	it('the list header shows no "(0)" before the tasks are known', () => {
+		const list = files.find((f) => f.name.endsWith('SidebarTaskList.svelte'))!.source;
+		expect(list).toMatch(
+			/const headerCountKnown = \$derived\(\s*taskIndex\.isReady && !\(taskIndex\.count === 0 && \(\$isInitialSync \|\| \$isInitialSyncFailed\)\)\s*\);/
+		);
+		expect(list).toContain("{headerCountKnown ? ` (${headerCount})` : ''}");
+	});
+
 	it('"No tasks in this list" and "No lists" wait for the first sync', () => {
-		for (const [file, key] of [
-			['lib/components/tasks/TaskList.svelte', "$t('task.empty_list')"],
-			['lib/components/layout/sidebar/TaskListsPanel.svelte', "$t('taskList.empty'"]
+		for (const [file, key, failedWhen] of [
+			[
+				'lib/components/tasks/TaskList.svelte',
+				"$t('task.empty_list')",
+				'$isInitialSyncFailed && taskIndex.count === 0'
+			],
+			// No lists on the device is the condition of the whole block here.
+			[
+				'lib/components/layout/sidebar/TaskListsPanel.svelte',
+				"$t('taskList.empty'",
+				'$isInitialSyncFailed'
+			]
 		] as const) {
 			const users = files.filter((f) => f.source.includes(key));
 			expect(users.map((f) => f.name)).toEqual([file]);
 
 			const chain = chainBefore(users[0].source, key);
 			const firstSync = chain.indexOf('{:else if $isInitialSync}');
+			const failedSync = chain.indexOf(`{:else if ${failedWhen}}`);
 			expect(firstSync, file).toBeGreaterThan(-1);
+			expect(failedSync, file).toBeGreaterThan(firstSync);
+			expect(chain.slice(failedSync), file).toContain('<FirstSyncFailedState />');
 			// The text is the last branch of that chain.
 			expect(chain.slice(firstSync), file).toMatch(/\{:else\}\s*<p[^>]*>\s*\{?$/);
 		}
+	});
+
+	it('the wide placeholder keeps its usual hint after a failed first sync', () => {
+		const users = files.filter((f) => f.source.includes("$t('task.no_tasks_yet_hint')"));
+		const placeholder = users.find((f) => f.name.endsWith('FilterViewPlaceholder.svelte'));
+		expect(placeholder).toBeDefined();
+		// "Create your first task to get started" only when the account is
+		// known to have none.
+		expect(placeholder!.source).toMatch(
+			/const hasTasks = \$derived\(\s*!taskIndex\.isReady \|\| \$isInitialSyncFailed \|\|/
+		);
 	});
 
 	it('the lists page keeps its skeleton while the first sync runs', () => {
@@ -95,8 +135,11 @@ describe('re/task - an empty state is shown only once it is known (regression)',
 		const source = users[0].source;
 		const skeleton = source.indexOf('{#if isLoading || $isInitialSync}');
 		expect(skeleton).toBeGreaterThan(-1);
+		const failedSync = source.indexOf('{:else if $isInitialSyncFailed}', skeleton);
+		expect(failedSync).toBeGreaterThan(skeleton);
+		expect(source.indexOf('<FirstSyncFailedState />', failedSync)).toBeGreaterThan(failedSync);
 		expect(source.indexOf("$t('taskList.no_lists_yet')")).toBeGreaterThan(
-			source.indexOf('{:else}', skeleton)
+			source.indexOf('{:else}', failedSync)
 		);
 	});
 });

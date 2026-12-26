@@ -3,7 +3,7 @@ import { browser } from '$app/environment';
 import { recheckWhenSyncIsSlow } from '@reborn/platform';
 import { isOnline } from './network.store';
 import { connectivityStore } from './connectivity.store';
-import { syncProgress, lastSyncedAt } from '$lib/services/sync.service';
+import { syncProgress, lastSyncedAt, type SyncProgress } from '$lib/services/sync.service';
 import { pendingOperations, failedOperations } from './offline-operations.store';
 import { sessionExpired } from './session-expired.store';
 import { localOnly } from './local-mode.store';
@@ -11,6 +11,11 @@ import { errorCount } from './sync-errors.store';
 import { appUpdateStore } from './app-update.store';
 
 export { lastSyncedAt };
+
+/** The first sync of the session failed and no sync has succeeded since. */
+function firstSyncFailed(progress: SyncProgress, syncedAt: string | null): boolean {
+	return !progress.isInProgress && progress.stage === 'failed' && syncedAt === null;
+}
 
 // A sync still running after a few seconds may be waiting on a network that
 // only looks connected (a VPN with no upstream): check connectivity then, so
@@ -125,6 +130,13 @@ export const syncStatus = derived(
 			return { ...base, status: 'error' };
 		}
 
+		if (firstSyncFailed($syncProgress, $lastSyncedAt)) {
+			// Nothing has come down in this session and the attempt failed: not
+			// "Synced". (With failedCount 0 a tap on the indicator runs a plain
+			// sync, which is the retry.)
+			return { ...base, status: 'error' };
+		}
+
 		if (pendingCount > 0) {
 			return { ...base, status: 'pending' };
 		}
@@ -139,4 +151,16 @@ export const syncStatus = derived(
 export const isInitialSync = derived(
 	[syncProgress, lastSyncedAt],
 	([$syncProgress, $lastSyncedAt]) => $syncProgress.isInProgress && $lastSyncedAt === null
+);
+
+// True when the first sync of the session ended with an error and none has
+// succeeded since. After a sign-in the local database is empty then, and an
+// empty list is not "No tasks": the account's tasks are still on the server.
+// The lists show "could not be downloaded yet" with a retry instead, and the
+// indicator "Sync error" instead of "Synced". Ends with the next sync that
+// starts (the progress leaves 'failed') or succeeds (the periodic sync sets
+// `lastSyncedAt` without touching the progress).
+export const isInitialSyncFailed = derived(
+	[syncProgress, lastSyncedAt],
+	([$syncProgress, $lastSyncedAt]) => firstSyncFailed($syncProgress, $lastSyncedAt)
 );

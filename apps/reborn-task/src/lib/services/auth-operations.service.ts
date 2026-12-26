@@ -295,9 +295,13 @@ export class AuthOperationsService {
 						return taskListStore.loadLists();
 					})
 					.then(async () => {
-						// Ensure default list exists after sync (safety net for SSO users)
+						// Ensure default list exists after sync (safety net for SSO users).
+						// Only after a sync that brought the lists in: initialSync() does
+						// not reject when a pull fails, and with the account's lists
+						// still on the server "no lists here" made a second default
+						// list, which the next sync pushed next to the first.
 						const userId = this.getUserIdFromCredentials();
-						if (userId) {
+						if (userId && syncService.hasPulledAccountData()) {
 							const { listOperationsService } = await import('./list-operations.service');
 							await listOperationsService.ensureDefaultList(userId);
 							await taskListStore.loadLists();

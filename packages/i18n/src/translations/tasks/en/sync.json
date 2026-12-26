@@ -72,6 +72,7 @@
   },
   "initial": {
     "title": "Syncing your tasks",
-    "message": "Downloading your encrypted data from the server may take a moment."
+    "message": "Downloading your encrypted data from the server may take a moment.",
+    "failed": "Your tasks could not be downloaded yet."
   }
 }

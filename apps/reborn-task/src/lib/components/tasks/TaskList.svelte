@@ -12,12 +12,13 @@
 	import { ChevronRightIcon, Trash2 } from '@lucide/svelte';
 	import { t } from '$lib/stores/i18n.store';
 	import { accountDeleted, sessionExpired } from '$lib/stores/session-expired.store';
-	import { isInitialSync } from '$lib/stores/sync-status.store';
+	import { isInitialSync, isInitialSyncFailed } from '$lib/stores/sync-status.store';
+	import FirstSyncFailedState from '$lib/components/sync/FirstSyncFailedState.svelte';
 	import { goto } from '$lib/utils/navigation';
 	import { onMount, onDestroy, untrack } from 'svelte';
 	import { fade } from 'svelte/transition';
 	import type { ListDecrypted } from '@reborn/types';
-	import type { TaskListItem } from '$lib/services/task-title-index.svelte';
+	import { taskIndex, type TaskListItem } from '$lib/services/task-title-index.svelte';
 	import { createLogger } from '@reborn/utils';
 	import { decryptedTasksByList } from '$lib/stores/decrypted-tasks.store';
 	import { listById } from '$lib/stores/decrypted-lists.store';
@@ -313,6 +314,8 @@
 					<!-- The first sync of the session may not have brought this
 					     list's tasks in yet. -->
 					<p>{$t('sync.initial.title')}</p>
+				{:else if $isInitialSyncFailed && taskIndex.count === 0}
+					<FirstSyncFailedState />
 				{:else}
 					<p>{$t('task.empty_list')}</p>
 				{/if}

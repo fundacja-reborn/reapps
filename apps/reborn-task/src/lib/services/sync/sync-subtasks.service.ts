@@ -32,12 +32,17 @@ export class SyncSubtasksService extends SyncBaseService {
 	 * Sync subtasks from server
 	 */
 	async syncSubtasks(): Promise<void> {
+		this.beginPull();
 		try {
 			// Fetch subtasks from server
 			const response = await this.apiClient.get<SubtaskEncrypted[]>('subtasks');
 
 			this.handleApiError(response, 'subtasks');
-			if (!response.success) return;
+			if (!response.success) {
+				this.failPull();
+				return;
+			}
+			if (!Array.isArray(response.data)) this.failPull();
 
 			// Log the full response for debugging
 			this.logger.debug('Subtasks API response:', response);
@@ -49,7 +54,7 @@ export class SyncSubtasksService extends SyncBaseService {
 			// Save each subtask to IndexedDB with rebuilt shadow indexes
 			for (const subtask of subtasks) {
 				try {
-					// Check if local subtask has pending changes — don't overwrite
+					// Check if local subtask has pending changes - don't overwrite
 					const localSubtask = await subtaskStore.get(subtask.id);
 					// 'sync_error' = a permanently-rejected (dead-lettered) local edit;
 					// keep it for the same reason as 'pending' - don't clobber it.
@@ -58,12 +63,12 @@ export class SyncSubtasksService extends SyncBaseService {
 						(localSubtask.sync_status === 'pending' || localSubtask.sync_status === 'sync_error')
 					) {
 						this.logger.debug(
-							`Skipping pull for subtask ${subtask.id} — has unsynced local changes`
+							`Skipping pull for subtask ${subtask.id} - has unsynced local changes`
 						);
 						continue;
 					}
 
-					// Compare sync_version — skip if server is not newer
+					// Compare sync_version - skip if server is not newer
 					const serverVersion = subtask.sync_version ?? 0;
 					if (localSubtask && serverVersion <= (localSubtask.sync_version ?? 0)) {
 						continue;
@@ -84,6 +89,7 @@ export class SyncSubtasksService extends SyncBaseService {
 		} catch (error: unknown) {
 			this.logger.error('Failed to sync subtasks:', error);
 			// Don't throw - partial sync is better than no sync
+			this.failPull();
 		}
 	}
 

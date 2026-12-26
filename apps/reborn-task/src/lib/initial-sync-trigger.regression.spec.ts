@@ -216,8 +216,16 @@ describe('re/task start-up sync - reported as running from its first request (re
 		const start = syncService.indexOf('private async _doInitialSync');
 		const body = syncService.slice(start, syncService.indexOf('finally', start));
 
+		// Three ways out: a pull that failed (sync-failed-pull.regression.spec.ts),
+		// complete, and the catch.
 		const ended = body.match(/isInProgress:\s*false/g) ?? [];
-		expect(ended).toHaveLength(2);
+		expect(ended).toHaveLength(3);
+		// A failure ends it as 'failed', not 'idle': the lists and the indicator
+		// tell a first sync that failed from an account without tasks by it
+		// (sync-status.store.spec.ts).
+		const failure = body.slice(body.indexOf('} catch (error'));
+		expect(failure).toMatch(/isInProgress:\s*false,[\s\S]*?stage:\s*'failed'/);
+		expect(failure).not.toMatch(/stage:\s*'idle'/);
 		expect(
 			body.slice(body.indexOf('} catch (error')).match(/isInProgress:\s*false/g) ?? []
 		).toHaveLength(1);

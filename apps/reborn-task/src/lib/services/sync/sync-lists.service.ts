@@ -32,12 +32,16 @@ export class SyncListsService extends SyncBaseService {
 	 */
 	async syncLists(): Promise<number> {
 		let serverUpdates = 0;
+		this.beginPull();
 		try {
 			// Fetch lists from server
 			const response = await this.apiClient.get<ListEncrypted[]>('tasklists');
 
 			this.handleApiError(response, 'task lists');
-			if (!response.success) return 0;
+			if (!response.success) {
+				this.failPull();
+				return 0;
+			}
 
 			// Log the full response for debugging
 			this.logger.debug('Task lists API response:', response);
@@ -48,6 +52,7 @@ export class SyncListsService extends SyncBaseService {
 			// in @reborn/api-client), so only a real empty array may create one.
 			if (!Array.isArray(response.data)) {
 				this.logger.warn('Task lists response had no list array - nothing saved, no list created');
+				this.failPull();
 				return 0;
 			}
 			const lists = response.data;
@@ -66,14 +71,14 @@ export class SyncListsService extends SyncBaseService {
 				return 0;
 			}
 
-			// Save each list to IndexedDB — skip entities with pending local changes
+			// Save each list to IndexedDB - skip entities with pending local changes
 			for (const list of lists) {
 				try {
 					const localList = await listStore.get(list.id);
 					// 'sync_error' = a permanently-rejected (dead-lettered) local edit;
 					// keep it for the same reason as 'pending' - don't clobber it.
 					if (localList?.sync_status === 'pending' || localList?.sync_status === 'sync_error') {
-						this.logger.debug(`Skipping list ${list.id} — unsynced local changes exist`);
+						this.logger.debug(`Skipping list ${list.id} - unsynced local changes exist`);
 						continue;
 					}
 					// Detect server-side updates (existing local entity overwritten by newer server data)
@@ -100,6 +105,7 @@ export class SyncListsService extends SyncBaseService {
 		} catch (error: unknown) {
 			this.logger.error('Failed to sync task lists:', error);
 			// Don't throw - we want to continue with tasks even if lists fail
+			this.failPull();
 		}
 		return serverUpdates;
 	}
@@ -146,7 +152,7 @@ export class SyncListsService extends SyncBaseService {
 				}
 			} catch (apiError: unknown) {
 				this.logger.warn('API call failed for default list, queuing offline operation:', apiError);
-				// Queue for later sync — list is already in IndexedDB
+				// Queue for later sync - list is already in IndexedDB
 				const { addOperation } = await import('@reborn/storage');
 				await addOperation({
 					type: 'create',

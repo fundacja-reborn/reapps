@@ -7,9 +7,10 @@
 	import { decryptedLists } from '$lib/stores/decrypted-lists.store';
 	import { taskOperationsService } from '$lib/services/task-operations.service';
 	import { taskIndex, type TaskListItem } from '$lib/services/task-title-index.svelte';
-	import { isInitialSync } from '$lib/stores/sync-status.store';
+	import { isInitialSync, isInitialSyncFailed } from '$lib/stores/sync-status.store';
 	import { TaskItem } from '$lib/components/tasks';
 	import InitialSyncState from '$lib/components/sync/InitialSyncState.svelte';
+	import FirstSyncFailedState from '$lib/components/sync/FirstSyncFailedState.svelte';
 
 	let activeTasks = $derived(($upcomingTasks ?? []).filter((t: TaskListItem) => !t.is_completed));
 
@@ -46,12 +47,17 @@
 <div class="container mx-auto p-6 max-w-4xl">
 	<div class="mt-6">
 		{#if activeTasks.length === 0}
-			<!-- "No tasks" only once it is known: the task index has been read
-			     and the first sync of the session is not running. This page also
+			<!-- "No tasks" only once it is known: the task index has been read,
+			     and the first sync of the session is not running, nor failed with
+			     no tasks on this device. This page also
 			     sits in the phone layout's off-screen detail panel, where a screen
 			     reader still reaches it. -->
 			{#if $isInitialSync}
 				<InitialSyncState compact />
+			{:else if $isInitialSyncFailed && taskIndex.count === 0}
+				<div class="py-12 text-center">
+					<FirstSyncFailedState />
+				</div>
 			{:else if taskIndex.isReady}
 				<div class="flex flex-col items-center justify-center py-12 text-center">
 					<ChevronRight class="h-12 w-12 text-muted-foreground mb-4" />
