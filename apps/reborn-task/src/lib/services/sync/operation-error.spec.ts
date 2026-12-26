@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
 	ensureOperationOk,
 	isPermanentStatus,
+	OperationFailedError,
 	PermanentOperationError
 } from './operation-error';
 
@@ -43,6 +44,23 @@ describe('operation-error classification', () => {
 			expect((caught as Error).message).toBe('boom');
 		});
 
+		it('keeps the status on a failure that stays in the queue', () => {
+			// The queue reads it to tell a refusal of this change (404) from a
+			// server that is away (503): see classifyFailure in operation-queue.ts.
+			let caught: unknown;
+			try {
+				ensureOperationOk(
+					{ success: false, status: 404, error: 'List not found' },
+					'POST /api/tasks'
+				);
+			} catch (e) {
+				caught = e;
+			}
+			expect(caught).toBeInstanceOf(OperationFailedError);
+			expect((caught as OperationFailedError).status).toBe(404);
+			expect((caught as OperationFailedError).message).toBe('List not found');
+		});
+
 		it('throws a plain Error when status is missing/unknown (treated as transient)', () => {
 			let caught: unknown;
 			try {
@@ -52,6 +70,7 @@ describe('operation-error classification', () => {
 			}
 			expect(caught).toBeInstanceOf(Error);
 			expect(caught).not.toBeInstanceOf(PermanentOperationError);
+			expect((caught as OperationFailedError).status).toBe(0);
 		});
 
 		it('throws PermanentOperationError too_large for a 413 body-limit rejection', () => {

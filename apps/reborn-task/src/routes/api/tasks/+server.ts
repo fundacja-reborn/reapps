@@ -8,6 +8,28 @@ import { apiErrorResponse } from '$lib/server/api-error';
 
 const logger = createLogger('TasksAPI');
 
+/** A task row in the wire format the client stores. */
+function toTaskResponse(task: Task) {
+	return {
+		id: task.id,
+		user_id: task.user_id,
+		task_list_id: task.task_list_id,
+		title_encrypted: task.title_encrypted,
+		description_encrypted: task.description_encrypted || undefined,
+		metadata_encrypted: task.metadata_encrypted,
+		recurrence_rule_encrypted: task.recurrence_rule_encrypted || undefined,
+		parent_task_id: task.parent_task_id || undefined,
+		is_template: task.is_template as 0 | 1,
+		position: task.position,
+		created_at: task.created_at.toISOString(),
+		updated_at: task.updated_at.toISOString(),
+		deleted_at: task.deleted_at?.toISOString() || null,
+		sync_version: task.sync_version || 0,
+		sync_status: 'synced' as const,
+		last_sync_at: new Date().toISOString()
+	};
+}
+
 export const GET: RequestHandler = async ({ request, url }) => {
 	try {
 		const userId = await getUserFromToken(request.headers.get('authorization'));
@@ -194,6 +216,20 @@ export const POST: RequestHandler = async ({ request }) => {
 		}
 		const data = validation.data;
 
+		// A create that is sent again finds the task already here: the first
+		// request got through and its answer was lost, or the app was closed
+		// before the answer came. Answer with the task as it is now instead of
+		// failing on the duplicate id (a 500 on every attempt, since the client
+		// sends a create until it gets a success). The stored task is not
+		// changed: it may have been edited from another device since.
+		if (data.id) {
+			const existing = await db.task.findFirst({ where: { id: data.id, user_id: userId } });
+			if (existing) {
+				logger.info(`Task ${existing.id} already exists for user ${userId} - create answered with it`);
+				return json({ success: true, data: toTaskResponse(existing) });
+			}
+		}
+
 		// Verify list belongs to user
 		const list = await db.taskList.findFirst({
 			where: {
@@ -241,30 +277,10 @@ export const POST: RequestHandler = async ({ request }) => {
 
 		logger.info(`Created task ${task.id} for user ${userId}`);
 
-		// Return wire format
-		const taskResponse = {
-			id: task.id,
-			user_id: task.user_id,
-			task_list_id: task.task_list_id,
-			title_encrypted: task.title_encrypted,
-			description_encrypted: task.description_encrypted || undefined,
-			metadata_encrypted: task.metadata_encrypted,
-			recurrence_rule_encrypted: task.recurrence_rule_encrypted || undefined,
-			parent_task_id: task.parent_task_id || undefined,
-			is_template: task.is_template as 0 | 1,
-			position: task.position,
-			created_at: task.created_at.toISOString(),
-			updated_at: task.updated_at.toISOString(),
-			deleted_at: task.deleted_at?.toISOString() || null,
-			sync_version: task.sync_version || 0,
-			sync_status: 'synced' as const,
-			last_sync_at: new Date().toISOString()
-		};
-
 		return json(
 			{
 				success: true,
-				data: taskResponse
+				data: toTaskResponse(task)
 			},
 			{ status: 201 }
 		);

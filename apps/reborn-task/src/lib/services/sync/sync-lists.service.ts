@@ -1,5 +1,6 @@
 import { SyncBaseService } from './sync-base.service';
 import { ensureOperationOk } from './operation-error';
+import { isQueued } from './operation-queue';
 import { listsMissingOnServer } from './remote-list-deletion';
 import { listStore } from '@reborn/storage';
 import { cryptoManager } from '@reborn/crypto';
@@ -7,6 +8,9 @@ import type { ListEncrypted, StorageOfflineOperation } from '@reborn/types';
 import { taskListStore } from '$lib/stores/decrypted-lists.store';
 import { t } from '$lib/stores/i18n.store';
 import { get } from 'svelte/store';
+
+/** The server's answer to DELETE /api/tasklists/[id] for a list it does not have. */
+const LIST_NOT_FOUND = 'List not found';
 
 /**
  * Service responsible for syncing task lists
@@ -31,14 +35,12 @@ export class SyncListsService extends SyncBaseService {
 		return ids;
 	}
 
-	/** Lists with an operation still in the offline queue (anything not completed). */
+	/** Lists with an operation still in the offline queue. */
 	private async listIdsWithPendingOps(): Promise<Set<string>> {
 		const { offlineOperationsStore } = await import('@reborn/storage');
 		const ops = await offlineOperationsStore.getAll();
 		return new Set(
-			ops
-				.filter((op) => op.entityType === 'task_list' && op.status !== 'completed')
-				.map((op) => op.entityId)
+			ops.filter((op) => op.entityType === 'task_list' && isQueued(op)).map((op) => op.entityId)
 		);
 	}
 
@@ -200,16 +202,25 @@ export class SyncListsService extends SyncBaseService {
 			await listStore.save(defaultList);
 
 			// Sync to server
+			let created: ListEncrypted | undefined;
 			try {
 				const response = await this.apiClient.post<ListEncrypted>('tasklists', defaultList);
-
 				if (response.success && response.data) {
-					// Update with server response (might have different ID)
-					await listStore.save(response.data);
+					created = response.data;
+				} else {
+					this.logger.warn('Server did not accept the default list:', response.status);
 				}
 			} catch (apiError: unknown) {
-				this.logger.warn('API call failed for default list, queuing offline operation:', apiError);
-				// Queue for later sync - list is already in IndexedDB
+				this.logger.warn('API call failed for default list:', apiError);
+			}
+
+			if (created) {
+				// Update with server response (might have different ID)
+				await listStore.save(created);
+			} else {
+				// Queue for later sync - the list is already in IndexedDB. Also
+				// for an answer that was not a success: without the operation the
+				// list never reached the server, and neither did its tasks.
 				const { addOperation } = await import('@reborn/storage');
 				await addOperation({
 					type: 'create',
@@ -231,11 +242,16 @@ export class SyncListsService extends SyncBaseService {
 	 */
 	async syncListOperation(operation: StorageOfflineOperation): Promise<void> {
 		const listData = operation.data as ListEncrypted;
+		const request = this.operationRequest(operation);
 
 		switch (operation.type) {
 			case 'create': {
 				// Create list on server
-				const createResponse = await this.apiClient.post<ListEncrypted>('tasklists', listData);
+				const createResponse = await this.apiClient.post<ListEncrypted>(
+					'tasklists',
+					listData,
+					request
+				);
 				ensureOperationOk(createResponse, 'POST /api/tasklists');
 
 				// Update local list with server response (might have different ID or timestamps)
@@ -249,7 +265,8 @@ export class SyncListsService extends SyncBaseService {
 				// Update list on server
 				const updateResponse = await this.apiClient.put<ListEncrypted>(
 					`tasklists/${listData.id}`,
-					listData
+					listData,
+					request
 				);
 				ensureOperationOk(updateResponse, `PUT /api/tasklists/${listData.id}`);
 				// Mark local entity as synced so the next pull doesn't skip it
@@ -273,14 +290,22 @@ export class SyncListsService extends SyncBaseService {
 				}
 
 				// Delete list on server with optional body
-				const deleteResponse = deleteBody
-					? await this.apiClient.delete(`tasklists/${listData.id}`, deleteBody)
-					: await this.apiClient.delete(`tasklists/${listData.id}`);
+				const deleteResponse = await this.apiClient.delete(
+					`tasklists/${listData.id}`,
+					deleteBody,
+					request
+				);
 
-				// Already gone on the server (another device deleted it first):
-				// nothing is left to delete, like a task that is already deleted
-				// there. Without this the operation was retried for ever.
-				if (!deleteResponse.success && deleteResponse.status === 404) {
+				// Already gone on the server (another device deleted it first, or
+				// an earlier attempt got through and its answer was lost): nothing
+				// is left to delete. Only for the list itself: the same status with
+				// "Target list not found" means the list is still there and its
+				// tasks were not moved, so that one stays in the queue.
+				if (
+					!deleteResponse.success &&
+					deleteResponse.status === 404 &&
+					deleteResponse.error === LIST_NOT_FOUND
+				) {
 					this.logger.debug(`List ${listData.id} is already deleted on the server`);
 					break;
 				}

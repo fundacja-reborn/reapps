@@ -8,6 +8,25 @@ import { apiErrorResponse } from '$lib/server/api-error';
 
 const logger = createLogger('TaskListsAPI');
 
+/** A list row in the wire format the client stores. */
+function toListResponse(taskList: TaskList) {
+	return {
+		id: taskList.id,
+		user_id: taskList.user_id,
+		name_encrypted: taskList.name_encrypted,
+		metadata_encrypted: taskList.metadata_encrypted || undefined,
+		order_index: taskList.order_index,
+		is_default: taskList.is_default,
+		created_at: taskList.created_at.toISOString(),
+		updated_at: taskList.updated_at.toISOString(),
+		deleted_at: taskList.deleted_at?.toISOString() || null,
+		sync_version: taskList.sync_version || 0,
+		// Add fields expected by frontend types
+		sync_status: 'synced' as const,
+		last_sync_at: new Date().toISOString()
+	};
+}
+
 export const GET: RequestHandler = async ({ request }) => {
 	try {
 		const userId = await getUserFromToken(request.headers.get('authorization'));
@@ -87,6 +106,18 @@ export const POST: RequestHandler = async ({ request }) => {
 		}
 		const data = validation.data;
 
+		// A create that is sent again finds the list already here (the first
+		// request got through and its answer was lost). Answer with the list as
+		// it is now instead of failing on the duplicate id, and leave the
+		// default-list bookkeeping below alone.
+		if (data.id) {
+			const existing = await db.taskList.findFirst({ where: { id: data.id, user_id: userId } });
+			if (existing) {
+				logger.info(`List ${existing.id} already exists for user ${userId} - create answered with it`);
+				return json({ success: true, data: toListResponse(existing) });
+			}
+		}
+
 		// If this is the first list, make it default
 		const existingListsCount = await db.taskList.count({
 			where: {
@@ -136,27 +167,10 @@ export const POST: RequestHandler = async ({ request }) => {
 
 		logger.info(`Created list ${taskList.id} for user ${userId}`);
 
-		// Return in format expected by frontend
-		const listResponse = {
-			id: taskList.id,
-			user_id: taskList.user_id,
-			name_encrypted: taskList.name_encrypted,
-			metadata_encrypted: taskList.metadata_encrypted || undefined,
-			order_index: taskList.order_index,
-			is_default: taskList.is_default,
-			created_at: taskList.created_at.toISOString(),
-			updated_at: taskList.updated_at.toISOString(),
-			deleted_at: taskList.deleted_at?.toISOString() || null,
-			sync_version: taskList.sync_version || 0,
-			// Add fields expected by frontend types
-			sync_status: 'synced' as const,
-			last_sync_at: new Date().toISOString()
-		};
-
 		return json(
 			{
 				success: true,
-				data: listResponse
+				data: toListResponse(taskList)
 			},
 			{ status: 201 }
 		);

@@ -14,17 +14,17 @@ function readSource(relative: string): string {
 }
 
 describe('task sync - permanent push rejection (sync_error)', () => {
-	it('syncOfflineOperations dead-letters a PermanentOperationError: mark entity + drop op + tally', () => {
+	it('the queue run dead-letters a permanent rejection: mark entity + drop op + tally', () => {
 		const s = readSource('./sync.service.ts');
-		const body = s.slice(
-			s.indexOf('async syncOfflineOperations'),
-			s.indexOf('private async processOperation')
-		);
-		expect(body).toMatch(/instanceof PermanentOperationError/);
+		const start = s.indexOf('private async sendQueuedOperations');
+		expect(start).toBeGreaterThan(-1);
+		const body = s.slice(start, s.indexOf('private async processOperation'));
+		expect(body).toMatch(/verdict\.kind === 'permanent'/);
+		expect(body).toMatch(/instanceof PermanentOperationError \? error\.code/);
 		expect(body).toMatch(/markEntitySyncError/);
 		expect(body).toMatch(/removeOperation\(operation\.id\)/);
 		expect(body).toMatch(/newSyncErrors\+\+/);
-		// Transient path still leaves the op queued as 'failed' (unchanged behaviour).
+		// Every other failure leaves the op queued as 'failed', to be sent again.
 		expect(body).toMatch(/updateOperationStatus\(\s*[\n\t ]*operation\.id,\s*[\n\t ]*'failed'/);
 		// One aggregated toast + a rescan after the batch.
 		expect(body).toMatch(/notifyTaskSyncErrors\(newSyncErrors\)/);

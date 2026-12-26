@@ -125,11 +125,16 @@ export class SyncSubtasksService extends SyncBaseService {
 	 */
 	async syncSubtaskOperation(operation: StorageOfflineOperation): Promise<void> {
 		const subtaskData = operation.data as SubtaskEncrypted;
+		const request = this.operationRequest(operation);
 
 		switch (operation.type) {
 			case 'create': {
 				// Create subtask on server
-				const createResponse = await this.apiClient.post<SubtaskEncrypted>('subtasks', subtaskData);
+				const createResponse = await this.apiClient.post<SubtaskEncrypted>(
+					'subtasks',
+					subtaskData,
+					request
+				);
 				ensureOperationOk(createResponse, 'POST /api/subtasks');
 
 				// Update local subtask with server response
@@ -148,7 +153,8 @@ export class SyncSubtasksService extends SyncBaseService {
 				// Update subtask on server
 				const updateResponse = await this.apiClient.put<SubtaskEncrypted>(
 					`subtasks/${subtaskData.id}`,
-					subtaskData
+					subtaskData,
+					request
 				);
 				ensureOperationOk(updateResponse, `PUT /api/subtasks/${subtaskData.id}`);
 
@@ -166,7 +172,18 @@ export class SyncSubtasksService extends SyncBaseService {
 
 			case 'delete': {
 				// Delete subtask on server
-				const deleteResponse = await this.apiClient.delete(`subtasks/${subtaskData.id}`);
+				const deleteResponse = await this.apiClient.delete(
+					`subtasks/${subtaskData.id}`,
+					undefined,
+					request
+				);
+				// Already deleted on the server (with its task, on another device,
+				// or by an earlier attempt whose answer was lost): done. Without
+				// this the delete came back as a failure on every sync.
+				if (!deleteResponse.success && deleteResponse.status === 404) {
+					this.logger.debug(`Subtask ${subtaskData.id} is already deleted on the server`);
+					break;
+				}
 				ensureOperationOk(deleteResponse, `DELETE /api/subtasks/${subtaskData.id}`);
 				break;
 			}

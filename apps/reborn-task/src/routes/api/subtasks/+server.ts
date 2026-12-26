@@ -1,12 +1,30 @@
 import type { RequestHandler } from '@sveltejs/kit';
 import { json } from '@sveltejs/kit';
-import { forUser } from '@reborn/database';
+import { forUser, type SubTask } from '@reborn/database';
 import { createLogger } from '@reborn/utils';
 import { validateBody, schemas, type SubtaskEncrypted } from '@reborn/types';
 import { getUserFromToken } from '$lib/server/auth';
 import { apiErrorResponse } from '$lib/server/api-error';
 
 const logger = createLogger('SubtasksAPI');
+
+/** A subtask row in the wire format the client stores. */
+function toSubtaskResponse(subtask: SubTask, userId: string): SubtaskEncrypted {
+	return {
+		id: subtask.id,
+		task_id: subtask.task_id,
+		name_encrypted: subtask.name_encrypted,
+		metadata_encrypted: subtask.metadata_encrypted ?? undefined,
+		position: subtask.position,
+		user_id: userId,
+		created_at: subtask.created_at.toISOString(),
+		updated_at: subtask.updated_at.toISOString(),
+		deleted_at: subtask.deleted_at?.toISOString() ?? null,
+		sync_status: 'synced' as const,
+		last_sync_at: new Date().toISOString(),
+		sync_version: subtask.sync_version
+	};
+}
 
 export const GET: RequestHandler = async ({ request, url }) => {
 	try {
@@ -151,6 +169,20 @@ export const POST: RequestHandler = async ({ request }) => {
 		}
 		const data = validation.data;
 
+		// A create that is sent again finds the subtask already here (the first
+		// request got through and its answer was lost). Answer with the subtask
+		// as it is now instead of failing on the duplicate id.
+		if (data.id) {
+			const existing = await db.subTask.findFirst({
+				where: { id: data.id },
+				include: { task: { select: { user_id: true } } }
+			});
+			if (existing && existing.task.user_id === userId) {
+				logger.info(`Subtask ${existing.id} already exists - create answered with it`);
+				return json({ success: true, data: toSubtaskResponse(existing, userId) });
+			}
+		}
+
 		// Verify task belongs to user
 		const task = await db.task.findFirst({
 			where: {
@@ -192,25 +224,10 @@ export const POST: RequestHandler = async ({ request }) => {
 
 		logger.info(`Created subtask ${subtask.id} for task ${data.task_id}`);
 
-		const subtaskResponse: SubtaskEncrypted = {
-			id: subtask.id,
-			task_id: subtask.task_id,
-			name_encrypted: subtask.name_encrypted,
-			metadata_encrypted: subtask.metadata_encrypted ?? undefined,
-			position: subtask.position,
-			user_id: userId,
-			created_at: subtask.created_at.toISOString(),
-			updated_at: subtask.updated_at.toISOString(),
-			deleted_at: subtask.deleted_at?.toISOString() ?? null,
-			sync_status: 'synced' as const,
-			last_sync_at: new Date().toISOString(),
-			sync_version: subtask.sync_version
-		};
-
 		return json(
 			{
 				success: true,
-				data: subtaskResponse
+				data: toSubtaskResponse(subtask, userId)
 			},
 			{ status: 201 }
 		);

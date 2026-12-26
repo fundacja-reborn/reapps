@@ -1,6 +1,7 @@
 import { SyncBaseService } from './sync-base.service';
 import { rebuildShadowIndexes } from './shadow-indexes';
 import { ensureOperationOk } from './operation-error';
+import { isQueued } from './operation-queue';
 import { taskStore } from '@reborn/storage';
 import type {
 	TaskEncrypted,
@@ -280,7 +281,7 @@ export class SyncTasksService extends SyncBaseService {
 					op.type === 'update' &&
 					op.entityType === 'task' &&
 					op.entityId === taskId &&
-					(op.status === 'pending' || op.status === 'failed') &&
+					isQueued(op) &&
 					op.data &&
 					typeof op.data === 'object' &&
 					op.data !== null &&
@@ -315,7 +316,7 @@ export class SyncTasksService extends SyncBaseService {
 					op.type === 'delete' &&
 					op.entityType === 'task' &&
 					op.entityId === taskId &&
-					op.status === 'failed' &&
+					isQueued(op) &&
 					op.data &&
 					typeof op.data === 'object' &&
 					op.data !== null &&
@@ -348,11 +349,7 @@ export class SyncTasksService extends SyncBaseService {
 			const deleteTaskIds = new Set<string>();
 
 			for (const op of pendingOps) {
-				if (
-					op.type === 'delete' &&
-					op.entityType === 'task' &&
-					(op.status === 'pending' || op.status === 'failed')
-				) {
+				if (op.type === 'delete' && op.entityType === 'task' && isQueued(op)) {
 					deleteTaskIds.add(op.entityId);
 				}
 			}
@@ -377,10 +374,9 @@ export class SyncTasksService extends SyncBaseService {
 			const pendingTaskIds = new Set<string>();
 
 			for (const op of pendingOps) {
-				if (
-					op.entityType === 'task' &&
-					(op.status === 'pending' || op.status === 'failed')
-				) {
+				// Every operation still in the queue, an in-flight one included:
+				// its answer is about to be saved over whatever a pull writes now.
+				if (op.entityType === 'task' && isQueued(op)) {
 					pendingTaskIds.add(op.entityId);
 				}
 			}
@@ -557,6 +553,7 @@ export class SyncTasksService extends SyncBaseService {
 	 */
 	async syncTaskOperation(operation: StorageOfflineOperation): Promise<TaskEncrypted | void> {
 		const taskData = operation.data as TaskEncrypted;
+		const request = this.operationRequest(operation);
 
 		switch (operation.type) {
 			case 'create': {
@@ -572,10 +569,14 @@ export class SyncTasksService extends SyncBaseService {
 						: taskData;
 
 				// Create task on server
-				const createResponse = await this.apiClient.post<TaskEncrypted>('tasks', createBody);
+				const createResponse = await this.apiClient.post<TaskEncrypted>(
+					'tasks',
+					createBody,
+					request
+				);
 				// Permanent 4xx (413/400/403) -> PermanentOperationError; the queue
-				// dead-letters the op and marks the task sync_error. Transient -> plain
-				// Error, left in the queue as today.
+				// dead-letters the op and marks the task sync_error. Anything else ->
+				// OperationFailedError, and the next sync sends the operation again.
 				ensureOperationOk(createResponse, 'POST /api/tasks');
 
 				// Update local task with server response
@@ -591,7 +592,8 @@ export class SyncTasksService extends SyncBaseService {
 				// Update task on server
 				const updateResponse = await this.apiClient.put<TaskEncrypted>(
 					`tasks/${taskData.id}`,
-					taskData
+					taskData,
+					request
 				);
 				ensureOperationOk(updateResponse, `PUT /api/tasks/${taskData.id}`);
 
@@ -623,7 +625,11 @@ export class SyncTasksService extends SyncBaseService {
 
 				if (isPermanentDelete) {
 					// Permanent delete - use the permanent endpoint
-					const deleteResponse = await this.apiClient.delete(`tasks/${taskData.id}/permanent`);
+					const deleteResponse = await this.apiClient.delete(
+						`tasks/${taskData.id}/permanent`,
+						undefined,
+						request
+					);
 
 					// Handle 404 as success - task is already deleted on server
 					if (!deleteResponse.success && deleteResponse.status === 404) {
@@ -655,7 +661,13 @@ export class SyncTasksService extends SyncBaseService {
 					// This shouldn't happen anymore as soft deletes are handled as updates
 					// But keep it for backward compatibility with old operations
 					this.logger.warn('Unexpected delete operation without permanent flag', { taskData });
-					const deleteResponse = await this.apiClient.delete(`tasks/${taskData.id}`);
+					const deleteResponse = await this.apiClient.delete(
+						`tasks/${taskData.id}`,
+						undefined,
+						request
+					);
+					// Already in the trash or gone on the server: nothing left to do.
+					if (!deleteResponse.success && deleteResponse.status === 404) break;
 					ensureOperationOk(deleteResponse, `DELETE /api/tasks/${taskData.id}`);
 				}
 				break;

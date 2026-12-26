@@ -1898,7 +1898,6 @@
     "tasks/share:manage.create_new_cta": { "en": "4a1de783d900", "ar": "03c74544024d" },
     "tasks/share:session_required.view": { "en": "68969034a160", "ar": "ac8cdd136b32" },
     "tasks/share:session_required.create": { "en": "869dacd3f4cc", "ar": "2dbf082c1b0e" },
-    "tasks/sync:cleanup_result": { "en": "7e1fe4f5c161", "ar": "245300692656" },
     "tasks/sync:partial_failure": { "en": "d6877b4ff372", "ar": "f7075e1364c4" },
     "tasks/sync:failed": { "en": "810d6c08fa34", "ar": "01cd4210422f" },
     "tasks/sync:indicator.synced": { "en": "452a9c566cfa", "ar": "1de85419f9cd" },

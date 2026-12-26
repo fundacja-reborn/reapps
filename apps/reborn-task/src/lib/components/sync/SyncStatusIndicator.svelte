@@ -21,7 +21,6 @@
 	import { syncStatus, type SyncStatusType } from '$lib/stores/sync-status.store';
 	import { accountDeleted } from '$lib/stores/session-expired.store';
 	import { failedOperations } from '$lib/stores/offline-operations.store';
-	import { offlineOperationsStore } from '$lib/stores/offline-operations.store';
 	import { syncService } from '$lib/services/sync.service';
 	import { t } from '$lib/stores/i18n.store';
 
@@ -37,45 +36,17 @@
 		)
 			return;
 
-		// If there are failed operations and user clicks again, offer to clear them
-		if ($syncStatus.status === 'error' && $syncStatus.failedCount > 0) {
-			await handleSyncWithCleanup();
-			return;
-		}
-
 		isSyncing = true;
 		try {
-			const result = await syncService.syncToServer();
-			await syncService.initialSync();
-
-			if (result.failedCount > 0) {
-				toastStore.error($t('sync.partial_failure', { values: { count: result.failedCount } }));
-			}
-		} catch {
-			toastStore.error($t('sync.failed'));
-		} finally {
-			isSyncing = false;
-		}
-	}
-
-	async function handleSyncWithCleanup() {
-		isSyncing = true;
-		try {
-			// First, try to sync again — maybe the errors are transient
-			const result = await syncService.syncToServer();
-			await syncService.initialSync();
-
-			// Check if there are still failed operations after retry
-			const stillFailed = $failedOperations.length;
-			if (stillFailed > 0) {
-				// Clean up only failed operations that can't be synced
-				const count = stillFailed;
-				for (const op of $failedOperations) {
-					await offlineOperationsStore.removeOperation(op.id);
-				}
-				// Re-sync from server to get clean state
-				await syncService.initialSync();
-				toastStore.success($t('sync.cleanup_result', { values: { count } }));
+			// A tap on "Sync error" sends the failed changes again. It gives up
+			// only those the server refuses once more, and marks them as not
+			// synced; a change that could not be delivered stays in the queue.
+			// (Until 2026-12 this tap removed every failed operation.)
+			await syncService.initialSync({
+				giveUpRefused: $syncStatus.status === 'error' && $syncStatus.failedCount > 0
+			});
+			if ($failedOperations.length > 0) {
+				toastStore.error($t('sync.partial_failure'));
 			}
 		} catch {
 			toastStore.error($t('sync.failed'));
