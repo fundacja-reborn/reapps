@@ -24,7 +24,7 @@ import {
 } from '@reborn/types';
 import { hashPassword } from '@reborn/crypto';
 import { getUserFromToken } from '$lib/server/auth';
-import { generateUniqueShareSlug } from '$lib/server/shares';
+import { createWithUniqueShareSlug } from '$lib/server/shares';
 import { shareCreateLimiter } from '$lib/server/rate-limit';
 
 const logger = createLogger('Task-API-Shares');
@@ -65,21 +65,21 @@ export const POST: RequestHandler = async (event) => {
     const passwordHash = password ? await hashPassword(password) : null;
     const maxAccessCount = max_access_count ?? null;
 
-    const slug = await generateUniqueShareSlug(db);
-
-    const share = await db.sharedSnapshot.create({
-      data: {
-        user_id: userId,
-        slug,
-        snapshot_type: 'task',
-        payload_encrypted,
-        owner_key_wrapped,
-        password_hash: passwordHash,
-        expires_at: expiresAt,
-        max_access_count: maxAccessCount
-      },
-      select: { id: true, slug: true, created_at: true, expires_at: true, max_access_count: true }
-    });
+    const share = await createWithUniqueShareSlug((slug) =>
+      db.sharedSnapshot.create({
+        data: {
+          user_id: userId,
+          slug,
+          snapshot_type: 'task',
+          payload_encrypted,
+          owner_key_wrapped,
+          password_hash: passwordHash,
+          expires_at: expiresAt,
+          max_access_count: maxAccessCount
+        },
+        select: { id: true, slug: true, created_at: true, expires_at: true, max_access_count: true }
+      })
+    );
 
     const response: CreateShareResponse = {
       id: share.id,

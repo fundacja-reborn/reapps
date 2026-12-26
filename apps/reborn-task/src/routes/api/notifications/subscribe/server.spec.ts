@@ -22,7 +22,14 @@ const mockPrisma = {
 
 /** The route's only way to the database: the client of the signed-in account. */
 const forUser = vi.fn<(userId: string) => typeof mockPrisma>(() => mockPrisma);
-vi.mock('@reborn/database', () => ({ forUser }));
+/** What the database answers when a policy refuses a write (see isRowSecurityDenied). */
+const ROW_SECURITY_REFUSAL = Object.assign(new Error('new row violates row-level security policy'), {
+	code: 'P2010'
+});
+vi.mock('@reborn/database', () => ({
+	forUser,
+	isRowSecurityDenied: (error: unknown) => error === ROW_SECURITY_REFUSAL
+}));
 
 vi.mock('@reborn/utils', () => ({
 	createLogger: () => ({ info: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn() })
@@ -116,6 +123,22 @@ describe('POST /api/notifications/subscribe (reborn-task)', () => {
 
 		expect(await callPost({ endpoint: ENDPOINT, keys: KEYS })).toBe(403);
 		expect(mockPrisma.userWebPushSubscription.upsert).not.toHaveBeenCalled();
+	});
+
+	it("refuses another account's endpoint that row security hid from the lookup", async () => {
+		// The lookup finds nothing (the row is not visible), the upsert reaches
+		// it and the database refuses the write.
+		mockPrisma.userWebPushSubscription.findUnique.mockResolvedValue(null);
+		mockPrisma.userWebPushSubscription.upsert.mockRejectedValue(ROW_SECURITY_REFUSAL);
+
+		expect(await callPost({ endpoint: ENDPOINT, keys: KEYS })).toBe(403);
+		expect(mockPrisma.userWebPushSubscription.updateMany).not.toHaveBeenCalled();
+	});
+
+	it('keeps any other database error a server error', async () => {
+		mockPrisma.userWebPushSubscription.upsert.mockRejectedValue(new Error('connection lost'));
+
+		expect(await callPost({ endpoint: ENDPOINT, keys: KEYS })).toBe(500);
 	});
 });
 
