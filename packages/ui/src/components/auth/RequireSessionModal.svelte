@@ -19,7 +19,7 @@
     onReAuth,
     onVerifyTotp,
     onSignOut
-  } = $props<{
+  }: {
     username?: string;
     /** The session ended because the account was deleted from another device. */
     accountDeleted?: boolean;
@@ -30,7 +30,7 @@
      * another account, and when the account was deleted.
      */
     onSignOut?: () => Promise<void> | void;
-  }>();
+  } = $props();
 
   let open = $state(false);
   let description = $state<string | undefined>(undefined);

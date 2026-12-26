@@ -19,14 +19,14 @@
     error = null,
     disabled = false,
     oninput
-  } = $props<{
+  }: {
     id: string;
     value?: string;
     ref?: HTMLElement | null;
     error?: string | null;
     disabled?: boolean;
     oninput?: () => void;
-  }>();
+  } = $props();
 
   const describedBy = $derived(error ? `${id}-error ${id}-hint` : `${id}-hint`);
 </script>

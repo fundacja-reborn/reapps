@@ -1,9 +1,9 @@
 <script lang="ts">
   import { Sun, Moon, Monitor } from '@lucide/svelte';
 
-  let { themeStorageKey = 'reborn-theme' } = $props<{
+  let { themeStorageKey = 'reborn-theme' }: {
     themeStorageKey?: string;
-  }>();
+  } = $props();
 
   type Theme = 'light' | 'dark' | 'system';
 

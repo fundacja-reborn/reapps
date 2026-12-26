@@ -2,9 +2,9 @@
 <script lang="ts">
   import { t } from 'svelte-i18n';
 
-  let { password = '' } = $props<{
+  let { password = '' }: {
     password?: string;
-  }>();
+  } = $props();
 
   interface StrengthLevel {
     score: number;

@@ -27,11 +27,11 @@
 		filters = $bindable<TaskFilters>({ option: 'all' }),
 		onChange,
 		class: className = ''
-	} = $props<{
+	}: {
 		filters?: TaskFilters;
 		onChange?: (filters: TaskFilters) => void;
 		class?: string;
-	}>();
+	} = $props();
 
 	let isMobile = $state(false);
 	let sheetOpen = $state(false);

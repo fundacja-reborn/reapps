@@ -6,9 +6,9 @@
 		class: className = '',
 		children,
 		...restProps
-	} = $props<HTMLAttributes<HTMLLIElement> & {
+	}: HTMLAttributes<HTMLLIElement> & {
 		children?: any;
-	}>();
+	} = $props();
 </script>
 
 <li

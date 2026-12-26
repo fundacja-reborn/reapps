@@ -16,7 +16,7 @@
 		onEditStart,
 		onEditEnd,
 		class: className = ''
-	} = $props<{
+	}: {
 		value: string;
 		disabled?: boolean;
 		isCompleted?: boolean;
@@ -26,7 +26,7 @@
 		onEditStart?: () => void;
 		onEditEnd?: () => void;
 		class?: string;
-	}>();
+	} = $props();
 
 	// State
 	let internalIsEditing = $state(false);

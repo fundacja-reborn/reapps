@@ -6,9 +6,9 @@
 		class: className = '',
 		children,
 		...restProps
-	} = $props<HTMLAttributes<HTMLSpanElement> & {
+	}: HTMLAttributes<HTMLSpanElement> & {
 		children?: any;
-	}>();
+	} = $props();
 </script>
 
 <span

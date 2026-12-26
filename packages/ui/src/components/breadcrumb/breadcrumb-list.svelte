@@ -6,9 +6,9 @@
 		class: className = '',
 		children,
 		...restProps
-	} = $props<HTMLAttributes<HTMLOListElement> & {
+	}: HTMLAttributes<HTMLOListElement> & {
 		children?: any;
-	}>();
+	} = $props();
 </script>
 
 <ol

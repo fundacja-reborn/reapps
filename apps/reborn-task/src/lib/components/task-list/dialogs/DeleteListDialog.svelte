@@ -23,13 +23,13 @@
 		allLists = [],
 		onConfirm,
 		onClose
-	} = $props<{
+	}: {
 		open: boolean;
 		list: ListDecrypted | null;
 		allLists: ListDecrypted[];
 		onConfirm: (mode: 'with-tasks' | 'move-tasks', targetListId?: string) => Promise<void>;
 		onClose: () => void;
-	}>();
+	} = $props();
 
 	// Delete mode selection
 	let deleteMode = $state<'move-tasks' | 'with-tasks'>('move-tasks');

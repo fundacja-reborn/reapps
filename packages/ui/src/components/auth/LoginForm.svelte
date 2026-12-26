@@ -18,7 +18,7 @@
     rememberMe = false,
     extra,
     onsubmit
-  } = $props<{
+  }: {
     loading?: boolean;
     error?: string | null;
     /** What brought the user here (password changed, account deleted). */
@@ -27,7 +27,7 @@
     rememberMe?: boolean;
     extra?: Snippet;
     onsubmit?: (detail: { username: string; password: string; rememberMe: boolean }) => void;
-  }>();
+  } = $props();
 
   let username = $state(untrack(() => initialUsername));
   let password = $state('');

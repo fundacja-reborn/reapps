@@ -6,9 +6,9 @@
 		class: className = '',
 		children,
 		...restProps
-	} = $props<HTMLAttributes<HTMLElement> & {
+	}: HTMLAttributes<HTMLElement> & {
 		children?: any;
-	}>();
+	} = $props();
 </script>
 
 <nav

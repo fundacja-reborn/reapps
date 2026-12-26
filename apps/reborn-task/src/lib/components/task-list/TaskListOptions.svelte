@@ -9,12 +9,12 @@
 		onEdit,
 		onSetDefault,
 		onDelete
-	} = $props<{
+	}: {
 		list: ListDecrypted;
 		onEdit: () => void;
 		onSetDefault: () => void;
 		onDelete: () => void;
-	}>();
+	} = $props();
 </script>
 
 <DropdownMenuContent align="end">

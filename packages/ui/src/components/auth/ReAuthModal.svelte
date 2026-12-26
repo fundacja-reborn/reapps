@@ -36,7 +36,7 @@
     onSubmitTotp,
     onSignOut,
     onClose
-  } = $props<{
+  }: {
     open?: boolean;
     username?: string;
     /** Optional override for the password-step description text. Defaults to `auth.session.reauth_description`. */
@@ -58,7 +58,7 @@
     onSignOut?: () => Promise<void> | void;
     /** Called when the dialog closes. Receives `true` if a re-auth succeeded, `false` if cancelled. */
     onClose?: (success: boolean) => void;
-  }>();
+  } = $props();
 
   type Step = 'password' | 'totp';
 

@@ -8,12 +8,12 @@
 		placeholder = '',
 		onAdd,
 		class: className = ''
-	} = $props<{
+	}: {
 		disabled?: boolean;
 		placeholder?: string;
 		onAdd?: (title: string) => void;
 		class?: string;
-	}>();
+	} = $props();
 
 	let isAdding = $state(false);
 	let newSubtaskTitle = $state('');

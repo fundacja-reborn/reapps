@@ -20,7 +20,7 @@
 		variant = 'default',
 		onConfirm,
 		onCancel
-	} = $props<{
+	}: {
 		open: boolean;
 		title: string;
 		description?: string;
@@ -29,7 +29,7 @@
 		variant?: 'default' | 'destructive' | 'success' | 'warning';
 		onConfirm?: () => void | Promise<void>;
 		onCancel?: () => void;
-	}>();
+	} = $props();
 
 	let isProcessing = $state(false);
 

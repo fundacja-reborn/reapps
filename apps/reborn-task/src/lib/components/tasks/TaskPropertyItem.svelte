@@ -12,7 +12,7 @@
 		onremove,
 		disabled = false,
 		class: className = ''
-	} = $props<{
+	}: {
 		icon: typeof X;
 		value?: string;
 		placeholder?: string;
@@ -21,7 +21,7 @@
 		onremove?: () => void;
 		disabled?: boolean;
 		class?: string;
-	}>();
+	} = $props();
 </script>
 
 <div class={cn('flex items-center gap-2', className)}>

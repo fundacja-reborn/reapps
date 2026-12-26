@@ -12,7 +12,7 @@
     extra,
     onUnlock,
     onLogout
-  } = $props<{
+  }: {
     username?: string;
     loading?: boolean;
     /** Why the last attempt failed, or null. */
@@ -22,7 +22,7 @@
     extra?: Snippet;
     onUnlock?: (password: string) => void;
     onLogout?: () => void;
-  }>();
+  } = $props();
 
   let password = $state('');
   let showPassword = $state(false);

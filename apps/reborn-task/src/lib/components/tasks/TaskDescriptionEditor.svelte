@@ -12,13 +12,13 @@
 		placeholder,
 		onValueChanged,
 		class: className = ''
-	} = $props<{
+	}: {
 		value: string;
 		disabled?: boolean;
 		placeholder?: string;
 		onValueChanged?: (value: string) => void;
 		class?: string;
-	}>();
+	} = $props();
 
 	// State
 	let textarea = $state<HTMLTextAreaElement | null>(null);

@@ -12,14 +12,14 @@
 		placeholder = '',
 		onValueChanged,
 		class: className = ''
-	} = $props<{
+	}: {
 		value: string;
 		disabled?: boolean;
 		isCompleted?: boolean;
 		placeholder?: string;
 		onValueChanged?: (value: string) => void;
 		class?: string;
-	}>();
+	} = $props();
 
 	// Debug isCompleted changes
 	$effect(() => {

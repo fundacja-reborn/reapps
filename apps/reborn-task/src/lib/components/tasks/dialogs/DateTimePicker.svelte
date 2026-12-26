@@ -42,7 +42,7 @@
 		variant = 'default',
 		onChange,
 		onConfirm
-	} = $props<{
+	}: {
 		value?: string;
 		hasTime?: boolean;
 		minDate?: string;
@@ -53,7 +53,7 @@
 		variant?: 'default' | 'ghost';
 		onChange?: (value: string | null, hasTime: boolean) => void;
 		onConfirm?: () => void;
-	}>();
+	} = $props();
 
 	// State
 	const isMobile = new IsMobile();

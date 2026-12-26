@@ -18,11 +18,11 @@
 		open = $bindable(false),
 		templateId,
 		currentInstanceId
-	} = $props<{
+	}: {
 		open: boolean;
 		templateId: string;
 		currentInstanceId: string;
-	}>();
+	} = $props();
 
 	type InstanceItem = {
 		id: string;

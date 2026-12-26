@@ -6,9 +6,9 @@
 		class: className = '',
 		children,
 		...restProps
-	} = $props<HTMLAnchorAttributes & {
+	}: HTMLAnchorAttributes & {
 		children?: any;
-	}>();
+	} = $props();
 </script>
 
 <a

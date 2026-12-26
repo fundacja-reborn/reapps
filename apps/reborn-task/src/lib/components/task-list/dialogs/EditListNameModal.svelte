@@ -14,12 +14,12 @@
 		list,
 		onSave,
 		onClose
-	} = $props<{
+	}: {
 		open: boolean;
 		list: ListDecrypted | null;
 		onSave: (name: string) => Promise<void>;
 		onClose: () => void;
-	}>();
+	} = $props();
 
 	// Form state
 	let name = $state('');

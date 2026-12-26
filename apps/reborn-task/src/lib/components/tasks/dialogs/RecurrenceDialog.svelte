@@ -38,12 +38,12 @@
 		rrule = null,
 		isRecurring = false,
 		onSave
-	} = $props<{
+	}: {
 		open?: boolean;
 		rrule?: string | null;
 		isRecurring?: boolean;
 		onSave: (rrule: string | null) => void;
-	}>();
+	} = $props();
 
 	// Form state
 	let currentFormState = $state({

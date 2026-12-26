@@ -14,7 +14,7 @@
     showLocaleSwitcher = true,
     showThemeSwitcher = true,
     themeStorageKey = 'reborn-theme'
-  } = $props<{
+  }: {
     title?: string;
     subtitle?: string;
     header?: Snippet;
@@ -23,7 +23,7 @@
     showLocaleSwitcher?: boolean;
     showThemeSwitcher?: boolean;
     themeStorageKey?: string;
-  }>();
+  } = $props();
 </script>
 
 <!-- height/min-height subtract --rn-keyboard-inset (set on :root by the app

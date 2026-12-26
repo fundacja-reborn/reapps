@@ -26,12 +26,12 @@
 		templateId,
 		recurrenceRule,
 		isSaving = false
-	} = $props<{
+	}: {
 		instanceId: string;
 		templateId: string;
 		recurrenceRule: string | null;
 		isSaving?: boolean;
-	}>();
+	} = $props();
 
 	// Dialog states
 	let historyOpen = $state(false);

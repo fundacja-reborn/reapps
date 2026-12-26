@@ -6,11 +6,11 @@
 		open,
 		onSubmit,
 		onClose
-	} = $props<{
+	}: {
 		open: boolean;
 		onSubmit: (name: string) => Promise<void>;
 		onClose: () => void;
-	}>();
+	} = $props();
 
 	let newListName = $state('');
 	let isCreating = $state(false);

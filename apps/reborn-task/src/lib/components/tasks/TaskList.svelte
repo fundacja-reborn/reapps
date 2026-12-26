@@ -43,11 +43,11 @@
 		listId,
 		filters = undefined,
 		class: className = ''
-	} = $props<{
+	}: {
 		listId: string;
 		filters?: TaskFilters;
 		class?: string;
-	}>();
+	} = $props();
 
 	let isLoading = $state(true);
 	let lastListId = $state(untrack(() => listId));

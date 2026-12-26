@@ -1038,7 +1038,7 @@
 	}
 
 	// Layout children
-	let { children } = $props<{ children?: Snippet }>();
+	let { children }: { children?: Snippet } = $props();
 
 	// Render the app when the master key is loaded and either a real account
 	// session OR local-only / no-account mode is active. Local-only is a fully
