@@ -1,6 +1,6 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { prisma, type Prisma } from '@reborn/database';
+import { forUser, type Prisma } from '@reborn/database';
 import { createLogger } from '@reborn/utils';
 import { validateBody, schemas } from '@reborn/types';
 import { getUserFromToken } from '$lib/server/auth';
@@ -12,11 +12,12 @@ const logger = createLogger('Notes-API-Folders');
 // real tree (the UI renders hundreds of folders fine, thousands are abuse).
 const MAX_FOLDERS_PER_USER = 500;
 
-/** GET /api/folders — fetch all folders for the authenticated user. */
+/** GET /api/folders - fetch all folders for the authenticated user. */
 export const GET: RequestHandler = async ({ request, url }) => {
   try {
     const userId = await getUserFromToken(request.headers.get('authorization'));
     if (!userId) return json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    const db = forUser(userId);
 
     const since = url.searchParams.get('since');
     // Unparseable `since` → 400, not an Invalid-Date Prisma 500 (audit 012 N8).
@@ -26,7 +27,7 @@ export const GET: RequestHandler = async ({ request, url }) => {
     const where: Prisma.FolderWhereInput = { user_id: userId, is_archived: false };
     if (since) where.updated_at = { gt: new Date(since) };
 
-    const folders = await prisma.folder.findMany({
+    const folders = await db.folder.findMany({
       where,
       orderBy: [{ parent_id: 'asc' }, { order_index: 'asc' }]
     });
@@ -50,13 +51,14 @@ export const GET: RequestHandler = async ({ request, url }) => {
 };
 
 /**
- * POST /api/folders — create a new folder.
+ * POST /api/folders - create a new folder.
  * Body: { id, name_encrypted, metadata_encrypted?, parent_id?, order_index? }
  */
 export const POST: RequestHandler = async ({ request }) => {
   try {
     const userId = await getUserFromToken(request.headers.get('authorization'));
     if (!userId) return json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    const db = forUser(userId);
 
     const body = await request.json();
     const validation = validateBody(schemas.CreateFolderRequestSchema, body);
@@ -69,13 +71,13 @@ export const POST: RequestHandler = async ({ request }) => {
     const { id, name_encrypted, metadata_encrypted, parent_id, order_index } = validation.data;
 
     if (parent_id) {
-      const parent = await prisma.folder.findFirst({ where: { id: parent_id, user_id: userId } });
+      const parent = await db.folder.findFirst({ where: { id: parent_id, user_id: userId } });
       if (!parent)
         return json({ success: false, error: 'Parent folder not found' }, { status: 404 });
     }
 
     // Ownership check: prevent overwriting another user's record
-    const existingFolder = await prisma.folder.findUnique({ where: { id }, select: { user_id: true } });
+    const existingFolder = await db.folder.findUnique({ where: { id }, select: { user_id: true } });
     if (existingFolder && existingFolder.user_id !== userId) {
       return json({ success: false, error: 'Forbidden' }, { status: 403 });
     }
@@ -87,7 +89,7 @@ export const POST: RequestHandler = async ({ request }) => {
     // POST). Classifying 422 as a permanent rejection for folders/tags/saved
     // searches is a known gap (TODO P3) - the cap protects the server either way.
     if (!existingFolder) {
-      const count = await prisma.folder.count({ where: { user_id: userId } });
+      const count = await db.folder.count({ where: { user_id: userId } });
       if (count >= MAX_FOLDERS_PER_USER) {
         return json(
           { success: false, error: 'FOLDER_LIMIT_EXCEEDED', limit: MAX_FOLDERS_PER_USER },
@@ -96,7 +98,7 @@ export const POST: RequestHandler = async ({ request }) => {
       }
     }
 
-    const folder = await prisma.folder.upsert({
+    const folder = await db.folder.upsert({
       where: { id },
       create: {
         id,

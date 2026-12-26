@@ -2,7 +2,7 @@ import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { createLogger } from '@reborn/utils';
 import { verifyToken } from '@reborn/auth/server';
-import { prisma } from '@reborn/database';
+import { forUser } from '@reborn/database';
 
 const logger = createLogger('SessionPatchCurrent');
 
@@ -11,7 +11,7 @@ const MAX_DEVICE_INFO_ENCRYPTED_BYTES = 512;
 /**
  * PATCH /api/auth/sessions/current
  * Update the current session's device_info_encrypted field.
- * Called by the client after E2E unlock — encrypts parsed UA and sends cipher.
+ * Called by the client after E2E unlock - encrypts parsed UA and sends cipher.
  */
 export const PATCH: RequestHandler = async ({ request, cookies }) => {
 	try {
@@ -20,6 +20,7 @@ export const PATCH: RequestHandler = async ({ request, cookies }) => {
 
 		const tokenData = await verifyToken(token, 'access');
 		if (!tokenData?.userId) return json({ success: false, error: 'Unauthorized' }, { status: 401 });
+		const db = forUser(tokenData.userId);
 
 		const body = await request.json();
 
@@ -41,7 +42,7 @@ export const PATCH: RequestHandler = async ({ request, cookies }) => {
 		}
 
 		// Verify session belongs to user and is active
-		const session = await prisma.userSession.findFirst({
+		const session = await db.userSession.findFirst({
 			where: { id: sessionId, user_id: tokenData.userId, is_active: true }
 		});
 
@@ -49,7 +50,7 @@ export const PATCH: RequestHandler = async ({ request, cookies }) => {
 			return json({ success: false, error: 'Session not found' }, { status: 404 });
 		}
 
-		await prisma.userSession.update({
+		await db.userSession.update({
 			where: { id: sessionId },
 			data: { device_info_encrypted: deviceInfoEncrypted }
 		});

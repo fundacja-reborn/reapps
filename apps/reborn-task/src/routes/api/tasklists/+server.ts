@@ -1,6 +1,6 @@
 import type { RequestHandler } from '@sveltejs/kit';
 import { json } from '@sveltejs/kit';
-import { prisma, type TaskList } from '@reborn/database';
+import { forUser, type TaskList } from '@reborn/database';
 import { createLogger } from '@reborn/utils';
 import { validateBody, schemas } from '@reborn/types';
 import { getUserFromToken } from '$lib/server/auth';
@@ -22,8 +22,10 @@ export const GET: RequestHandler = async ({ request }) => {
 			);
 		}
 
+		const db = forUser(userId);
+
 		// Fetch active (non-deleted) lists for the user
-		const taskLists = await prisma.taskList.findMany({
+		const taskLists = await db.taskList.findMany({
 			where: {
 				user_id: userId,
 				deleted_at: null
@@ -73,6 +75,8 @@ export const POST: RequestHandler = async ({ request }) => {
 			);
 		}
 
+		const db = forUser(userId);
+
 		const body = await request.json();
 		const validation = validateBody(schemas.CreateListRequestSchema, body);
 		if (!validation.success) {
@@ -84,7 +88,7 @@ export const POST: RequestHandler = async ({ request }) => {
 		const data = validation.data;
 
 		// If this is the first list, make it default
-		const existingListsCount = await prisma.taskList.count({
+		const existingListsCount = await db.taskList.count({
 			where: {
 				user_id: userId
 			}
@@ -94,7 +98,7 @@ export const POST: RequestHandler = async ({ request }) => {
 		// claims is_default, demote the incoming one to prevent duplicates
 		let isDefault = data.is_default ?? existingListsCount === 0;
 		if (isDefault && existingListsCount > 0) {
-			const existingDefault = await prisma.taskList.findFirst({
+			const existingDefault = await db.taskList.findFirst({
 				where: { user_id: userId, is_default: true }
 			});
 			if (existingDefault) {
@@ -107,7 +111,7 @@ export const POST: RequestHandler = async ({ request }) => {
 
 		// If setting as default, unset other defaults
 		if (isDefault && existingListsCount > 0) {
-			await prisma.taskList.updateMany({
+			await db.taskList.updateMany({
 				where: {
 					user_id: userId,
 					is_default: true
@@ -119,7 +123,7 @@ export const POST: RequestHandler = async ({ request }) => {
 		}
 
 		// Create the task list
-		const taskList = await prisma.taskList.create({
+		const taskList = await db.taskList.create({
 			data: {
 				id: data.id || undefined, // Let DB generate if not provided
 				user_id: userId,

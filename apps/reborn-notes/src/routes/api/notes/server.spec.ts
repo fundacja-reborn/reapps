@@ -15,7 +15,9 @@ const mockPrisma = {
   }
 };
 
-vi.mock('@reborn/database', () => ({ prisma: mockPrisma }));
+/** The route's only way to the database: the client of the signed-in account. */
+const mockForUser = vi.fn<(userId: string) => typeof mockPrisma>(() => mockPrisma);
+vi.mock('@reborn/database', () => ({ forUser: mockForUser }));
 
 const mockGetUserFromToken = vi.fn();
 vi.mock('$lib/server/auth', () => ({
@@ -89,6 +91,7 @@ describe('GET /api/notes - legacy (un-paginated) mode', () => {
     expect(status).toBe(200);
     expect(body.success).toBe(true);
     expect(body.data).toHaveLength(2);
+    expect(mockForUser).toHaveBeenCalledWith(USER_ID);
     // No pagination envelope - old clients read `data` and ignore the rest.
     expect(body.page).toBeUndefined();
     // Old behavior: newest-first, single findMany, no count for total.
@@ -207,5 +210,7 @@ describe('GET /api/notes - auth', () => {
     mockGetUserFromToken.mockResolvedValue(null);
     const { status } = await callGet('?limit=200');
     expect(status).toBe(401);
+    expect(mockForUser).not.toHaveBeenCalled();
+    expect(mockPrisma.note.findMany).not.toHaveBeenCalled();
   });
 });

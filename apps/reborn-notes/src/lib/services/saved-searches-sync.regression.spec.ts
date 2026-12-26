@@ -136,7 +136,7 @@ describe('saved searches - API endpoints', () => {
       'utf-8'
     );
     for (const src of [postSrc, patchSrc]) {
-      expect(src).toMatch(/prisma\.folder\.findFirst/);
+      expect(src).toMatch(/db\.folder\.findFirst/);
       expect(src).toMatch(/user_id: userId/);
       expect(src).toMatch(/'Folder not found' \}, \{ status: 404 \}/);
     }

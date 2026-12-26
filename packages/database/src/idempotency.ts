@@ -1,4 +1,4 @@
-import { prisma } from './client';
+import { forJob, forUser } from './scoped';
 
 const IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 
@@ -10,7 +10,7 @@ export async function findIdempotencyKey(
   key: string,
   userId: string
 ): Promise<{ response_status: number; response_body: string } | null> {
-  const record = await prisma.idempotencyKey.findUnique({
+  const record = await forUser(userId).idempotencyKey.findUnique({
     where: { key },
     select: { user_id: true, response_status: true, response_body: true, expires_at: true }
   });
@@ -36,7 +36,7 @@ export async function storeIdempotencyResponse(
   const now = new Date();
   const expiresAt = new Date(now.getTime() + IDEMPOTENCY_TTL_MS);
 
-  await prisma.idempotencyKey.upsert({
+  await forUser(userId).idempotencyKey.upsert({
     where: { key },
     create: {
       key,
@@ -53,10 +53,11 @@ export async function storeIdempotencyResponse(
 }
 
 /**
- * Delete expired idempotency keys. Called lazily (~1% of requests).
+ * Delete expired idempotency keys of every account. Called lazily (~1% of
+ * requests). Runs as the `cleanup` job: its policies show it expired keys only.
  */
 export async function cleanupExpiredKeys(): Promise<number> {
-  const result = await prisma.idempotencyKey.deleteMany({
+  const result = await forJob('cleanup').idempotencyKey.deleteMany({
     where: { expires_at: { lt: new Date() } }
   });
   return result.count;

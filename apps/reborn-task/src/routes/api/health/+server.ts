@@ -1,5 +1,5 @@
 import { json } from '@sveltejs/kit';
-import { prisma } from '@reborn/database';
+import { pingDatabase } from '@reborn/database';
 import type { RequestHandler } from './$types';
 
 declare const __APP_VERSION__: string;
@@ -12,7 +12,7 @@ export const GET: RequestHandler = async () => {
 	let dbStatus: 'ok' | 'error';
 
 	try {
-		await prisma.$queryRaw`SELECT 1`;
+		await pingDatabase();
 		dbStatus = 'ok';
 	} catch {
 		dbStatus = 'error';

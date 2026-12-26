@@ -23,15 +23,20 @@ vi.mock('$env/dynamic/private', () => ({
 
 /** `tx.$queryRaw` of the tick: the advisory lock first, then the due rows. */
 const queryRaw = vi.fn();
+const pushSchedule = { update: vi.fn(), updateMany: vi.fn(), deleteMany: vi.fn() };
+const userWebPushSubscription = { update: vi.fn() };
 const mockPrisma = {
-	$transaction: vi.fn(async (ops: unknown) => {
-		if (typeof ops === 'function') return ops({ $queryRaw: queryRaw });
-		return Array.isArray(ops) ? Promise.all(ops) : ops;
-	}),
-	pushSchedule: { update: vi.fn(), updateMany: vi.fn(), deleteMany: vi.fn() },
-	userWebPushSubscription: { update: vi.fn() }
+	// The transaction client carries the same delegates, so a write is seen
+	// by the assertions below whether it ran inside a transaction or not.
+	transaction: vi.fn(async (fn: (tx: unknown) => unknown) =>
+		fn({ $queryRaw: queryRaw, pushSchedule, userWebPushSubscription })
+	),
+	pushSchedule,
+	userWebPushSubscription
 };
-vi.mock('@reborn/database', () => ({ prisma: mockPrisma }));
+/** The cron's only way to the database: the `push` job context. */
+const forJob = vi.fn<(job: string) => typeof mockPrisma>(() => mockPrisma);
+vi.mock('@reborn/database', () => ({ forJob }));
 
 const logger = { info: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn() };
 vi.mock('@reborn/utils', () => ({ createLogger: () => logger }));
@@ -64,6 +69,8 @@ async function deliver() {
 }
 
 function expectDeactivated() {
+	// Both writes in one transaction.
+	expect(mockPrisma.transaction).toHaveBeenCalledTimes(1);
 	expect(mockPrisma.userWebPushSubscription.update).toHaveBeenCalledWith({
 		where: { id: 'sub-1' },
 		data: { is_active: false }
@@ -80,6 +87,12 @@ function expectRetryLater() {
 		where: { id: 'schedule-1' },
 		data: { failed_at: expect.any(Date), failure_count: { increment: 1 } }
 	});
+}
+
+/** Every database call of the cron runs as the `push` job, never as an account. */
+function expectOnlyThePushJob() {
+	expect(forJob).toHaveBeenCalled();
+	expect(forJob.mock.calls.every(([job]) => job === 'push')).toBe(true);
 }
 
 /** Make the next ticks find `rows` due (and win the advisory lock). */
@@ -110,6 +123,7 @@ describe('deliverOne', () => {
 			data: { sent_at: expect.any(Date) }
 		});
 		expect(logger.error).not.toHaveBeenCalled();
+		expectOnlyThePushJob();
 	});
 
 	it.each([404, 410])('deactivates a subscription the push service reports gone (%i)', async (status) => {
@@ -117,6 +131,7 @@ describe('deliverOne', () => {
 		await deliver();
 
 		expectDeactivated();
+		expectOnlyThePushJob();
 		expect(logger.warn).toHaveBeenCalledWith('Subscription expired/gone, deactivating:', {
 			subscription_id: 'sub-1',
 			status
@@ -221,6 +236,10 @@ describe('runTick', () => {
 		await vi.advanceTimersByTimeAsync(15_000);
 		await first;
 		expectRetryLater();
+		// The lock and the due rows are read in one transaction of the push job.
+		expect(mockPrisma.transaction).toHaveBeenCalledTimes(1);
+		expect(queryRaw).toHaveBeenCalledTimes(2);
+		expectOnlyThePushJob();
 
 		await runTick();
 		expect(sendNotification).toHaveBeenCalledTimes(2);

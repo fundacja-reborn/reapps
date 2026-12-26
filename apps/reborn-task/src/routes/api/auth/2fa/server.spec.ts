@@ -13,14 +13,24 @@ import * as OTPAuth from 'otpauth';
 
 // ── Mocks ────────────────────────────────────────────────────────
 
+// What `db.transaction(fn)` hands to `fn`. Its own spies, so a statement inside
+// the transaction can be told from one made outside it.
+const mockTx = {
+	twoFactorAuth: { update: vi.fn(), deleteMany: vi.fn() },
+	recoveryCode: { deleteMany: vi.fn() }
+};
+
+// The client scoped to the account (`forUser(userId)`).
 const mockPrisma = {
 	user: { findUnique: vi.fn() },
 	twoFactorAuth: { findUnique: vi.fn(), update: vi.fn(), deleteMany: vi.fn(), upsert: vi.fn() },
 	recoveryCode: { updateMany: vi.fn(), deleteMany: vi.fn() },
-	$transaction: vi.fn()
+	transaction: vi.fn(async (fn: (tx: typeof mockTx) => Promise<unknown>) => fn(mockTx))
 };
 
-vi.mock('@reborn/database', () => ({ prisma: mockPrisma }));
+const forUser = vi.fn(() => mockPrisma);
+
+vi.mock('@reborn/database', () => ({ forUser }));
 
 vi.mock('@reborn/crypto', () => ({
 	verifyPassword: vi.fn(async (password: string) => password === 'correct-password')
@@ -102,10 +112,9 @@ beforeEach(async () => {
 		userWith({ is_enabled: true, secret_server: SECRET })
 	);
 	mockPrisma.recoveryCode.updateMany.mockResolvedValue({ count: 0 });
-	mockPrisma.twoFactorAuth.deleteMany.mockReturnValue('delete-two-factor');
-	mockPrisma.recoveryCode.deleteMany.mockReturnValue('delete-recovery-codes');
-	mockPrisma.twoFactorAuth.update.mockReturnValue('enable-two-factor');
-	mockPrisma.$transaction.mockResolvedValue([]);
+	mockTx.twoFactorAuth.deleteMany.mockResolvedValue({ count: 1 });
+	mockTx.recoveryCode.deleteMany.mockResolvedValue({ count: 0 });
+	mockTx.twoFactorAuth.update.mockResolvedValue({});
 
 	const { twoFactorDisableLockout, twoFactorLockout } = await lockouts();
 	twoFactorDisableLockout.reset(USER_ID);
@@ -123,7 +132,8 @@ describe('DELETE /api/auth/2fa (reborn-task)', () => {
 		const { status } = await call('DELETE', { password: 'correct-password' }, 'Bearer nope');
 
 		expect(status).toBe(401);
-		expect(mockPrisma.$transaction).not.toHaveBeenCalled();
+		expect(forUser).not.toHaveBeenCalled();
+		expect(mockPrisma.transaction).not.toHaveBeenCalled();
 	});
 
 	it('asks for the password', async () => {
@@ -144,7 +154,7 @@ describe('DELETE /api/auth/2fa (reborn-task)', () => {
 		expect(data.code).toBeUndefined();
 		// A recovery code sent with a wrong password is not used up.
 		expect(mockPrisma.recoveryCode.updateMany).not.toHaveBeenCalled();
-		expect(mockPrisma.$transaction).not.toHaveBeenCalled();
+		expect(mockPrisma.transaction).not.toHaveBeenCalled();
 	});
 
 	it('2FA on, password alone: 400 two_factor_required, 2FA stays on', async () => {
@@ -160,7 +170,7 @@ describe('DELETE /api/auth/2fa (reborn-task)', () => {
 			error: 'Two-factor code required',
 			code: 'two_factor_required'
 		});
-		expect(mockPrisma.$transaction).not.toHaveBeenCalled();
+		expect(mockPrisma.transaction).not.toHaveBeenCalled();
 		// Being told to ask for a code is not a failed attempt.
 		expect(disableFailure).not.toHaveBeenCalled();
 		expect(codeFailure).not.toHaveBeenCalled();
@@ -178,7 +188,7 @@ describe('DELETE /api/auth/2fa (reborn-task)', () => {
 
 		expect(status).toBe(400);
 		expect(data.code).toBe('two_factor_invalid');
-		expect(mockPrisma.$transaction).not.toHaveBeenCalled();
+		expect(mockPrisma.transaction).not.toHaveBeenCalled();
 		expect(codeFailure).toHaveBeenCalledWith(USER_ID);
 		expect(disableFailure).not.toHaveBeenCalled();
 	});
@@ -191,12 +201,16 @@ describe('DELETE /api/auth/2fa (reborn-task)', () => {
 
 		expect(status).toBe(200);
 		expect(data.success).toBe(true);
-		expect(mockPrisma.twoFactorAuth.deleteMany).toHaveBeenCalledWith({ where: { user_id: USER_ID } });
-		expect(mockPrisma.recoveryCode.deleteMany).toHaveBeenCalledWith({ where: { user_id: USER_ID } });
-		expect(mockPrisma.$transaction).toHaveBeenCalledWith([
-			'delete-two-factor',
-			'delete-recovery-codes'
-		]);
+		expect(forUser).toHaveBeenCalledWith(USER_ID);
+		// Both deletes inside one transaction, in this order, none outside it.
+		expect(mockPrisma.transaction).toHaveBeenCalledTimes(1);
+		expect(mockTx.twoFactorAuth.deleteMany).toHaveBeenCalledWith({ where: { user_id: USER_ID } });
+		expect(mockTx.recoveryCode.deleteMany).toHaveBeenCalledWith({ where: { user_id: USER_ID } });
+		expect(mockTx.twoFactorAuth.deleteMany.mock.invocationCallOrder[0]).toBeLessThan(
+			mockTx.recoveryCode.deleteMany.mock.invocationCallOrder[0]
+		);
+		expect(mockPrisma.twoFactorAuth.deleteMany).not.toHaveBeenCalled();
+		expect(mockPrisma.recoveryCode.deleteMany).not.toHaveBeenCalled();
 	});
 
 	it('2FA on, recovery code: accepted and marked used', async () => {
@@ -209,7 +223,7 @@ describe('DELETE /api/auth/2fa (reborn-task)', () => {
 			where: { user_id: USER_ID, code_hash: expect.any(String), is_used: false },
 			data: { is_used: true, used_at: expect.any(Date) }
 		});
-		expect(mockPrisma.$transaction).toHaveBeenCalled();
+		expect(mockPrisma.transaction).toHaveBeenCalled();
 	});
 
 	it('five wrong codes lock the code step, even for a right code', async () => {
@@ -225,7 +239,7 @@ describe('DELETE /api/auth/2fa (reborn-task)', () => {
 
 		expect(status).toBe(429);
 		expect(Number(response.headers.get('Retry-After'))).toBeGreaterThan(0);
-		expect(mockPrisma.$transaction).not.toHaveBeenCalled();
+		expect(mockPrisma.transaction).not.toHaveBeenCalled();
 	});
 
 	it('the code lockout is the one the 2FA step of login uses', async () => {
@@ -259,7 +273,7 @@ describe('DELETE /api/auth/2fa (reborn-task)', () => {
 		const { status } = await call('DELETE', { password: 'correct-password' });
 
 		expect(status).toBe(200);
-		expect(mockPrisma.$transaction).toHaveBeenCalled();
+		expect(mockPrisma.transaction).toHaveBeenCalled();
 	});
 
 	it('an account without 2FA stays on the password alone', async () => {
@@ -297,15 +311,19 @@ describe('PUT /api/auth/2fa (reborn-task)', () => {
 		const { status } = await call('PUT', { code: validCode(), secretEncrypted: '' });
 
 		expect(status).toBe(200);
-		expect(mockPrisma.twoFactorAuth.update).toHaveBeenCalledWith({
+		expect(forUser).toHaveBeenCalledWith(USER_ID);
+		// Enabled and cleaned up inside one transaction, in this order, none outside it.
+		expect(mockPrisma.transaction).toHaveBeenCalledTimes(1);
+		expect(mockTx.twoFactorAuth.update).toHaveBeenCalledWith({
 			where: { user_id: USER_ID },
 			data: { is_enabled: true, secret_encrypted: '' }
 		});
-		expect(mockPrisma.recoveryCode.deleteMany).toHaveBeenCalledWith({ where: { user_id: USER_ID } });
-		expect(mockPrisma.$transaction).toHaveBeenCalledWith([
-			'enable-two-factor',
-			'delete-recovery-codes'
-		]);
+		expect(mockTx.recoveryCode.deleteMany).toHaveBeenCalledWith({ where: { user_id: USER_ID } });
+		expect(mockTx.twoFactorAuth.update.mock.invocationCallOrder[0]).toBeLessThan(
+			mockTx.recoveryCode.deleteMany.mock.invocationCallOrder[0]
+		);
+		expect(mockPrisma.twoFactorAuth.update).not.toHaveBeenCalled();
+		expect(mockPrisma.recoveryCode.deleteMany).not.toHaveBeenCalled();
 	});
 
 	it('a wrong setup code turns nothing on and deletes nothing', async () => {
@@ -318,6 +336,6 @@ describe('PUT /api/auth/2fa (reborn-task)', () => {
 		const { status } = await call('PUT', { code: wrongCode(), secretEncrypted: '' });
 
 		expect(status).toBe(400);
-		expect(mockPrisma.$transaction).not.toHaveBeenCalled();
+		expect(mockPrisma.transaction).not.toHaveBeenCalled();
 	});
 });

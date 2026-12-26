@@ -11,7 +11,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 // the token is read from the BODY (never a cookie).
 
 const mockPrisma = {
-	user: {} as Record<string, never>,
+	user: { findUnique: vi.fn() },
 	refreshToken: {
 		findUnique: vi.fn(),
 		create: vi.fn(),
@@ -24,7 +24,15 @@ const mockPrisma = {
 	}
 };
 
-vi.mock('@reborn/database', () => ({ prisma: mockPrisma }));
+// The scope functions of @reborn/database, each handing out the same stubs:
+// the specs assert on which context `handleRefreshToken` asked for.
+const mockScopes = {
+	forUser: vi.fn<(userId: string) => typeof mockPrisma>(() => mockPrisma),
+	forLogin: vi.fn(() => mockPrisma),
+	forRefreshToken: vi.fn(() => mockPrisma)
+};
+
+vi.mock('@reborn/database', () => mockScopes);
 
 vi.mock('@reborn/utils', () => ({
 	createLogger: () => ({ info: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn() })
@@ -71,6 +79,11 @@ describe('POST /api/auth/refresh-native (reborn-task)', () => {
 		expect(mockPrisma.refreshToken.findUnique).toHaveBeenCalledWith(
 			expect.objectContaining({ where: { token: value } })
 		);
+		// The body token is all the request presented: the lookup runs in the
+		// context of that token, and an unknown token names no account.
+		expect(mockScopes.forRefreshToken).toHaveBeenCalledWith(value);
+		expect(mockScopes.forUser).not.toHaveBeenCalled();
+		expect(mockScopes.forLogin).not.toHaveBeenCalled();
 		expect(status).toBe(401); // findUnique -> null -> 401, expected
 	});
 
@@ -79,6 +92,7 @@ describe('POST /api/auth/refresh-native (reborn-task)', () => {
 
 		expect(status).toBe(401);
 		expect(data.success).toBe(false);
+		expect(mockScopes.forRefreshToken).not.toHaveBeenCalled();
 		expect(mockPrisma.refreshToken.findUnique).not.toHaveBeenCalled();
 	});
 
@@ -98,6 +112,7 @@ describe('POST /api/auth/refresh-native (reborn-task)', () => {
 		});
 
 		expect(status).toBe(401);
+		expect(mockScopes.forRefreshToken).not.toHaveBeenCalled();
 		expect(mockPrisma.refreshToken.findUnique).not.toHaveBeenCalled();
 	});
 });
@@ -119,19 +134,20 @@ describe('POST /api/auth/refresh-native - device session', () => {
 			is_revoked: false,
 			expires_at: new Date(now.getTime() + 60_000),
 			created_at: new Date(now.getTime() - 60_000),
-			session_id: sessionId,
-			user: {
-				id: 'user-1',
-				username: 'alice',
-				master_key_encrypted: 'mk',
-				master_key_salt: 'salt',
-				created_at: now,
-				updated_at: now
-			}
+			session_id: sessionId
 		};
 	}
 
 	beforeEach(() => {
+		// The account row is read on its own, as the account the token names.
+		mockPrisma.user.findUnique.mockResolvedValue({
+			id: 'user-1',
+			username: 'alice',
+			master_key_encrypted: 'mk',
+			master_key_salt: 'salt',
+			created_at: now,
+			updated_at: now
+		});
 		mockPrisma.userSession.updateMany.mockResolvedValue({ count: 1 });
 		mockPrisma.refreshToken.create.mockResolvedValue({});
 		mockPrisma.refreshToken.updateMany.mockResolvedValue({ count: 1 });
@@ -146,6 +162,10 @@ describe('POST /api/auth/refresh-native - device session', () => {
 		});
 
 		expect(status).toBe(200);
+		expect(mockScopes.forRefreshToken).toHaveBeenCalledWith('native-refresh');
+		expect(mockScopes.forUser).toHaveBeenCalledWith('user-1');
+		expect(mockScopes.forUser.mock.calls.every(([userId]) => userId === 'user-1')).toBe(true);
+		expect(mockPrisma.user.findUnique).toHaveBeenCalledWith({ where: { id: 'user-1' } });
 		expect(data.data.session_id).toBe('session-1');
 		expect(typeof data.data.refresh_token).toBe('string');
 		expect(data.data).not.toHaveProperty('sessionId');

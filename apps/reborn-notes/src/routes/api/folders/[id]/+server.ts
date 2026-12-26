@@ -1,6 +1,6 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { prisma, type Prisma } from '@reborn/database';
+import { forUser, type Prisma } from '@reborn/database';
 import { createLogger } from '@reborn/utils';
 import { validateBody, schemas } from '@reborn/types';
 import { getUserFromToken } from '$lib/server/auth';
@@ -15,8 +15,9 @@ export const PATCH: RequestHandler = async ({ request, params }) => {
   try {
     const userId = await getUserFromToken(request.headers.get('authorization'));
     if (!userId) return json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    const db = forUser(userId);
 
-    const existing = await prisma.folder.findFirst({ where: { id: params.id, user_id: userId } });
+    const existing = await db.folder.findFirst({ where: { id: params.id, user_id: userId } });
     if (!existing) return json({ success: false, error: 'Not found' }, { status: 404 });
 
     const body = await request.json();
@@ -41,7 +42,7 @@ export const PATCH: RequestHandler = async ({ request, params }) => {
           );
         }
         // Validate ownership
-        const parentFolder = await prisma.folder.findFirst({
+        const parentFolder = await db.folder.findFirst({
           where: { id: data.parent_id, user_id: userId }
         });
         if (!parentFolder) {
@@ -52,7 +53,7 @@ export const PATCH: RequestHandler = async ({ request, params }) => {
     }
     if (data.order_index !== undefined) updates.order_index = data.order_index;
 
-    const folder = await prisma.folder.update({
+    const folder = await db.folder.update({
       where: { id: params.id },
       data: { ...updates, sync_version: existing.sync_version + 1 }
     });
@@ -95,16 +96,17 @@ export const DELETE: RequestHandler = async ({ request, params }) => {
   try {
     const userId = await getUserFromToken(request.headers.get('authorization'));
     if (!userId) return json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    const db = forUser(userId);
 
     // Ownership-scoped lookup. If the row is missing OR owned by a different
     // user, treat as a no-op success - same shape as DELETE /api/notes/[id].
-    const existing = await prisma.folder.findFirst({ where: { id: params.id, user_id: userId } });
+    const existing = await db.folder.findFirst({ where: { id: params.id, user_id: userId } });
     if (!existing) return json({ success: true });
 
     // deleteMany (not delete) so a parent-cascade that already removed this row
     // mid-handler is a no-op rather than a P2025 throw -> 500 (see doc comment).
     // Ownership stays enforced via user_id; the onDelete:Cascade fires the same.
-    await prisma.folder.deleteMany({ where: { id: params.id, user_id: userId } });
+    await db.folder.deleteMany({ where: { id: params.id, user_id: userId } });
 
     return json({ success: true });
   } catch (err: unknown) {

@@ -1,6 +1,6 @@
 import type { RequestHandler } from '@sveltejs/kit';
 import { json } from '@sveltejs/kit';
-import { prisma, type Task } from '@reborn/database';
+import { forUser, type Task } from '@reborn/database';
 import { createLogger } from '@reborn/utils';
 import { validateBody, schemas } from '@reborn/types';
 import { getUserFromToken } from '$lib/server/auth';
@@ -21,6 +21,8 @@ export const GET: RequestHandler = async ({ request, url }) => {
 				{ status: 401 }
 			);
 		}
+
+		const db = forUser(userId);
 
 		// Optional list filter
 		const listId = url.searchParams.get('task_list_id');
@@ -50,7 +52,7 @@ export const GET: RequestHandler = async ({ request, url }) => {
 		}
 
 		// Fetch tasks based on the filters
-		const tasks = await prisma.task.findMany({
+		const tasks = await db.task.findMany({
 			where: whereClause,
 			orderBy: [{ position: 'asc' }, { created_at: 'desc' }]
 		});
@@ -65,7 +67,7 @@ export const GET: RequestHandler = async ({ request, url }) => {
 		for (const task of tasks) {
 			if (task.parent_task_id) {
 				// Check if template exists
-				const template = await prisma.task.findFirst({
+				const template = await db.task.findFirst({
 					where: {
 						id: task.parent_task_id,
 						user_id: userId
@@ -93,7 +95,7 @@ export const GET: RequestHandler = async ({ request, url }) => {
 					if (orphanedTaskIds.length > 0) {
 						logger.info(`Cleaning up ${orphanedTaskIds.length} orphaned recurring instances`);
 						for (const taskId of orphanedTaskIds) {
-							await prisma.task.delete({
+							await db.task.delete({
 								where: { id: taskId }
 							});
 						}
@@ -103,7 +105,7 @@ export const GET: RequestHandler = async ({ request, url }) => {
 					// Clean up templates that have NO instances at all (neither active nor in trash)
 					// This ensures templates are preserved while instances are in trash
 					if (!includeDeleted) {
-						const templates = await prisma.task.findMany({
+						const templates = await db.task.findMany({
 							where: {
 								user_id: userId,
 								is_template: 1
@@ -112,7 +114,7 @@ export const GET: RequestHandler = async ({ request, url }) => {
 
 						for (const template of templates) {
 							// Count ALL instances (both active and in trash)
-							const totalInstancesCount = await prisma.task.count({
+							const totalInstancesCount = await db.task.count({
 								where: {
 									parent_task_id: template.id,
 									user_id: userId
@@ -125,7 +127,7 @@ export const GET: RequestHandler = async ({ request, url }) => {
 								logger.info(
 									`Cleaning up orphaned template ${template.id} - no instances exist (neither active nor in trash)`
 								);
-								await prisma.task.delete({
+								await db.task.delete({
 									where: { id: template.id }
 								});
 							}
@@ -137,7 +139,7 @@ export const GET: RequestHandler = async ({ request, url }) => {
 			});
 		}
 
-		// Map to wire format — sensitive metadata is opaque (inside metadata_encrypted)
+		// Map to wire format - sensitive metadata is opaque (inside metadata_encrypted)
 		const tasksResponse = filteredTasks.map((task: Task) => ({
 			id: task.id,
 			user_id: task.user_id,
@@ -180,6 +182,8 @@ export const POST: RequestHandler = async ({ request }) => {
 			);
 		}
 
+		const db = forUser(userId);
+
 		const body = await request.json();
 		const validation = validateBody(schemas.CreateTaskRequestSchema, body);
 		if (!validation.success) {
@@ -191,7 +195,7 @@ export const POST: RequestHandler = async ({ request }) => {
 		const data = validation.data;
 
 		// Verify list belongs to user
-		const list = await prisma.taskList.findFirst({
+		const list = await db.taskList.findFirst({
 			where: {
 				id: data.task_list_id,
 				user_id: userId
@@ -209,7 +213,7 @@ export const POST: RequestHandler = async ({ request }) => {
 		}
 
 		// Get the highest position for the list
-		const maxPositionTask = await prisma.task.findFirst({
+		const maxPositionTask = await db.task.findFirst({
 			where: {
 				task_list_id: data.task_list_id,
 				user_id: userId
@@ -219,8 +223,8 @@ export const POST: RequestHandler = async ({ request }) => {
 
 		const nextPosition = maxPositionTask ? maxPositionTask.position + 10000 : 10000;
 
-		// Create the task — sensitive metadata is opaque (metadata_encrypted)
-		const task = await prisma.task.create({
+		// Create the task - sensitive metadata is opaque (metadata_encrypted)
+		const task = await db.task.create({
 			data: {
 				id: data.id || undefined,
 				user_id: userId,

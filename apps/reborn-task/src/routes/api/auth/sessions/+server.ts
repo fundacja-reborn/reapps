@@ -7,7 +7,7 @@ import {
 	staleSessionsWhere,
 	verifyToken
 } from '@reborn/auth/server';
-import { prisma } from '@reborn/database';
+import { forUser } from '@reborn/database';
 
 const logger = createLogger('Sessions');
 
@@ -33,8 +33,9 @@ export const GET: RequestHandler = async ({ request, cookies }) => {
 	try {
 		const info = await getTokenInfo(request.headers.get('authorization'));
 		if (!info) return json({ success: false, error: 'Unauthorized' }, { status: 401 });
+		const db = forUser(info.userId);
 
-		// Use session_id cookie (set at login) — JWT sessionId is a random UUID that
+		// Use session_id cookie (set at login) - JWT sessionId is a random UUID that
 		// never matches UserSession.id, so cookie is the reliable source. A native
 		// shell never delivers that cookie cross-site and names its session in a
 		// header instead; it only picks which row is highlighted as "this device".
@@ -44,7 +45,7 @@ export const GET: RequestHandler = async ({ request, cookies }) => {
 		// The devices that can still reach the account: active sessions that hold
 		// a usable refresh token (audit 015 N2).
 		const now = new Date();
-		const sessions = await prisma.userSession.findMany({
+		const sessions = await db.userSession.findMany({
 			where: activeSessionsWhere(info.userId, now),
 			orderBy: { login_at: 'desc' },
 			select: { id: true, login_at: true, expires_at: true, device_info_encrypted: true }
@@ -52,7 +53,7 @@ export const GET: RequestHandler = async ({ request, cookies }) => {
 
 		// Piggyback cleanup: remove stale sessions (non-blocking). Never one that
 		// still holds a usable refresh token.
-		prisma.userSession
+		db.userSession
 			.deleteMany({ where: staleSessionsWhere(info.userId, now) })
 			.then((result: { count: number }) => {
 				if (result.count > 0)

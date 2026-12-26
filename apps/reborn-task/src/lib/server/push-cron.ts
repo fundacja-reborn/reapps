@@ -18,6 +18,10 @@
  * in-process `inFlight` guard provides intra-instance defense in depth so two
  * overlapping ticks (e.g. one running >5 min) cannot duplicate deliveries.
  *
+ * Database access: the cron works across accounts, so every query runs as the
+ * `push` job (`forJob('push')`), which reaches push schedules and push
+ * subscriptions and nothing else.
+ *
  * Lifecycle: started lazily on module import from hooks.server.ts. Each tick
  * uses setTimeout aligned to the next wall-clock 5-min boundary, re-scheduling
  * after the tick completes (see `scheduleNextTick`). That keeps the Node event
@@ -28,7 +32,7 @@
 import webpush from 'web-push';
 import { env } from '$env/dynamic/private';
 import { createLogger } from '@reborn/utils';
-import { prisma } from '@reborn/database';
+import { forJob } from '@reborn/database';
 import { isAllowedPushEndpoint } from '@reborn/types';
 
 const logger = createLogger('PushCron');
@@ -152,7 +156,8 @@ export interface DueRow {
  * open across them would tie up a pool connection for the whole batch.
  */
 async function acquireLockAndFetchDueRows(): Promise<DueRow[]> {
-	return prisma.$transaction(async (tx) => {
+	const db = forJob('push');
+	return db.transaction(async (tx) => {
 		const lockResult = await tx.$queryRaw<{ acquired: boolean }[]>`
 			SELECT pg_try_advisory_xact_lock(${ADVISORY_LOCK_CLASSID}::int, ${ADVISORY_LOCK_OBJID}::int) AS acquired
 		`;
@@ -224,16 +229,17 @@ function isVapidKeyMismatch(status: number | undefined, error: unknown): boolean
 
 /** Deactivate a subscription and park its pending schedules so the cron stops retrying them. */
 async function deactivateSubscription(subscriptionId: string): Promise<void> {
-	await prisma.$transaction([
-		prisma.userWebPushSubscription.update({
+	const db = forJob('push');
+	await db.transaction(async (tx) => {
+		await tx.userWebPushSubscription.update({
 			where: { id: subscriptionId },
 			data: { is_active: false }
-		}),
-		prisma.pushSchedule.updateMany({
+		});
+		await tx.pushSchedule.updateMany({
 			where: { subscription_id: subscriptionId, sent_at: null },
 			data: { failed_at: new Date(), failure_count: MAX_FAILURE_COUNT }
-		})
-	]);
+		});
+	});
 }
 
 /**
@@ -252,6 +258,8 @@ function withDeadline<T>(promise: Promise<T>, ms: number): Promise<T> {
 
 /** Exported for tests. */
 export async function deliverOne(row: DueRow): Promise<void> {
+	const db = forJob('push');
+
 	// Rows saved before the endpoint allowlist existed are checked here too:
 	// an endpoint off the push services is never contacted, its subscription
 	// goes inactive. Logged apart from `web-push send failed`, which the
@@ -269,7 +277,7 @@ export async function deliverOne(row: DueRow): Promise<void> {
 		keys = JSON.parse(row.keys_encrypted) as { p256dh?: string; auth?: string };
 	} catch {
 		logger.error('Invalid keys_encrypted JSON, marking failed:', { id: row.id });
-		await prisma.pushSchedule.update({
+		await db.pushSchedule.update({
 			where: { id: row.id },
 			data: { failed_at: new Date(), failure_count: { increment: 1 } }
 		});
@@ -277,7 +285,7 @@ export async function deliverOne(row: DueRow): Promise<void> {
 	}
 
 	if (!keys.p256dh || !keys.auth) {
-		await prisma.pushSchedule.update({
+		await db.pushSchedule.update({
 			where: { id: row.id },
 			data: { failed_at: new Date(), failure_count: { increment: 1 } }
 		});
@@ -298,7 +306,7 @@ export async function deliverOne(row: DueRow): Promise<void> {
 			),
 			DELIVERY_DEADLINE_MS
 		);
-		await prisma.pushSchedule.update({
+		await db.pushSchedule.update({
 			where: { id: row.id },
 			data: { sent_at: new Date() }
 		});
@@ -325,7 +333,7 @@ export async function deliverOne(row: DueRow): Promise<void> {
 			await deactivateSubscription(row.subscription_id);
 		} else {
 			logger.error('web-push send failed:', { id: row.id, status, error });
-			await prisma.pushSchedule.update({
+			await db.pushSchedule.update({
 				where: { id: row.id },
 				data: { failed_at: new Date(), failure_count: { increment: 1 } }
 			});
@@ -337,7 +345,7 @@ async function maybePurgeSentRows(): Promise<void> {
 	if (Math.random() >= PURGE_PROBABILITY) return;
 	try {
 		const cutoff = new Date(Date.now() - SENT_ROW_RETENTION_MS);
-		const result = await prisma.pushSchedule.deleteMany({
+		const result = await forJob('push').pushSchedule.deleteMany({
 			where: { sent_at: { not: null, lt: cutoff } }
 		});
 		if (result.count > 0) {

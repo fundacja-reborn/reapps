@@ -27,15 +27,20 @@ function makeStoredToken(overrides: Partial<Record<string, unknown>> = {}) {
     expires_at: future,
     created_at: new Date(now.getTime() - 20 * 60 * 1000),
     session_id: null,
-    user: {
-      id: 'user-1',
-      username: 'alice',
-      master_key_encrypted: 'mk-enc',
-      master_key_salt: 'mk-salt',
-      created_at: now,
-      updated_at: now
-    },
     ...overrides
+  };
+}
+
+/** The account row of `makeStoredToken`, read on its own (as that account). */
+function makeAccount() {
+  const now = new Date();
+  return {
+    id: 'user-1',
+    username: 'alice',
+    master_key_encrypted: 'mk-enc',
+    master_key_salt: 'mk-salt',
+    created_at: now,
+    updated_at: now
   };
 }
 
@@ -49,9 +54,11 @@ function makeDbClient(overrides: Partial<{
   create: Mock;
   userSession: { create: Mock; updateMany: Mock };
 }> = {}) {
-  return {
+  // One set of delegates behind every context, so a test can swap a delegate
+  // on the returned object; the `for*` spies record which context was asked for.
+  const delegates = {
     user: {
-      findUnique: vi.fn(),
+      findUnique: vi.fn().mockResolvedValue(makeAccount()),
       create: vi.fn(),
       update: vi.fn()
     },
@@ -65,7 +72,12 @@ function makeDbClient(overrides: Partial<{
       updateMany: overrides.updateMany ?? vi.fn().mockResolvedValue({ count: 1 })
     },
     ...(overrides.userSession ? { userSession: overrides.userSession } : {})
-  } as never;
+  };
+  return Object.assign(delegates, {
+    forUser: vi.fn(() => delegates),
+    forLogin: vi.fn(() => delegates),
+    forRefreshToken: vi.fn(() => delegates)
+  }) as never;
 }
 
 /** The token that replaced the presented one in its family. */
@@ -95,7 +107,7 @@ describe('handleRefreshToken - auth vs infrastructure failure classification', (
 
     const result = await handleRefreshToken(
       { refresh_token: 'unknown-token' },
-      { dbClient }
+      { db: dbClient }
     );
 
     expect(result.success).toBe(false);
@@ -115,7 +127,7 @@ describe('handleRefreshToken - auth vs infrastructure failure classification', (
 
     const result = await handleRefreshToken(
       { refresh_token: 'valid-refresh-token' },
-      { dbClient }
+      { db: dbClient }
     );
 
     expect(result.success).toBe(false);
@@ -133,7 +145,7 @@ describe('handleRefreshToken - auth vs infrastructure failure classification', (
 
     const result = await handleRefreshToken(
       { refresh_token: 'valid-refresh-token' },
-      { dbClient }
+      { db: dbClient }
     );
 
     expect(result.success).toBe(false);
@@ -151,7 +163,7 @@ describe('handleRefreshToken - auth vs infrastructure failure classification', (
     });
 
     await expect(
-      handleRefreshToken({ refresh_token: 'valid-refresh-token' }, { dbClient })
+      handleRefreshToken({ refresh_token: 'valid-refresh-token' }, { db: dbClient })
     ).rejects.toThrow('Can\'t reach database server');
   });
 
@@ -164,7 +176,7 @@ describe('handleRefreshToken - auth vs infrastructure failure classification', (
     await expect(
       handleRefreshToken(
         { refresh_token: 'valid-refresh-token' },
-        { dbClient, generateTokens }
+        { db: dbClient, generateTokens }
       )
     ).rejects.toThrow('JWT_SECRET missing');
   });
@@ -181,7 +193,7 @@ describe('handleRefreshToken - auth vs infrastructure failure classification', (
 
     const result = await handleRefreshToken(
       { refresh_token: 'valid-refresh-token' },
-      { dbClient, generateTokens }
+      { db: dbClient, generateTokens }
     );
 
     expect(result.success).toBe(true);
@@ -205,6 +217,50 @@ describe('handleRefreshToken - auth vs infrastructure failure classification', (
     );
   });
 
+  it('reads the token by its value and everything else as the account it names', async () => {
+    const findUnique = vi.fn().mockResolvedValue(makeStoredToken());
+    const dbClient = makeDbClient({ findUnique });
+    const scopes = dbClient as unknown as {
+      forUser: ReturnType<typeof vi.fn>;
+      forLogin: ReturnType<typeof vi.fn>;
+      forRefreshToken: ReturnType<typeof vi.fn>;
+      user: { findUnique: ReturnType<typeof vi.fn> };
+    };
+
+    const result = await handleRefreshToken(
+      { refresh_token: 'valid-refresh-token' },
+      { db: dbClient, generateTokens: tokens() }
+    );
+
+    expect(result.success).toBe(true);
+    expect(scopes.forRefreshToken).toHaveBeenCalledTimes(1);
+    expect(scopes.forRefreshToken).toHaveBeenCalledWith('valid-refresh-token');
+    // No join to the account in the token context: it would come back empty.
+    expect(findUnique).toHaveBeenCalledWith({ where: { token: 'valid-refresh-token' } });
+    expect(scopes.forUser).toHaveBeenCalledWith('user-1');
+    expect(scopes.forUser.mock.calls.every(([userId]) => userId === 'user-1')).toBe(true);
+    expect(scopes.user.findUnique).toHaveBeenCalledWith({ where: { id: 'user-1' } });
+    expect(scopes.forLogin).not.toHaveBeenCalled();
+    expect(result.data?.user).toMatchObject({ id: 'user-1', username: 'alice' });
+  });
+
+  it('answers account_deleted when the account went between the token read and its own read', async () => {
+    const create = vi.fn().mockResolvedValue({});
+    const dbClient = makeDbClient({
+      findUnique: vi.fn().mockResolvedValue(makeStoredToken()),
+      create
+    });
+    (dbClient as { user: { findUnique: Mock } }).user.findUnique = vi.fn().mockResolvedValue(null);
+
+    const result = await handleRefreshToken(
+      { refresh_token: 'valid-refresh-token' },
+      { db: dbClient, generateTokens: tokens() }
+    );
+
+    expect(result).toEqual({ success: false, error: 'Account deleted', code: 'account_deleted' });
+    expect(create).not.toHaveBeenCalled();
+  });
+
   it('propagates a failed revoke instead of keeping two live tokens', async () => {
     const dbClient = makeDbClient({
       findUnique: vi.fn().mockResolvedValue(makeStoredToken()),
@@ -214,7 +270,7 @@ describe('handleRefreshToken - auth vs infrastructure failure classification', (
     await expect(
       handleRefreshToken(
         { refresh_token: 'valid-refresh-token' },
-        { dbClient, generateTokens: tokens() }
+        { db: dbClient, generateTokens: tokens() }
       )
     ).rejects.toThrow('connection reset');
   });
@@ -238,7 +294,7 @@ describe('handleRefreshToken - token of a deleted account', () => {
     const { refreshToken } = await generateTokens('user-deleted');
     const { dbClient, findUser } = dbWithoutTheToken(null);
 
-    const result = await handleRefreshToken({ refresh_token: refreshToken }, { dbClient });
+    const result = await handleRefreshToken({ refresh_token: refreshToken }, { db: dbClient });
 
     expect(result).toEqual({ success: false, error: 'Account deleted', code: 'account_deleted' });
     expect(findUser).toHaveBeenCalledWith({ where: { id: 'user-deleted' }, select: { id: true } });
@@ -248,7 +304,7 @@ describe('handleRefreshToken - token of a deleted account', () => {
     const { refreshToken } = await generateTokens('user-1');
     const { dbClient } = dbWithoutTheToken({ id: 'user-1' });
 
-    const result = await handleRefreshToken({ refresh_token: refreshToken }, { dbClient });
+    const result = await handleRefreshToken({ refresh_token: refreshToken }, { db: dbClient });
 
     expect(result).toEqual({ success: false, error: 'Invalid or expired refresh token' });
   });
@@ -256,7 +312,7 @@ describe('handleRefreshToken - token of a deleted account', () => {
   it('never asks about an account for a token we did not sign', async () => {
     const { dbClient, findUser } = dbWithoutTheToken(null);
 
-    const result = await handleRefreshToken({ refresh_token: 'not-a-jwt' }, { dbClient });
+    const result = await handleRefreshToken({ refresh_token: 'not-a-jwt' }, { db: dbClient });
 
     expect(result).toEqual({ success: false, error: 'Invalid or expired refresh token' });
     expect(findUser).not.toHaveBeenCalled();
@@ -266,7 +322,7 @@ describe('handleRefreshToken - token of a deleted account', () => {
     const { accessToken } = await generateTokens('user-deleted');
     const { dbClient, findUser } = dbWithoutTheToken(null);
 
-    const result = await handleRefreshToken({ refresh_token: accessToken }, { dbClient });
+    const result = await handleRefreshToken({ refresh_token: accessToken }, { db: dbClient });
 
     expect(result.code).toBeUndefined();
     expect(findUser).not.toHaveBeenCalled();
@@ -280,7 +336,7 @@ describe('handleRefreshToken - token of a deleted account', () => {
       .mockRejectedValue(new Error('connection refused'));
 
     await expect(
-      handleRefreshToken({ refresh_token: refreshToken }, { dbClient })
+      handleRefreshToken({ refresh_token: refreshToken }, { db: dbClient })
     ).rejects.toThrow('connection refused');
   });
 });
@@ -299,7 +355,7 @@ describe('handleRefreshToken - conditional rotation and reuse grace window', () 
 
     const result = await handleRefreshToken(
       { refresh_token: 'valid-refresh-token' },
-      { dbClient, generateTokens: tokens() }
+      { db: dbClient, generateTokens: tokens() }
     );
 
     expect(result.success).toBe(true);
@@ -326,7 +382,7 @@ describe('handleRefreshToken - conditional rotation and reuse grace window', () 
 
     const result = await handleRefreshToken(
       { refresh_token: 'valid-refresh-token' },
-      { dbClient, generateTokens: tokens() }
+      { db: dbClient, generateTokens: tokens() }
     );
 
     expect(result.success).toBe(false);
@@ -350,7 +406,7 @@ describe('handleRefreshToken - conditional rotation and reuse grace window', () 
 
     const result = await handleRefreshToken(
       { refresh_token: 'valid-refresh-token' },
-      { dbClient, generateTokens: tokens() }
+      { db: dbClient, generateTokens: tokens() }
     );
 
     expect(result.success).toBe(true);
@@ -377,7 +433,7 @@ describe('handleRefreshToken - conditional rotation and reuse grace window', () 
 
     const result = await handleRefreshToken(
       { refresh_token: 'valid-refresh-token' },
-      { dbClient, generateTokens: tokens() }
+      { db: dbClient, generateTokens: tokens() }
     );
 
     expect(result.success).toBe(false);
@@ -394,7 +450,7 @@ describe('handleRefreshToken - conditional rotation and reuse grace window', () 
 
     const result = await handleRefreshToken(
       { refresh_token: 'valid-refresh-token' },
-      { dbClient, generateTokens: tokens() }
+      { db: dbClient, generateTokens: tokens() }
     );
 
     expect(result.success).toBe(false);
@@ -411,7 +467,7 @@ describe('handleRefreshToken - conditional rotation and reuse grace window', () 
 
     const result = await handleRefreshToken(
       { refresh_token: 'valid-refresh-token' },
-      { dbClient, generateTokens: tokens() }
+      { db: dbClient, generateTokens: tokens() }
     );
 
     expect(result.success).toBe(false);
@@ -442,7 +498,7 @@ describe('handleRefreshToken - device session', () => {
 
     const result = await handleRefreshToken(
       { refresh_token: 'valid-refresh-token' },
-      { dbClient, generateTokens: tokens() }
+      { db: dbClient, generateTokens: tokens() }
     );
 
     expect(result.success).toBe(true);
@@ -474,7 +530,7 @@ describe('handleRefreshToken - device session', () => {
 
     const result = await handleRefreshToken(
       { refresh_token: 'valid-refresh-token' },
-      { dbClient, generateTokens }
+      { db: dbClient, generateTokens }
     );
 
     expect(result.success).toBe(false);
@@ -494,7 +550,7 @@ describe('handleRefreshToken - device session', () => {
 
     const result = await handleRefreshToken(
       { refresh_token: 'valid-refresh-token' },
-      { dbClient, generateTokens: tokens() }
+      { db: dbClient, generateTokens: tokens() }
     );
 
     expect(result.success).toBe(true);
@@ -520,7 +576,7 @@ describe('handleRefreshToken - device session', () => {
 
     const result = await handleRefreshToken(
       { refresh_token: 'valid-refresh-token' },
-      { dbClient, generateTokens: tokens() }
+      { db: dbClient, generateTokens: tokens() }
     );
 
     expect(result.success).toBe(true);
@@ -543,7 +599,7 @@ describe('handleLogout - ends only the current device', () => {
     const deleteMany = vi.fn().mockResolvedValue({ count: 2 });
     const dbClient = makeDbClient({ findUnique, deleteMany });
 
-    const result = await handleLogout('user-1', { dbClient }, undefined, {
+    const result = await handleLogout('user-1', { db: dbClient }, undefined, {
       refreshToken: 'device-refresh-token'
     });
 
@@ -565,7 +621,7 @@ describe('handleLogout - ends only the current device', () => {
     const deleteMany = vi.fn().mockResolvedValue({ count: 1 });
     const dbClient = makeDbClient({ deleteMany });
 
-    const result = await handleLogout('user-1', { dbClient }, undefined, {
+    const result = await handleLogout('user-1', { db: dbClient }, undefined, {
       sessionId: 'session-1'
     });
 
@@ -580,7 +636,7 @@ describe('handleLogout - ends only the current device', () => {
     const deleteMany = vi.fn();
     const dbClient = makeDbClient({ deleteMany });
 
-    const result = await handleLogout('user-1', { dbClient });
+    const result = await handleLogout('user-1', { db: dbClient });
 
     expect(result.success).toBe(true);
     expect(result.data).toEqual({ userId: 'user-1', sessionIds: [] });
@@ -594,7 +650,7 @@ describe('handleLogout - ends only the current device', () => {
     const deleteMany = vi.fn();
     const dbClient = makeDbClient({ findUnique, deleteMany });
 
-    const result = await handleLogout('user-1', { dbClient }, undefined, {
+    const result = await handleLogout('user-1', { db: dbClient }, undefined, {
       refreshToken: 'someone-elses-token'
     });
 
@@ -610,7 +666,7 @@ describe('handleLogout - ends only the current device', () => {
     const deleteMany = vi.fn().mockResolvedValue({ count: 1 });
     const dbClient = makeDbClient({ findUnique, deleteMany });
 
-    const result = await handleLogout(undefined, { dbClient }, undefined, {
+    const result = await handleLogout(undefined, { db: dbClient }, undefined, {
       refreshToken: 'device-refresh-token'
     });
 
@@ -631,7 +687,7 @@ describe('handleLogout - ends only the current device', () => {
     };
     const dbClient = makeDbClient({ findUnique, userSession });
 
-    const result = await handleLogout('user-1', { dbClient }, undefined, {
+    const result = await handleLogout('user-1', { db: dbClient }, undefined, {
       refreshToken: 'device-refresh-token'
     });
 
@@ -647,7 +703,7 @@ describe('handleLogout - ends only the current device', () => {
     const deleteMany = vi.fn();
     const dbClient = makeDbClient({ findUnique, deleteMany });
 
-    const result = await handleLogout(undefined, { dbClient }, undefined, {
+    const result = await handleLogout(undefined, { db: dbClient }, undefined, {
       refreshToken: 'unknown-token',
       sessionId: 'session-1'
     });

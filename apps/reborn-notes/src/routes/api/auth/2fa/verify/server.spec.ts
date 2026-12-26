@@ -11,7 +11,16 @@ const mockPrisma = {
 	userSession: { create: vi.fn() }
 };
 
-vi.mock('@reborn/database', () => ({ prisma: mockPrisma }));
+// The scope functions of @reborn/database. The route reads and writes as the
+// account the challenge token names (`forUser`); `endDeviceSession` is handed
+// all three.
+const mockScopes = {
+	forUser: vi.fn<(userId: string) => typeof mockPrisma>(() => mockPrisma),
+	forLogin: vi.fn(() => mockPrisma),
+	forRefreshToken: vi.fn(() => mockPrisma)
+};
+
+vi.mock('@reborn/database', () => mockScopes);
 
 const mockLockout = {
 	isLocked: vi.fn().mockReturnValue(false),
@@ -309,6 +318,7 @@ describe('POST /api/auth/2fa/verify (reborn-notes)', () => {
 
 		expect(status).toBe(400);
 		expect(data.error).toBe('Missing challenge token');
+		expect(mockScopes.forUser).not.toHaveBeenCalled();
 		expect(mockPrisma.user.findUnique).not.toHaveBeenCalled();
 	});
 
@@ -320,6 +330,7 @@ describe('POST /api/auth/2fa/verify (reborn-notes)', () => {
 
 		expect(status).toBe(401);
 		expect(data.error).toBe('Invalid or expired challenge');
+		expect(mockScopes.forUser).not.toHaveBeenCalled();
 		expect(mockPrisma.user.findUnique).not.toHaveBeenCalled();
 		expect(mockChallenge.consumeSingleUseToken).not.toHaveBeenCalled();
 	});
@@ -407,6 +418,8 @@ describe(`POST /api/auth/2fa/verify - device session (reborn-notes)`, () => {
 		const { status, event } = await callEndpoint({ challengeToken: CHALLENGE, code: validTotp() });
 
 		expect(status).toBe(200);
+		expect(mockScopes.forUser).toHaveBeenCalledWith(MOCK_USER_ID);
+		expect(mockScopes.forUser.mock.calls.every(([userId]) => userId === MOCK_USER_ID)).toBe(true);
 		expect(mockSessions.start).toHaveBeenCalledWith(mockPrisma, MOCK_USER_ID, 'mock-refresh');
 		expect(event.cookies.set).toHaveBeenCalledWith(
 			'session_id',
@@ -423,7 +436,7 @@ describe(`POST /api/auth/2fa/verify - device session (reborn-notes)`, () => {
 
 		expect(status).toBe(200);
 		// Read before the new cookies overwrite them, scoped to the signed-in user.
-		expect(mockSessions.end).toHaveBeenCalledWith(expect.anything(), MOCK_USER_ID, {
+		expect(mockSessions.end).toHaveBeenCalledWith(mockScopes, MOCK_USER_ID, {
 			refreshToken: 'old-refresh',
 			sessionId: 'old-session'
 		});

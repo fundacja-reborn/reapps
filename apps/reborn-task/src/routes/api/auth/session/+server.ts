@@ -2,7 +2,7 @@ import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { createLogger } from '@reborn/utils';
 import { handleSession, createDefaultHandlerOptions } from '@reborn/auth/server';
-import { prisma } from '@reborn/database';
+import { forLogin, forRefreshToken, forUser } from '@reborn/database';
 
 const logger = createLogger('AuthSession');
 
@@ -20,10 +20,7 @@ export const GET: RequestHandler = async ({ request }) => {
 		// Use handler from @reborn/auth
 		const result = await handleSession(
 			token,
-			createDefaultHandlerOptions({
-				user: prisma.user,
-				refreshToken: prisma.refreshToken
-			})
+			createDefaultHandlerOptions({ forUser, forLogin, forRefreshToken })
 		);
 
 		if (result.success && result.data) {

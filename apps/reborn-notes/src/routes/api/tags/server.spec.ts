@@ -11,7 +11,9 @@ const mockPrisma = {
   }
 };
 
-vi.mock('@reborn/database', () => ({ prisma: mockPrisma }));
+/** The route's only way to the database: the client of the signed-in account. */
+const mockForUser = vi.fn<(userId: string) => typeof mockPrisma>(() => mockPrisma);
+vi.mock('@reborn/database', () => ({ forUser: mockForUser }));
 
 const mockGetUserFromToken = vi.fn();
 vi.mock('$lib/server/auth', () => ({
@@ -74,6 +76,7 @@ describe('POST /api/tags (per-user row cap)', () => {
 
     expect(status).toBe(200);
     expect(data.success).toBe(true);
+    expect(mockForUser).toHaveBeenCalledWith(USER_ID);
     expect(mockPrisma.tag.count).toHaveBeenCalledWith({ where: { user_id: USER_ID } });
     expect(mockPrisma.tag.upsert).toHaveBeenCalled();
   });

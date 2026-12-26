@@ -2,7 +2,7 @@ import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { createLogger } from '@reborn/utils';
 import { verifyToken, blacklistAccessToken } from '@reborn/auth/server';
-import { prisma } from '@reborn/database';
+import { forUser } from '@reborn/database';
 
 const logger = createLogger('Notes-LogoutAll');
 
@@ -26,11 +26,13 @@ export const POST: RequestHandler = async ({ request, cookies }) => {
     }
 
     if (userId) {
+      const db = forUser(userId);
+
       // Delete all refresh tokens for user
-      await prisma.refreshToken.deleteMany({ where: { user_id: userId } });
+      await db.refreshToken.deleteMany({ where: { user_id: userId } });
 
       // Deactivate all user sessions
-      await prisma.userSession.updateMany({
+      await db.userSession.updateMany({
         where: { user_id: userId },
         data: { is_active: false }
       });

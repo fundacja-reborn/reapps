@@ -47,6 +47,8 @@ export {
 } from './api/handlers';
 export type {
   ApiResponse,
+  AuthDb,
+  AuthUserDb,
   HandlerOptions,
   LogoutDevice,
   LogoutResult,
@@ -101,7 +103,7 @@ export type {
   SettingsHandlerResult
 } from './api/settings-handlers';
 
-// PoW (Proof-of-Work) — server-side (uses Node.js crypto.createHmac)
+// PoW (Proof-of-Work) - server-side (uses Node.js crypto.createHmac)
 export {
   generatePowChallenge,
   signChallenge,

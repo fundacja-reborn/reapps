@@ -2,7 +2,7 @@ import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { createLogger } from '@reborn/utils';
 import { handleRefreshToken, createDefaultHandlerOptions } from '@reborn/auth/server';
-import { prisma } from '@reborn/database';
+import { forLogin, forRefreshToken, forUser } from '@reborn/database';
 
 const logger = createLogger('NotesAuthRefreshNative');
 
@@ -43,12 +43,9 @@ export const POST: RequestHandler = async ({ request }) => {
 
     const result = await handleRefreshToken(
       { refresh_token: refreshToken },
-      createDefaultHandlerOptions({
-        user: prisma.user,
-        refreshToken: prisma.refreshToken,
-        // Slides the device's session with its token (audit 015 N2)
-        userSession: prisma.userSession
-      })
+      // The handler reads the token by its value, then rotates it and slides
+      // the device's session (audit 015 N2) as the account the token names.
+      createDefaultHandlerOptions({ forUser, forLogin, forRefreshToken })
     );
 
     if (result.success && result.data?.refreshToken) {

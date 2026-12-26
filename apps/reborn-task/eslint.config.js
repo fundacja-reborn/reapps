@@ -76,5 +76,35 @@ export default [
 		rules: {
 			'@typescript-eslint/no-unused-vars': ['error', { ignoreRestSiblings: true }]
 		}
+	},
+	{
+		// Database access goes through the scoped clients of @reborn/database
+		// (forUser, forLogin, forRefreshToken, forShareSlug, forJob): each query
+		// declares who it acts for, and Row Level Security in the database relies on
+		// it. The plain Prisma client is not exported; these rules keep it from
+		// coming back through an import or a Prisma-level transaction.
+		rules: {
+			'no-restricted-imports': [
+				'error',
+				{
+					paths: [
+						{
+							name: '@reborn/database',
+							importNames: ['prisma', 'PrismaClient'],
+							message:
+								'Use a scoped client (forUser, forLogin, forRefreshToken, forShareSlug, forJob) so the query declares who it acts for.'
+						}
+					]
+				}
+			],
+			'no-restricted-syntax': [
+				'error',
+				{
+					selector: "MemberExpression[property.name='$transaction']",
+					message:
+						'Use transaction(fn) of a scoped client: $transaction would run without the database context.'
+				}
+			]
+		}
 	}
 ];

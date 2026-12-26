@@ -1,5 +1,5 @@
 import { verifyToken } from '@reborn/auth/server';
-import { prisma } from '@reborn/database';
+import { forUser } from '@reborn/database';
 import { createLogger } from '@reborn/utils';
 
 const logger = createLogger('Task-API-Auth');
@@ -55,6 +55,9 @@ export async function getTokenInfo(authorization: string | null): Promise<TokenI
  * which of them deleted the account.
  */
 export async function accountExists(userId: string): Promise<boolean> {
-  const account = await prisma.user.findUnique({ where: { id: userId }, select: { id: true } });
+  const account = await forUser(userId).user.findUnique({
+    where: { id: userId },
+    select: { id: true }
+  });
   return account !== null;
 }

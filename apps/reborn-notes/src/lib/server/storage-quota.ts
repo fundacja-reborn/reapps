@@ -1,4 +1,4 @@
-import { prisma, Prisma } from '@reborn/database';
+import { forUser, Prisma } from '@reborn/database';
 import { DEFAULT_USER_STORAGE_LIMIT_BYTES } from '@reborn/types';
 import { createLogger } from '@reborn/utils';
 
@@ -49,7 +49,7 @@ export function getUserStorageLimit(): number {
  */
 export async function getUserStorageBreakdown(userId: string): Promise<QuotaBreakdown> {
   try {
-    const result = await prisma.$queryRaw<
+    const result = await forUser(userId).$queryRaw<
       [{ notes: bigint | null; versions: bigint | null; shares: bigint | null }]
     >(
       Prisma.sql`

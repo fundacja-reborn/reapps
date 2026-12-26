@@ -22,7 +22,15 @@ const mockPrisma = {
   }
 };
 
-vi.mock('@reborn/database', () => ({ prisma: mockPrisma }));
+// The scope functions of @reborn/database, each handing out the same stubs:
+// the specs assert on which context `handleLogout` asked for.
+const mockScopes = {
+  forUser: vi.fn(() => mockPrisma),
+  forLogin: vi.fn(() => mockPrisma),
+  forRefreshToken: vi.fn(() => mockPrisma)
+};
+
+vi.mock('@reborn/database', () => mockScopes);
 
 vi.mock('@reborn/utils', () => ({
   createLogger: () => ({ info: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn() })
@@ -94,6 +102,10 @@ describe('POST /api/auth/logout - ends only this device (reborn-notes)', () => {
     });
 
     expect(status).toBe(200);
+    // The token is looked up by its value, the writes run as its account.
+    expect(mockScopes.forRefreshToken).toHaveBeenCalledWith('web-refresh-token');
+    expect(mockScopes.forUser).toHaveBeenCalledWith('user-1');
+    expect(mockScopes.forLogin).not.toHaveBeenCalled();
     expect(mockPrisma.refreshToken.findUnique).toHaveBeenCalledWith(
       expect.objectContaining({ where: { token: 'web-refresh-token' } })
     );
@@ -126,6 +138,7 @@ describe('POST /api/auth/logout - ends only this device (reborn-notes)', () => {
     });
 
     expect(status).toBe(200);
+    expect(mockScopes.forRefreshToken).toHaveBeenCalledWith('native-refresh-token');
     expect(mockPrisma.refreshToken.findUnique).toHaveBeenCalledWith(
       expect.objectContaining({ where: { token: 'native-refresh-token' } })
     );
@@ -159,6 +172,10 @@ describe('POST /api/auth/logout - ends only this device (reborn-notes)', () => {
     });
 
     expect(status).toBe(200);
+    // No access token: the token row, read by the token's value, names the
+    // account the family is then deleted as.
+    expect(mockScopes.forRefreshToken).toHaveBeenCalledWith('native-refresh-token');
+    expect(mockScopes.forUser).toHaveBeenCalledWith('user-1');
     expect(mockPrisma.refreshToken.deleteMany).toHaveBeenCalledWith({
       where: { user_id: 'user-1', OR: [{ family_id: 'family-native' }] }
     });
@@ -173,6 +190,8 @@ describe('POST /api/auth/logout - ends only this device (reborn-notes)', () => {
     });
 
     expect(status).toBe(200);
+    expect(mockScopes.forUser).not.toHaveBeenCalled();
+    expect(mockScopes.forRefreshToken).not.toHaveBeenCalled();
     expect(mockPrisma.userSession.findUnique).not.toHaveBeenCalled();
     expect(mockPrisma.refreshToken.deleteMany).not.toHaveBeenCalled();
   });
@@ -186,6 +205,7 @@ describe('POST /api/auth/logout - ends only this device (reborn-notes)', () => {
     });
 
     expect(status).toBe(200);
+    expect(mockScopes.forUser).not.toHaveBeenCalled();
     expect(mockPrisma.userSession.findUnique).not.toHaveBeenCalled();
     expect(mockPrisma.refreshToken.deleteMany).not.toHaveBeenCalled();
     expect(mockPrisma.userSession.updateMany).not.toHaveBeenCalled();

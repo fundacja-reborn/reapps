@@ -17,14 +17,12 @@ const mockPrisma = {
 		updateMany: vi.fn()
 	},
 	pushSchedule: { deleteMany: vi.fn() },
-	$transaction: vi.fn(async (operations: unknown) =>
-		typeof operations === 'function'
-			? operations(mockPrisma)
-			: Promise.all(operations as Promise<unknown>[])
-	)
+	transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(mockPrisma))
 };
 
-vi.mock('@reborn/database', () => ({ prisma: mockPrisma }));
+/** The route's only way to the database: the client of the signed-in account. */
+const forUser = vi.fn<(userId: string) => typeof mockPrisma>(() => mockPrisma);
+vi.mock('@reborn/database', () => ({ forUser }));
 
 vi.mock('@reborn/utils', () => ({
 	createLogger: () => ({ info: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn() })
@@ -79,6 +77,8 @@ describe('POST /api/notifications/subscribe (reborn-task)', () => {
 			})
 		);
 		expect(mockPrisma.userWebPushSubscription.updateMany).not.toHaveBeenCalled();
+		expect(forUser).toHaveBeenCalledWith('user-1');
+		expect(forUser.mock.calls.every(([userId]) => userId === 'user-1')).toBe(true);
 	});
 
 	it.each([
@@ -134,14 +134,15 @@ describe('DELETE /api/notifications/subscribe (reborn-task)', () => {
 				subscription: { is: { endpoint: 'https://push.example/abc' } }
 			}
 		});
-		expect(mockPrisma.$transaction).toHaveBeenCalledTimes(1);
+		expect(mockPrisma.transaction).toHaveBeenCalledTimes(1);
+		expect(forUser).toHaveBeenCalledWith('user-1');
 	});
 
 	it.each([{}, { endpoint: { not: null } }, { endpoint: 'not a url' }])(
 		'refuses a body without an endpoint URL: %j',
 		async (body) => {
 			expect(await callDelete(body)).toBe(400);
-			expect(mockPrisma.$transaction).not.toHaveBeenCalled();
+			expect(mockPrisma.transaction).not.toHaveBeenCalled();
 		}
 	);
 
@@ -151,5 +152,6 @@ describe('DELETE /api/notifications/subscribe (reborn-task)', () => {
 		expect(await callDelete({ endpoint: 'https://push.example/abc' })).toBe(401);
 		expect(mockPrisma.userWebPushSubscription.updateMany).not.toHaveBeenCalled();
 		expect(mockPrisma.pushSchedule.deleteMany).not.toHaveBeenCalled();
+		expect(forUser).not.toHaveBeenCalled();
 	});
 });

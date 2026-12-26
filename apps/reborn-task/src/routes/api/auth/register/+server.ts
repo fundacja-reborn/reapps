@@ -7,7 +7,7 @@ import {
 	startDeviceSession,
 	isNativeClient
 } from '@reborn/auth/server';
-import { prisma } from '@reborn/database';
+import { forLogin, forRefreshToken, forUser } from '@reborn/database';
 import { createLogger } from '@reborn/utils';
 
 const logger = createLogger('AuthRegister');
@@ -24,7 +24,7 @@ async function startNewDeviceSession(
 ): Promise<string | undefined> {
 	if (!userId) return undefined;
 	try {
-		const sessionId = await startDeviceSession(prisma, userId, refreshToken);
+		const sessionId = await startDeviceSession(forUser(userId), userId, refreshToken);
 		cookies.set('session_id', sessionId, {
 			httpOnly: true,
 			secure: process.env.NODE_ENV === 'production',
@@ -49,11 +49,7 @@ export const POST: RequestHandler = async ({ request, cookies }) => {
 		const data = await request.json();
 
 		// Use default handler options with internal implementations
-		const handlerOptions = createDefaultHandlerOptions({
-			user: prisma.user,
-			refreshToken: prisma.refreshToken,
-			taskList: prisma.taskList
-		});
+		const handlerOptions = createDefaultHandlerOptions({ forUser, forLogin, forRefreshToken });
 
 		// Call the E2E-specific handler
 		const result = await handleE2ERegister(data, handlerOptions);

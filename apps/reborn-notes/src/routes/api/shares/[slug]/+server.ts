@@ -1,19 +1,19 @@
 /**
- * GET /api/shares/[slug] — public read of an encrypted snapshot.
+ * GET /api/shares/[slug] - public read of an encrypted snapshot.
  *
  * NO authentication. Anyone with the URL fragment key can decrypt; password
  * (if set) is verified server-side, but capability lives in the URL fragment.
  *
  * Response shape (200):
- *   - { password_required: true } — caller must supply X-Share-Password header
+ *   - { password_required: true } - caller must supply X-Share-Password header
  *   - { password_required: false, payload_encrypted, expires_at, created_at,
- *       access_count } — actual snapshot
+ *       access_count } - actual snapshot
  *
  * Errors:
- *   - 404 — slug not found
- *   - 410 Gone — revoked or expired
- *   - 401 — password supplied but wrong (also bumps sharePasswordLimiter / IP)
- *   - 429 — too many requests
+ *   - 404 - slug not found
+ *   - 410 Gone - revoked or expired
+ *   - 401 - password supplied but wrong (also bumps sharePasswordLimiter / IP)
+ *   - 429 - too many requests
  *
  * Headers: Referrer-Policy: no-referrer + Cache-Control: no-store on every
  * response so that the fragment never leaks to third parties and no
@@ -22,7 +22,7 @@
 
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { prisma } from '@reborn/database';
+import { forShareSlug, forUser, type ShareSlugDb } from '@reborn/database';
 import { createLogger } from '@reborn/utils';
 import {
   SlugSchema,
@@ -70,8 +70,8 @@ type IncrementResult = {
   max_access_count: number | null;
 };
 
-async function incrementAccessAtomic(id: string): Promise<IncrementResult | null> {
-  const rows = await prisma.$queryRaw<IncrementResult[]>`
+async function incrementAccessAtomic(db: ShareSlugDb, id: string): Promise<IncrementResult | null> {
+  const rows = await db.$queryRaw<IncrementResult[]>`
     UPDATE "SharedSnapshot"
     SET access_count = access_count + 1,
         last_accessed_at = NOW(),
@@ -109,7 +109,11 @@ export const GET: RequestHandler = async (event) => {
     }
     const slug = slugParse.data;
 
-    const share = await prisma.sharedSnapshot.findUnique({
+    // No account here: the request names one share by its slug, and that row
+    // is all this client can read or update.
+    const db = forShareSlug(slug);
+
+    const share = await db.sharedSnapshot.findUnique({
       where: { slug },
       select: {
         id: true,
@@ -138,12 +142,12 @@ export const GET: RequestHandler = async (event) => {
       return gone('Share has reached its access limit', 'EXHAUSTED');
     }
 
-    // Password gate — verify before consuming an access slot. Wrong/missing
+    // Password gate - verify before consuming an access slot. Wrong/missing
     // password must never burn through the access counter.
     if (share.password_hash) {
       const provided = event.request.headers.get('x-share-password');
       if (!provided) {
-        // Not auth failure — UX path: client renders password prompt.
+        // Not auth failure - UX path: client renders password prompt.
         const body: SharePasswordRequiredResponse = { password_required: true };
         return respond({ success: true, data: body }, 200);
       }
@@ -168,7 +172,7 @@ export const GET: RequestHandler = async (event) => {
 
     // Atomic increment + guard. Returns null if a concurrent request consumed
     // the last slot, or revoked / expired the share between SELECT and UPDATE.
-    const updated = await incrementAccessAtomic(share.id);
+    const updated = await incrementAccessAtomic(db, share.id);
     if (!updated) {
       return gone('Share has reached its access limit', 'EXHAUSTED');
     }
@@ -189,7 +193,7 @@ export const GET: RequestHandler = async (event) => {
 };
 
 /**
- * DELETE /api/shares/[slug] — owner revokes a share (soft delete).
+ * DELETE /api/shares/[slug] - owner revokes a share (soft delete).
  *
  * Auth required. Only the owner can revoke (user_id check). Revoked rows
  * remain for 24h grace period so other devices can show a "revoked" state
@@ -199,13 +203,14 @@ export const DELETE: RequestHandler = async (event) => {
   try {
     const userId = await getUserFromToken(event.request.headers.get('authorization'));
     if (!userId) return respond({ success: false, error: 'Unauthorized' }, 401);
+    const db = forUser(userId);
 
     const slugParse = SlugSchema.safeParse(event.params.slug);
     if (!slugParse.success) {
       return respond({ success: false, error: 'Not found' }, 404);
     }
 
-    const share = await prisma.sharedSnapshot.findUnique({
+    const share = await db.sharedSnapshot.findUnique({
       where: { slug: slugParse.data },
       select: { id: true, user_id: true, revoked_at: true }
     });
@@ -215,7 +220,7 @@ export const DELETE: RequestHandler = async (event) => {
     }
 
     if (!share.revoked_at) {
-      await prisma.sharedSnapshot.update({
+      await db.sharedSnapshot.update({
         where: { id: share.id },
         data: { revoked_at: new Date() }
       });

@@ -3,7 +3,7 @@ import type { RequestHandler } from './$types';
 import { createLogger } from '@reborn/utils';
 import { requireSecondFactor } from '@reborn/auth/server';
 import { verifyPassword } from '@reborn/crypto';
-import { prisma } from '@reborn/database';
+import { forUser } from '@reborn/database';
 import { getUserFromToken } from '$lib/server/auth';
 import { deleteAccountLockout, twoFactorLockout } from '$lib/server/rate-limit';
 
@@ -20,6 +20,7 @@ export const DELETE: RequestHandler = async ({ request, cookies }) => {
   try {
     const userId = await getUserFromToken(request.headers.get('authorization'));
     if (!userId) return json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    const db = forUser(userId);
 
     if (deleteAccountLockout.isLocked(userId)) {
       const retryAfter = deleteAccountLockout.retryAfter(userId);
@@ -36,7 +37,7 @@ export const DELETE: RequestHandler = async ({ request, cookies }) => {
       return json({ success: false, error: 'Password is required' }, { status: 400 });
     }
 
-    const user = await prisma.user.findUnique({
+    const user = await db.user.findUnique({
       where: { id: userId },
       include: { twoFactorAuth: true }
     });
@@ -52,7 +53,7 @@ export const DELETE: RequestHandler = async ({ request, cookies }) => {
 
     if (user.twoFactorAuth?.is_enabled) {
       const rejection = await requireSecondFactor({
-        db: prisma,
+        db,
         lockout: twoFactorLockout,
         userId,
         secretServer: user.twoFactorAuth.secret_server,
@@ -64,7 +65,7 @@ export const DELETE: RequestHandler = async ({ request, cookies }) => {
     }
 
     // Delete user - all related data cascades (notes, folders, tags, sessions, tokens, etc.)
-    await prisma.user.delete({ where: { id: userId } });
+    await db.user.delete({ where: { id: userId } });
 
     logger.info(`Account deleted for user ${userId}`);
 

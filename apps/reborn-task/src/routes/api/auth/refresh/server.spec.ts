@@ -18,7 +18,7 @@ import { parse as parseCookie } from 'cookie';
 // signing path needs mocking.
 
 const mockPrisma = {
-	user: {} as Record<string, never>,
+	user: { findUnique: vi.fn() },
 	refreshToken: {
 		findUnique: vi.fn(),
 		findFirst: vi.fn(),
@@ -32,7 +32,15 @@ const mockPrisma = {
 	}
 };
 
-vi.mock('@reborn/database', () => ({ prisma: mockPrisma }));
+// The scope functions of @reborn/database, each handing out the same stubs:
+// the specs assert on which context `handleRefreshToken` asked for.
+const mockScopes = {
+	forUser: vi.fn<(userId: string) => typeof mockPrisma>(() => mockPrisma),
+	forLogin: vi.fn(() => mockPrisma),
+	forRefreshToken: vi.fn(() => mockPrisma)
+};
+
+vi.mock('@reborn/database', () => mockScopes);
 
 vi.mock('@reborn/utils', () => ({
 	createLogger: () => ({ info: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn() })
@@ -86,6 +94,11 @@ describe('POST /api/auth/refresh - cookie value round-trip (reborn-task)', () =>
 		expect(mockPrisma.refreshToken.findUnique).toHaveBeenCalledWith(
 			expect.objectContaining({ where: { token: value } })
 		);
+		// The cookie value is all the request presented: the lookup runs in the
+		// context of that token, and an unknown token names no account.
+		expect(mockScopes.forRefreshToken).toHaveBeenCalledWith(value);
+		expect(mockScopes.forUser).not.toHaveBeenCalled();
+		expect(mockScopes.forLogin).not.toHaveBeenCalled();
 		expect(status).toBe(401); // findUnique returned null -> 401, expected
 	});
 
@@ -147,15 +160,16 @@ describe('POST /api/auth/refresh - device session (reborn-task)', () => {
 			is_revoked: false,
 			expires_at: new Date(now.getTime() + 60_000),
 			created_at: new Date(now.getTime() - 60_000),
-			session_id: 'session-1',
-			user: {
-				id: 'user-1',
-				username: 'alice',
-				master_key_encrypted: 'mk',
-				master_key_salt: 'salt',
-				created_at: now,
-				updated_at: now
-			}
+			session_id: 'session-1'
+		});
+		// The account row is read on its own, as the account the token names.
+		mockPrisma.user.findUnique.mockResolvedValue({
+			id: 'user-1',
+			username: 'alice',
+			master_key_encrypted: 'mk',
+			master_key_salt: 'salt',
+			created_at: now,
+			updated_at: now
 		});
 		mockPrisma.userSession.updateMany.mockResolvedValue({ count: 1 });
 		mockPrisma.refreshToken.create.mockResolvedValue({});
@@ -168,6 +182,10 @@ describe('POST /api/auth/refresh - device session (reborn-task)', () => {
 		const body = await response.json();
 
 		expect(response.status).toBe(200);
+		expect(mockScopes.forRefreshToken).toHaveBeenCalledWith('web-refresh');
+		expect(mockScopes.forUser).toHaveBeenCalledWith('user-1');
+		expect(mockScopes.forUser.mock.calls.every(([userId]) => userId === 'user-1')).toBe(true);
+		expect(mockPrisma.user.findUnique).toHaveBeenCalledWith({ where: { id: 'user-1' } });
 		expect(mockPrisma.userSession.updateMany).toHaveBeenCalledWith({
 			where: { id: 'session-1', user_id: 'user-1', is_active: true },
 			data: { expires_at: expect.any(Date) }

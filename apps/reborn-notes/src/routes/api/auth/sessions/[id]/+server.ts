@@ -1,30 +1,31 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { createLogger } from '@reborn/utils';
-import { prisma } from '@reborn/database';
+import { forUser } from '@reborn/database';
 import { getUserFromToken } from '$lib/server/auth';
 
 const logger = createLogger('Notes-SessionDelete');
 
-/** DELETE /api/auth/sessions/:id — revoke a specific session */
+/** DELETE /api/auth/sessions/:id - revoke a specific session */
 export const DELETE: RequestHandler = async ({ request, params }) => {
   try {
     const userId = await getUserFromToken(request.headers.get('authorization'));
     if (!userId) return json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    const db = forUser(userId);
 
     const { id } = params;
     if (!id || typeof id !== 'string' || id.length > 36) {
       return json({ success: false, error: 'Invalid session id' }, { status: 400 });
     }
 
-    await prisma.userSession.updateMany({
+    await db.userSession.updateMany({
       where: { id, user_id: userId },
       data: { is_active: false }
     });
 
     // Delete linked refresh tokens so the revoked device can no longer refresh.
     // Scoped to the caller: a session id of another account must revoke nothing.
-    await prisma.refreshToken.deleteMany({
+    await db.refreshToken.deleteMany({
       where: { session_id: id, user_id: userId }
     });
 

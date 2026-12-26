@@ -291,12 +291,20 @@ const idempotencyHandle: Handle = async ({ event, resolve }) => {
 	if (response.status >= 200 && response.status < 300) {
 		const clone = response.clone();
 		const body = await clone.text();
-		void storeIdempotencyResponse(idempotencyKey, userId, method, pathname, response.status, body);
+		// Not awaited: the response does not wait for the cache write. A failed
+		// write (a database hiccup, a key another account already holds) costs a
+		// retry its shortcut and nothing else, so it is logged, never thrown: an
+		// unhandled rejection would end the server process.
+		storeIdempotencyResponse(idempotencyKey, userId, method, pathname, response.status, body).catch(
+			(error: unknown) => logger.warn('Storing the idempotency response failed:', error)
+		);
 	}
 
 	// Lazy cleanup (~1% of requests)
 	if (Math.random() < 0.01) {
-		void cleanupExpiredKeys();
+		cleanupExpiredKeys().catch((error: unknown) =>
+			logger.warn('Cleanup of expired idempotency keys failed:', error)
+		);
 	}
 
 	return response;
@@ -306,7 +314,9 @@ const idempotencyHandle: Handle = async ({ event, resolve }) => {
 const shareCleanupHandle: Handle = async ({ event, resolve }) => {
 	const response = await resolve(event);
 	if (Math.random() < 0.005) {
-		void cleanupExpiredShares();
+		cleanupExpiredShares().catch((error: unknown) =>
+			logger.warn('Cleanup of expired shares failed:', error)
+		);
 	}
 	return response;
 };

@@ -8,7 +8,7 @@ import {
 	requireSecondFactor,
 	verifyToken
 } from '@reborn/auth/server';
-import { prisma } from '@reborn/database';
+import { forUser } from '@reborn/database';
 import { twoFactorLockout } from '$lib/server/rate-limit';
 
 const logger = createLogger('RecoveryCodes');
@@ -39,13 +39,14 @@ export const GET: RequestHandler = async ({ request }) => {
 	try {
 		const userId = await getUserId(request.headers.get('authorization'));
 		if (!userId) return json({ success: false, error: 'Unauthorized' }, { status: 401 });
+		const db = forUser(userId);
 
 		const [codes, twoFactor] = await Promise.all([
-			prisma.recoveryCode.findMany({
+			db.recoveryCode.findMany({
 				where: { user_id: userId },
 				select: { id: true, is_used: true, created_at: true }
 			}),
-			prisma.twoFactorAuth.findUnique({
+			db.twoFactorAuth.findUnique({
 				where: { user_id: userId },
 				select: { is_enabled: true }
 			})
@@ -83,17 +84,18 @@ export const POST: RequestHandler = async ({ request }) => {
 	try {
 		const userId = await getUserId(request.headers.get('authorization'));
 		if (!userId) return json({ success: false, error: 'Unauthorized' }, { status: 401 });
+		const db = forUser(userId);
 
 		const [twoFactor, existingCount] = await Promise.all([
-			prisma.twoFactorAuth.findUnique({ where: { user_id: userId } }),
-			prisma.recoveryCode.count({ where: { user_id: userId } })
+			db.twoFactorAuth.findUnique({ where: { user_id: userId } }),
+			db.recoveryCode.count({ where: { user_id: userId } })
 		]);
 
 		if (twoFactor && replacesGuardingCodes(twoFactor.is_enabled, existingCount)) {
 			// No body at all is how app versions from before this check ask.
 			const body = await request.json().catch(() => null);
 			const rejection = await requireSecondFactor({
-				db: prisma,
+				db,
 				lockout: twoFactorLockout,
 				userId,
 				secretServer: twoFactor.secret_server,
@@ -109,16 +111,16 @@ export const POST: RequestHandler = async ({ request }) => {
 		);
 
 		// Old set out, new set in, as one step: a failure leaves the old codes.
-		await prisma.$transaction([
-			prisma.recoveryCode.deleteMany({ where: { user_id: userId } }),
-			prisma.recoveryCode.createMany({
+		await db.transaction(async (tx) => {
+			await tx.recoveryCode.deleteMany({ where: { user_id: userId } });
+			await tx.recoveryCode.createMany({
 				data: plaintextCodes.map((code) => ({
 					user_id: userId,
 					code_hash: hashRecoveryCode(code),
 					is_used: false
 				}))
-			})
-		]);
+			});
+		});
 
 		logger.info(`Generated ${RECOVERY_CODE_COUNT} recovery codes for user ${userId}`);
 

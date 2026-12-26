@@ -15,7 +15,7 @@ import {
 	isNativeClient,
 	NATIVE_SESSION_HEADER
 } from '@reborn/auth/server';
-import { prisma } from '@reborn/database';
+import { forLogin, forRefreshToken, forUser } from '@reborn/database';
 import { v4 as uuidv4 } from 'uuid';
 import { twoFactorLockout } from '$lib/server/rate-limit';
 
@@ -49,6 +49,7 @@ export const POST: RequestHandler = async ({ request, cookies }) => {
 			return json({ success: false, error: 'Invalid or expired challenge' }, { status: 401 });
 		}
 		const userId = challenge.userId;
+		const db = forUser(userId);
 
 		// Per-userId lockout check
 		if (twoFactorLockout.isLocked(userId)) {
@@ -60,7 +61,7 @@ export const POST: RequestHandler = async ({ request, cookies }) => {
 		}
 
 		// Get user and 2FA record
-		const user = await prisma.user.findUnique({
+		const user = await db.user.findUnique({
 			where: { id: userId },
 			include: { twoFactorAuth: true }
 		});
@@ -73,7 +74,7 @@ export const POST: RequestHandler = async ({ request, cookies }) => {
 		// second factor. It counts a wrong code against the lockout and clears
 		// the lockout on a right one.
 		const secondFactor = await verifySecondFactor({
-			db: prisma,
+			db,
 			lockout: twoFactorLockout,
 			userId,
 			secretServer: user.twoFactorAuth.secret_server,
@@ -99,15 +100,11 @@ export const POST: RequestHandler = async ({ request, cookies }) => {
 		// gets the new refresh token below and no longer has the old one. Read the
 		// device's cookies before they are overwritten.
 		try {
-			await endDeviceSession(
-				{ refreshToken: prisma.refreshToken, userSession: prisma.userSession },
-				user.id,
-				{
-					refreshToken: cookies.get('refresh_token'),
-					sessionId:
-						cookies.get('session_id') ?? request.headers.get(NATIVE_SESSION_HEADER) ?? undefined
-				}
-			);
+			await endDeviceSession({ forUser, forLogin, forRefreshToken }, user.id, {
+				refreshToken: cookies.get('refresh_token'),
+				sessionId:
+					cookies.get('session_id') ?? request.headers.get(NATIVE_SESSION_HEADER) ?? undefined
+			});
 		} catch (err: unknown) {
 			logger.warn('Failed to end the previous session of this device:', err);
 		}
@@ -118,7 +115,7 @@ export const POST: RequestHandler = async ({ request, cookies }) => {
 		// Save refresh token
 		const expiresAt = refreshTokenExpiryDate();
 
-		await prisma.refreshToken.create({
+		await db.refreshToken.create({
 			data: {
 				token: refreshToken,
 				user_id: user.id,
@@ -140,7 +137,7 @@ export const POST: RequestHandler = async ({ request, cookies }) => {
 		let nativeSessionId: string | undefined;
 		try {
 			// Link the refresh token to a new session
-			const sessionId = await startDeviceSession(prisma, user.id, refreshToken);
+			const sessionId = await startDeviceSession(db, user.id, refreshToken);
 
 			// Native clients can't read the httpOnly session_id cookie below
 			// (cross-site), so capture the id to hand back in the body.
@@ -159,7 +156,7 @@ export const POST: RequestHandler = async ({ request, cookies }) => {
 		}
 
 		// Update last login
-		await prisma.user.update({
+		await db.user.update({
 			where: { id: user.id },
 			data: { last_login_at: new Date() }
 		});

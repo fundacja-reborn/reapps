@@ -13,7 +13,16 @@ const mockPrisma = {
   userSession: {}
 };
 
-vi.mock('@reborn/database', () => ({ prisma: mockPrisma }));
+// The scope functions of @reborn/database. The route hands all three to the
+// handler (which creates the account by its name through `forLogin`) and
+// itself acts only as the account that came back (`forUser`).
+const mockScopes = {
+  forUser: vi.fn<(userId: string) => typeof mockPrisma>(() => mockPrisma),
+  forLogin: vi.fn(() => mockPrisma),
+  forRefreshToken: vi.fn(() => mockPrisma)
+};
+
+vi.mock('@reborn/database', () => mockScopes);
 
 vi.mock('@reborn/utils', () => ({
   createLogger: () => ({ info: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn() })
@@ -66,6 +75,15 @@ describe('POST /api/auth/register - device session (reborn-notes)', () => {
     const { status, body, event } = await callRegister();
 
     expect(status).toBe(201);
+    expect(handleE2ERegister).toHaveBeenCalledWith(
+      expect.objectContaining({ username: 'alice' }),
+      expect.objectContaining({ db: mockScopes })
+    );
+    // The session is started as the new account; the route names no other.
+    expect(mockScopes.forUser).toHaveBeenCalledWith('user-1');
+    expect(mockScopes.forUser.mock.calls.every(([userId]) => userId === 'user-1')).toBe(true);
+    expect(mockScopes.forLogin).not.toHaveBeenCalled();
+    expect(mockScopes.forRefreshToken).not.toHaveBeenCalled();
     expect(startDeviceSession).toHaveBeenCalledWith(mockPrisma, 'user-1', 'reg-refresh');
     expect(event.cookies.set).toHaveBeenCalledWith(
       'session_id',

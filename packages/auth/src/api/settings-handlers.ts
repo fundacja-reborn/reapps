@@ -37,8 +37,9 @@ export interface SettingsGetResponse {
 }
 
 /**
- * Minimal Prisma client interface needed by the handlers — abstracts over
- * `prisma.userSettings` so this module does not depend on `@reborn/database`.
+ * Minimal client interface needed by the handlers: the `userSettings` delegate
+ * of a client scoped to the account (`forUser(userId)` of `@reborn/database`),
+ * declared here so this module does not depend on that package.
  */
 export interface SettingsDbClient {
   userSettings: {

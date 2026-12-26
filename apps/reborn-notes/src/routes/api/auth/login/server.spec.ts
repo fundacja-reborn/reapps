@@ -14,7 +14,16 @@ const mockPrisma = {
   twoFactorAuth: { findUnique: vi.fn() }
 };
 
-vi.mock('@reborn/database', () => ({ prisma: mockPrisma }));
+// The scope functions of @reborn/database. The route hands all three to the
+// handlers (`handleLogin` finds the account by its name through `forLogin`) and
+// itself acts only as the account the password opened (`forUser`).
+const mockScopes = {
+  forUser: vi.fn<(userId: string) => typeof mockPrisma>(() => mockPrisma),
+  forLogin: vi.fn(() => mockPrisma),
+  forRefreshToken: vi.fn(() => mockPrisma)
+};
+
+vi.mock('@reborn/database', () => mockScopes);
 
 vi.mock('@reborn/utils', () => ({
   createLogger: () => ({ info: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn() })
@@ -93,8 +102,19 @@ describe('POST /api/auth/login - device session (reborn-notes)', () => {
     const { status } = await callLogin({ refresh_token: 'old-refresh', session_id: 'old-session' });
 
     expect(status).toBe(200);
+    // The handler gets the scope functions, not a client: it looks the account
+    // up by the name in the request. The route itself names no account before
+    // the password is verified.
+    expect(handleLogin).toHaveBeenCalledWith(
+      expect.objectContaining({ username: 'alice' }),
+      expect.objectContaining({ db: mockScopes })
+    );
+    expect(mockScopes.forLogin).not.toHaveBeenCalled();
+    expect(mockScopes.forRefreshToken).not.toHaveBeenCalled();
+    expect(mockScopes.forUser).toHaveBeenCalledWith('user-1');
+    expect(mockScopes.forUser.mock.calls.every(([userId]) => userId === 'user-1')).toBe(true);
     // The cookies are read before the new ones overwrite them.
-    expect(endDeviceSession).toHaveBeenCalledWith(expect.anything(), 'user-1', {
+    expect(endDeviceSession).toHaveBeenCalledWith(mockScopes, 'user-1', {
       refreshToken: 'old-refresh',
       sessionId: 'old-session'
     });
@@ -157,6 +177,10 @@ describe('POST /api/auth/login - signing in again names the account (reborn-note
     expect(event.cookies.set).not.toHaveBeenCalled();
     expect(endDeviceSession).not.toHaveBeenCalled();
     expect(startDeviceSession).not.toHaveBeenCalled();
+    // The token `handleLogin` stored belongs to the account the password
+    // opened: it is removed as that account, never as the one the device named.
+    expect(mockScopes.forUser).toHaveBeenCalledWith('user-1');
+    expect(mockScopes.forUser).not.toHaveBeenCalledWith('deleted-account');
     expect(mockPrisma.refreshToken.deleteMany).toHaveBeenCalledWith({
       where: { token: 'new-refresh' }
     });
@@ -177,5 +201,6 @@ describe('POST /api/auth/login - signing in again names the account (reborn-note
 
     expect(status).toBe(400);
     expect(handleLogin).not.toHaveBeenCalled();
+    expect(mockScopes.forUser).not.toHaveBeenCalled();
   });
 });

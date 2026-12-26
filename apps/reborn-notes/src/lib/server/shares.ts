@@ -7,7 +7,7 @@
  *   - Generated slug is unique random output, not derived from user content.
  */
 
-import { prisma } from '@reborn/database';
+import type { UserDb } from '@reborn/database';
 import { SHARE_SLUG_LENGTH } from '@reborn/types';
 
 /**
@@ -24,13 +24,16 @@ function randomSlug(): string {
 
 /**
  * Pick a slug that does not collide with an existing row. Retries up to
- * `attempts` times — collisions at 96-bit entropy are statistically impossible
+ * `attempts` times - collisions at 96-bit entropy are statistically impossible
  * but we still guard against UNIQUE constraint races.
  */
-export async function generateUniqueShareSlug(attempts = 3): Promise<string> {
+export async function generateUniqueShareSlug(
+  db: Pick<UserDb, 'sharedSnapshot'>,
+  attempts = 3
+): Promise<string> {
   for (let i = 0; i < attempts; i++) {
     const candidate = randomSlug();
-    const existing = await prisma.sharedSnapshot.findUnique({
+    const existing = await db.sharedSnapshot.findUnique({
       where: { slug: candidate },
       select: { id: true }
     });

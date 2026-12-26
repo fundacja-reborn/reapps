@@ -1,6 +1,6 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { prisma, type Prisma } from '@reborn/database';
+import { forUser, type Prisma } from '@reborn/database';
 import { createLogger } from '@reborn/utils';
 import { validateBody, schemas } from '@reborn/types';
 import { getUserFromToken } from '$lib/server/auth';
@@ -65,7 +65,7 @@ function decodeCursor(raw: string): { updatedAt: Date; id: string } | null {
 }
 
 /**
- * GET /api/notes — fetch notes for the authenticated user.
+ * GET /api/notes - fetch notes for the authenticated user.
  *
  * Two modes, selected by whether the client sends pagination params:
  *   • Legacy (no `limit`/`cursor`): returns the full matching set, no `page`
@@ -74,18 +74,19 @@ function decodeCursor(raw: string): { updatedAt: Date; id: string } | null {
  *     one page + a `page` envelope { has_more, next_cursor, total?, all_ids? }.
  *
  * Query params:
- *   folder_id            — filter by folder ("null" for unorganised)
- *   include_archived=true — include trash (soft-deleted rows)
- *   since                — ISO timestamp: delta lower bound (inclusive, >=)
- *   cursor               — opaque keyset cursor (next page)
- *   limit                — page size (default 200, max 500)
- *   reconcile=true       — first page also returns all_ids (full id set) for
+ *   folder_id            - filter by folder ("null" for unorganised)
+ *   include_archived=true - include trash (soft-deleted rows)
+ *   since                - ISO timestamp: delta lower bound (inclusive, >=)
+ *   cursor               - opaque keyset cursor (next page)
+ *   limit                - page size (default 200, max 500)
+ *   reconcile=true       - first page also returns all_ids (full id set) for
  *                          orphan-delete of notes hard-deleted on another device
  */
 export const GET: RequestHandler = async ({ request, url }) => {
   try {
     const userId = await getUserFromToken(request.headers.get('authorization'));
     if (!userId) return json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    const db = forUser(userId);
 
     const folderId = url.searchParams.get('folder_id');
     const includeArchived = url.searchParams.get('include_archived') === 'true';
@@ -112,7 +113,7 @@ export const GET: RequestHandler = async ({ request, url }) => {
     if (!paginated) {
       const where: Prisma.NoteWhereInput = { ...baseWhere };
       if (since) where.updated_at = { gt: new Date(since) };
-      const notes = await prisma.note.findMany({ where, orderBy: { updated_at: 'desc' } });
+      const notes = await db.note.findMany({ where, orderBy: { updated_at: 'desc' } });
       return json({ success: true, data: notes.map(serializeNote) });
     }
 
@@ -142,7 +143,7 @@ export const GET: RequestHandler = async ({ request, url }) => {
     }
 
     // Peek one extra row to detect has_more without a second count.
-    const rows = (await prisma.note.findMany({
+    const rows = (await db.note.findMany({
       where: pageWhere,
       orderBy: [{ updated_at: 'asc' }, { id: 'asc' }],
       take: limit + 1
@@ -165,9 +166,9 @@ export const GET: RequestHandler = async ({ request, url }) => {
     if (!cursor) {
       const deltaWhere: Prisma.NoteWhereInput = { ...baseWhere };
       if (since) deltaWhere.updated_at = { gte: new Date(since) };
-      page.total = await prisma.note.count({ where: deltaWhere });
+      page.total = await db.note.count({ where: deltaWhere });
       if (wantReconcile) {
-        const ids = await prisma.note.findMany({ where: baseWhere, select: { id: true } });
+        const ids = await db.note.findMany({ where: baseWhere, select: { id: true } });
         page.all_ids = ids.map((r) => r.id);
       }
     }
@@ -179,13 +180,14 @@ export const GET: RequestHandler = async ({ request, url }) => {
 };
 
 /**
- * POST /api/notes — create a new note.
+ * POST /api/notes - create a new note.
  * Body: { id, title_encrypted, content_encrypted, folder_id?, metadata_encrypted? }
  */
 export const POST: RequestHandler = async ({ request }) => {
   try {
     const userId = await getUserFromToken(request.headers.get('authorization'));
     if (!userId) return json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    const db = forUser(userId);
 
     const body = await request.json();
     const validation = validateBody(schemas.CreateNoteRequestSchema, body);
@@ -199,7 +201,7 @@ export const POST: RequestHandler = async ({ request }) => {
       validation.data;
 
     if (folder_id) {
-      const folder = await prisma.folder.findFirst({ where: { id: folder_id, user_id: userId } });
+      const folder = await db.folder.findFirst({ where: { id: folder_id, user_id: userId } });
       if (!folder) return json({ success: false, error: 'Folder not found' }, { status: 404 });
     }
 
@@ -219,12 +221,12 @@ export const POST: RequestHandler = async ({ request }) => {
     }
 
     // Ownership check: prevent overwriting another user's record
-    const existingNote = await prisma.note.findUnique({ where: { id }, select: { user_id: true } });
+    const existingNote = await db.note.findUnique({ where: { id }, select: { user_id: true } });
     if (existingNote && existingNote.user_id !== userId) {
       return json({ success: false, error: 'Forbidden' }, { status: 403 });
     }
 
-    const note = await prisma.note.upsert({
+    const note = await db.note.upsert({
       where: { id },
       create: {
         id,
