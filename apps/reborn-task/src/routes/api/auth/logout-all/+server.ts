@@ -2,7 +2,7 @@ import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { createLogger } from '@reborn/utils';
 import { verifyToken, blacklistAccessToken } from '@reborn/auth/server';
-import { prisma } from '@reborn/database';
+import { forUser } from '@reborn/database';
 
 const logger = createLogger('LogoutAll');
 
@@ -26,24 +26,26 @@ export const POST: RequestHandler = async ({ request, cookies }) => {
 		}
 
 		if (userId) {
+			const db = forUser(userId);
+
 			// Delete all refresh tokens for user
-			await prisma.refreshToken.deleteMany({ where: { user_id: userId } });
+			await db.refreshToken.deleteMany({ where: { user_id: userId } });
 
 			// Deactivate all user sessions
-			await prisma.userSession.updateMany({
+			await db.userSession.updateMany({
 				where: { user_id: userId },
 				data: { is_active: false }
 			});
 
 			// Reminders: no device of the account is signed in any more, so none of
 			// them is woken for it. A browser subscribes again after its next login.
-			await prisma.$transaction([
-				prisma.userWebPushSubscription.updateMany({
+			await db.transaction(async (tx) => {
+				await tx.userWebPushSubscription.updateMany({
 					where: { user_id: userId },
 					data: { is_active: false }
-				}),
-				prisma.pushSchedule.deleteMany({ where: { user_id: userId, sent_at: null } })
-			]);
+				});
+				await tx.pushSchedule.deleteMany({ where: { user_id: userId, sent_at: null } });
+			});
 
 			logger.info(`Logged out all sessions for user ${userId}`);
 		}

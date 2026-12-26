@@ -12,7 +12,10 @@ const mockPrisma = {
   userSession: { findFirst: vi.fn(), updateMany: vi.fn() }
 };
 
-vi.mock('@reborn/database', () => ({ prisma: mockPrisma }));
+// Every read and write goes through the client scoped to the signed-in account.
+const forUser = vi.fn<(userId: string) => typeof mockPrisma>(() => mockPrisma);
+
+vi.mock('@reborn/database', () => ({ forUser }));
 
 vi.mock('@reborn/utils', () => ({
   createLogger: () => ({ info: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn() })
@@ -96,6 +99,8 @@ describe('POST /api/auth/change-password - device sessions (reborn-notes)', () =
     });
 
     expect(status).toBe(200);
+    expect(forUser).toHaveBeenCalledWith('user-1');
+    expect(forUser.mock.calls.every(([userId]) => userId === 'user-1')).toBe(true);
     expect(mockPrisma.refreshToken.deleteMany).toHaveBeenCalledWith({
       where: { user_id: 'user-1' }
     });

@@ -12,7 +12,9 @@ const mockPrisma = {
   }
 };
 
-vi.mock('@reborn/database', () => ({ prisma: mockPrisma }));
+/** The route's only way to the database: the client of the signed-in account. */
+const mockForUser = vi.fn<(userId: string) => typeof mockPrisma>(() => mockPrisma);
+vi.mock('@reborn/database', () => ({ forUser: mockForUser }));
 
 const mockGetUserFromToken = vi.fn();
 vi.mock('$lib/server/auth', () => ({
@@ -87,6 +89,7 @@ describe('DELETE /api/notes/[id]/versions (#521)', () => {
     mockGetUserFromToken.mockResolvedValue(null);
     const { status } = await callDeleteAll();
     expect(status).toBe(401);
+    expect(mockForUser).not.toHaveBeenCalled();
     expect(mockPrisma.noteVersion.deleteMany).not.toHaveBeenCalled();
   });
 
@@ -94,6 +97,7 @@ describe('DELETE /api/notes/[id]/versions (#521)', () => {
     const { status, body } = await callDeleteAll();
     expect(status).toBe(200);
     expect(body).toEqual({ success: true, deleted: 3 });
+    expect(mockForUser).toHaveBeenCalledWith(USER_ID);
     expect(mockPrisma.noteVersion.deleteMany).toHaveBeenCalledWith({
       where: { note_id: NOTE_ID, user_id: USER_ID }
     });
@@ -133,6 +137,7 @@ describe('DELETE /api/notes/[id]/versions/[versionId] (#521)', () => {
     const { status, body } = await callDeleteOne(VERSION_ID);
     expect(status).toBe(200);
     expect(body).toEqual({ success: true, deleted: 1 });
+    expect(mockForUser).toHaveBeenCalledWith(USER_ID);
     expect(mockPrisma.noteVersion.deleteMany).toHaveBeenCalledWith({
       where: { id: VERSION_ID, note_id: NOTE_ID, user_id: USER_ID }
     });
@@ -164,6 +169,7 @@ describe('DELETE /api/user/versions (#521)', () => {
     const { status, body } = await callDeleteAllForUser();
     expect(status).toBe(200);
     expect(body).toEqual({ success: true, deleted: 3 });
+    expect(mockForUser).toHaveBeenCalledWith(USER_ID);
     expect(mockPrisma.noteVersion.deleteMany).toHaveBeenCalledWith({
       where: { user_id: USER_ID }
     });

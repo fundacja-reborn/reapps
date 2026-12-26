@@ -5,7 +5,20 @@
  * Uses Prisma ORM with PostgreSQL
  */
 
-export { prisma } from './client';
+// Scoped clients: every query declares who it acts for (see scoped.ts). The
+// plain client is deliberately not exported.
+export { forUser, forLogin, forRefreshToken, forShareSlug, forJob, pingDatabase } from './scoped';
+export type {
+  UserDb,
+  LoginDb,
+  RefreshTokenDb,
+  ShareSlugDb,
+  PushJobDb,
+  CleanupJobDb,
+  DbTransaction,
+  DatabaseJob,
+  TransactionOptions
+} from './scoped';
 
 // Re-export everything from Prisma generated client
 export * from './generated/prisma/client';

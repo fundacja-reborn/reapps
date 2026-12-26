@@ -1,6 +1,6 @@
 import type { RequestHandler } from '@sveltejs/kit';
 import { json } from '@sveltejs/kit';
-import { prisma } from '@reborn/database';
+import { forUser } from '@reborn/database';
 import { createLogger } from '@reborn/utils';
 import { getUserFromToken } from '$lib/server/auth';
 import { apiErrorResponse } from '$lib/server/api-error';
@@ -24,6 +24,8 @@ export const DELETE: RequestHandler = async ({ request, params }) => {
 			);
 		}
 
+		const db = forUser(userId);
+
 		const taskId = params.id;
 		if (!taskId) {
 			return json(
@@ -36,7 +38,7 @@ export const DELETE: RequestHandler = async ({ request, params }) => {
 		}
 
 		// First try to find the task (regardless of deleted_at status)
-		const existingTask = await prisma.task.findFirst({
+		const existingTask = await db.task.findFirst({
 			where: {
 				id: taskId,
 				user_id: userId
@@ -63,7 +65,7 @@ export const DELETE: RequestHandler = async ({ request, params }) => {
 			logger.info(`Permanently deleting template ${taskId} - checking for instances`);
 
 			// Check if there are any instances of this template
-			const allInstances = await prisma.task.findMany({
+			const allInstances = await db.task.findMany({
 				where: {
 					parent_task_id: taskId,
 					user_id: userId
@@ -99,14 +101,14 @@ export const DELETE: RequestHandler = async ({ request, params }) => {
 				);
 
 				// Delete all subtasks of deleted instances
-				await prisma.subTask.deleteMany({
+				await db.subTask.deleteMany({
 					where: {
 						task_id: { in: deletedInstances.map((i: InstanceRow) => i.id) }
 					}
 				});
 
 				// Delete all deleted instances
-				await prisma.task.deleteMany({
+				await db.task.deleteMany({
 					where: {
 						id: { in: deletedInstances.map((i: InstanceRow) => i.id) }
 					}
@@ -120,14 +122,14 @@ export const DELETE: RequestHandler = async ({ request, params }) => {
 		}
 
 		// First, permanently delete all subtasks
-		await prisma.subTask.deleteMany({
+		await db.subTask.deleteMany({
 			where: {
 				task_id: taskId
 			}
 		});
 
 		// Then permanently delete the task
-		await prisma.task.delete({
+		await db.task.delete({
 			where: { id: taskId }
 		});
 
@@ -136,7 +138,7 @@ export const DELETE: RequestHandler = async ({ request, params }) => {
 		// After deleting a recurring instance, check if the template should be cleaned up
 		if (parentTaskId && !isTemplate) {
 			// Check if template has any remaining instances
-			const remainingInstancesCount = await prisma.task.count({
+			const remainingInstancesCount = await db.task.count({
 				where: {
 					parent_task_id: parentTaskId,
 					user_id: userId
@@ -151,7 +153,7 @@ export const DELETE: RequestHandler = async ({ request, params }) => {
 				);
 
 				try {
-					await prisma.task.delete({
+					await db.task.delete({
 						where: { id: parentTaskId }
 					});
 					logger.info(`Successfully deleted orphaned template ${parentTaskId}`);

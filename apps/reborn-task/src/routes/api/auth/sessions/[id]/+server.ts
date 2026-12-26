@@ -2,7 +2,7 @@ import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { createLogger } from '@reborn/utils';
 import { verifyToken } from '@reborn/auth/server';
-import { prisma } from '@reborn/database';
+import { forUser } from '@reborn/database';
 
 const logger = createLogger('SessionRevoke');
 
@@ -13,11 +13,12 @@ export const DELETE: RequestHandler = async ({ request, params }) => {
 
 		const tokenData = await verifyToken(token, 'access');
 		if (!tokenData?.userId) return json({ success: false, error: 'Unauthorized' }, { status: 401 });
+		const db = forUser(tokenData.userId);
 
 		const sessionId = params.id;
 
 		// Verify session belongs to user
-		const session = await prisma.userSession.findFirst({
+		const session = await db.userSession.findFirst({
 			where: { id: sessionId, user_id: tokenData.userId }
 		});
 
@@ -26,13 +27,13 @@ export const DELETE: RequestHandler = async ({ request, params }) => {
 		}
 
 		// Deactivate session
-		await prisma.userSession.update({
+		await db.userSession.update({
 			where: { id: sessionId },
 			data: { is_active: false }
 		});
 
 		// Delete linked refresh tokens so the revoked device can no longer refresh
-		await prisma.refreshToken.deleteMany({
+		await db.refreshToken.deleteMany({
 			where: { session_id: sessionId }
 		});
 

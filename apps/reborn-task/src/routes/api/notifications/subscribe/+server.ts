@@ -2,7 +2,7 @@ import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { createLogger } from '@reborn/utils';
 import { verifyToken } from '@reborn/auth/server';
-import { prisma } from '@reborn/database';
+import { forUser } from '@reborn/database';
 import { validateBody, schemas } from '@reborn/types';
 import { notificationLimiter } from '$lib/server/rate-limit';
 
@@ -38,6 +38,7 @@ export const POST: RequestHandler = async ({ request }) => {
 	try {
 		const userId = await getUserId(request.headers.get('authorization'));
 		if (!userId) return json({ success: false, error: 'Unauthorized' }, { status: 401 });
+		const db = forUser(userId);
 
 		if (!notificationLimiter.check(userId)) {
 			const retryAfter = notificationLimiter.retryAfter(userId);
@@ -56,7 +57,7 @@ export const POST: RequestHandler = async ({ request }) => {
 		const { endpoint, keys, device_info_encrypted } = validation.data;
 
 		// Ownership check: if subscription exists for another user, reject
-		const existing = await prisma.userWebPushSubscription.findUnique({
+		const existing = await db.userWebPushSubscription.findUnique({
 			where: { endpoint },
 			select: { user_id: true }
 		});
@@ -64,7 +65,7 @@ export const POST: RequestHandler = async ({ request }) => {
 			return json({ success: false, error: 'Forbidden' }, { status: 403 });
 		}
 
-		await prisma.$transaction(async (tx) => {
+		await db.transaction(async (tx) => {
 			// Upsert by endpoint (same browser may re-subscribe)
 			await tx.userWebPushSubscription.upsert({
 				where: { endpoint },
@@ -120,6 +121,7 @@ export const DELETE: RequestHandler = async ({ request }) => {
 	try {
 		const userId = await getUserId(request.headers.get('authorization'));
 		if (!userId) return json({ success: false, error: 'Unauthorized' }, { status: 401 });
+		const db = forUser(userId);
 
 		if (!notificationLimiter.check(userId)) {
 			const retryAfter = notificationLimiter.retryAfter(userId);
@@ -135,15 +137,15 @@ export const DELETE: RequestHandler = async ({ request }) => {
 		}
 		const { endpoint } = validation.data;
 
-		await prisma.$transaction([
-			prisma.userWebPushSubscription.updateMany({
+		await db.transaction(async (tx) => {
+			await tx.userWebPushSubscription.updateMany({
 				where: { user_id: userId, endpoint },
 				data: { is_active: false }
-			}),
-			prisma.pushSchedule.deleteMany({
+			});
+			await tx.pushSchedule.deleteMany({
 				where: { user_id: userId, sent_at: null, subscription: { is: { endpoint } } }
-			})
-		]);
+			});
+		});
 
 		return json({ success: true });
 	} catch (error: unknown) {

@@ -10,7 +10,9 @@ const mockPrisma = {
   }
 };
 
-vi.mock('@reborn/database', () => ({ prisma: mockPrisma }));
+/** The route's only way to the database: the client of the signed-in account. */
+const mockForUser = vi.fn<(userId: string) => typeof mockPrisma>(() => mockPrisma);
+vi.mock('@reborn/database', () => ({ forUser: mockForUser }));
 
 const mockGetUserFromToken = vi.fn();
 vi.mock('$lib/server/auth', () => ({
@@ -69,6 +71,7 @@ describe('DELETE /api/tags/[id] (idempotency)', () => {
 
     expect(status).toBe(200);
     expect(data).toEqual({ success: true });
+    expect(mockForUser).toHaveBeenCalledWith(USER_ID);
     expect(mockPrisma.tag.findFirst).toHaveBeenCalledWith({
       where: { id: TAG_ID, user_id: USER_ID }
     });
@@ -110,6 +113,7 @@ describe('DELETE /api/tags/[id] (idempotency)', () => {
 
     expect(status).toBe(401);
     expect(data.success).toBe(false);
+    expect(mockForUser).not.toHaveBeenCalled();
     expect(mockPrisma.tag.findFirst).not.toHaveBeenCalled();
     expect(mockPrisma.tag.delete).not.toHaveBeenCalled();
   });

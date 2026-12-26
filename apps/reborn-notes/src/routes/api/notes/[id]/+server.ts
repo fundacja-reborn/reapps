@@ -1,6 +1,6 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { prisma, type Prisma } from '@reborn/database';
+import { forUser, type Prisma } from '@reborn/database';
 import { createLogger } from '@reborn/utils';
 import { validateBody, schemas } from '@reborn/types';
 import { getUserFromToken } from '$lib/server/auth';
@@ -9,13 +9,14 @@ import { apiErrorResponse } from '$lib/server/api-error';
 
 const logger = createLogger('Notes-API-Note');
 
-/** GET /api/notes/[id] — fetch a single note. */
+/** GET /api/notes/[id] - fetch a single note. */
 export const GET: RequestHandler = async ({ request, params }) => {
   try {
     const userId = await getUserFromToken(request.headers.get('authorization'));
     if (!userId) return json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    const db = forUser(userId);
 
-    const note = await prisma.note.findFirst({
+    const note = await db.note.findFirst({
       where: { id: params.id, user_id: userId }
     });
     if (!note) return json({ success: false, error: 'Not found' }, { status: 404 });
@@ -40,15 +41,16 @@ export const GET: RequestHandler = async ({ request, params }) => {
 };
 
 /**
- * PATCH /api/notes/[id] — update note fields.
+ * PATCH /api/notes/[id] - update note fields.
  * Accepts any subset of: title_encrypted, content_encrypted, folder_id, metadata_encrypted
  */
 export const PATCH: RequestHandler = async ({ request, params }) => {
   try {
     const userId = await getUserFromToken(request.headers.get('authorization'));
     if (!userId) return json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    const db = forUser(userId);
 
-    const existing = await prisma.note.findFirst({ where: { id: params.id, user_id: userId } });
+    const existing = await db.note.findFirst({ where: { id: params.id, user_id: userId } });
     if (!existing) return json({ success: false, error: 'Not found' }, { status: 404 });
 
     const body = await request.json();
@@ -65,7 +67,7 @@ export const PATCH: RequestHandler = async ({ request, params }) => {
     if (data.content_encrypted !== undefined) updates.content_encrypted = data.content_encrypted;
     if ('folder_id' in data) {
       if (data.folder_id) {
-        const folder = await prisma.folder.findFirst({
+        const folder = await db.folder.findFirst({
           where: { id: data.folder_id, user_id: userId }
         });
         if (!folder) return json({ success: false, error: 'Folder not found' }, { status: 404 });
@@ -95,7 +97,7 @@ export const PATCH: RequestHandler = async ({ request, params }) => {
       }
     }
 
-    const note = await prisma.note.update({
+    const note = await db.note.update({
       where: { id: params.id },
       data: { ...updates, sync_version: existing.sync_version + 1 }
     });
@@ -109,19 +111,20 @@ export const PATCH: RequestHandler = async ({ request, params }) => {
   }
 };
 
-/** DELETE /api/notes/[id] — soft delete (move to trash). */
+/** DELETE /api/notes/[id] - soft delete (move to trash). */
 export const DELETE: RequestHandler = async ({ request, params }) => {
   try {
     const userId = await getUserFromToken(request.headers.get('authorization'));
     if (!userId) return json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    const db = forUser(userId);
 
-    const existing = await prisma.note.findFirst({ where: { id: params.id, user_id: userId } });
-    if (!existing) return json({ success: true }); // idempotent — note already deleted
+    const existing = await db.note.findFirst({ where: { id: params.id, user_id: userId } });
+    if (!existing) return json({ success: true }); // idempotent - note already deleted
 
     const permanent = new URL(request.url).searchParams.get('permanent') === 'true';
 
     if (permanent) {
-      await prisma.note.delete({ where: { id: params.id } });
+      await db.note.delete({ where: { id: params.id } });
       return json({ success: true });
     }
 
@@ -129,7 +132,7 @@ export const DELETE: RequestHandler = async ({ request, params }) => {
     // state on next pull. Without the bump the pull-side gate
     // `serverVersion <= localVersion` short-circuits and `is_archived` never
     // propagates across devices. See guideline 36 rule 11.e.
-    const updated = await prisma.note.update({
+    const updated = await db.note.update({
       where: { id: params.id },
       data: { deleted_at: new Date(), sync_version: { increment: 1 } }
     });

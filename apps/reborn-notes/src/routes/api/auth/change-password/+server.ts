@@ -2,7 +2,7 @@ import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { createLogger } from '@reborn/utils';
 import { hashPassword, verifyPassword } from '@reborn/crypto';
-import { prisma } from '@reborn/database';
+import { forUser } from '@reborn/database';
 import {
   verifyToken,
   blacklistAccessToken,
@@ -32,6 +32,7 @@ export const POST: RequestHandler = async ({ request, cookies }) => {
     }
 
     const userId = tokenData.userId;
+    const db = forUser(userId);
 
     // Rate limiting per userId
     const retryAfter = changePasswordLockout.retryAfter(userId);
@@ -56,7 +57,7 @@ export const POST: RequestHandler = async ({ request, cookies }) => {
       return json({ success: false, error: 'Password too short' }, { status: 400 });
     }
 
-    const user = await prisma.user.findUnique({ where: { id: userId } });
+    const user = await db.user.findUnique({ where: { id: userId } });
     if (!user) return json({ success: false, error: 'User not found' }, { status: 404 });
 
     const isValid = await verifyPassword(currentPassword, user.password_hash);
@@ -70,7 +71,7 @@ export const POST: RequestHandler = async ({ request, cookies }) => {
 
     const newPasswordHash = await hashPassword(newPassword);
 
-    await prisma.user.update({
+    await db.user.update({
       where: { id: userId },
       data: {
         password_hash: newPasswordHash,
@@ -82,17 +83,17 @@ export const POST: RequestHandler = async ({ request, cookies }) => {
 
     // This device keeps its session (it gets the new token below); every other
     // device is signed out. Name the session before its tokens go.
-    const currentSessionId = await findDeviceSession(prisma, userId, {
+    const currentSessionId = await findDeviceSession(db, userId, {
       refreshToken: cookies.get('refresh_token'),
       sessionId:
         cookies.get('session_id') ?? request.headers.get(NATIVE_SESSION_HEADER) ?? undefined
     });
 
     // Invalidate all refresh tokens - force re-login on all other devices
-    await prisma.refreshToken.deleteMany({ where: { user_id: userId } });
+    await db.refreshToken.deleteMany({ where: { user_id: userId } });
 
     // ...and end their sessions, so the list shows only this device
-    await prisma.userSession.updateMany({
+    await db.userSession.updateMany({
       where: {
         user_id: userId,
         is_active: true,
@@ -121,7 +122,7 @@ export const POST: RequestHandler = async ({ request, cookies }) => {
     // shell without the native header never receives this token) gets none here:
     // if the token is used at all, its first refresh links a session.
     const expiresAt = refreshTokenExpiryDate();
-    await prisma.refreshToken.create({
+    await db.refreshToken.create({
       data: {
         token: newTokens.refreshToken,
         user_id: userId,
@@ -132,7 +133,7 @@ export const POST: RequestHandler = async ({ request, cookies }) => {
     });
     if (currentSessionId) {
       try {
-        await prisma.userSession.updateMany({
+        await db.userSession.updateMany({
           where: { id: currentSessionId, user_id: userId },
           data: { expires_at: expiresAt }
         });

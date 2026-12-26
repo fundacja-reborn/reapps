@@ -2,7 +2,7 @@ import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { createLogger } from '@reborn/utils';
 import { handleLogout, createDefaultHandlerOptions, verifyToken } from '@reborn/auth/server';
-import { prisma } from '@reborn/database';
+import { forLogin, forRefreshToken, forUser } from '@reborn/database';
 import { NATIVE_SESSION_HEADER } from '$lib/utils/native-session';
 
 const logger = createLogger('Notes-Logout');
@@ -58,12 +58,9 @@ export const POST: RequestHandler = async ({ request, cookies }) => {
     if (userId || refreshToken) {
       const result = await handleLogout(
         userId,
-        createDefaultHandlerOptions({
-          user: prisma.user,
-          refreshToken: prisma.refreshToken,
-          // The handler deactivates the device's UserSession too
-          userSession: prisma.userSession
-        }),
+        // The handler reads the presented refresh token by its value, then
+        // ends the token family and the device's UserSession as its account.
+        createDefaultHandlerOptions({ forUser, forLogin, forRefreshToken }),
         token,
         { refreshToken, sessionId }
       );

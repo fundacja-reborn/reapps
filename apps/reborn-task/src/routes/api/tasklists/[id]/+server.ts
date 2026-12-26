@@ -1,6 +1,6 @@
 import type { RequestHandler } from '@sveltejs/kit';
 import { json } from '@sveltejs/kit';
-import { prisma } from '@reborn/database';
+import { forUser } from '@reborn/database';
 import { createLogger } from '@reborn/utils';
 import { validateBody, schemas } from '@reborn/types';
 import { getUserFromToken } from '$lib/server/auth';
@@ -21,6 +21,8 @@ export const PUT: RequestHandler = async ({ request, params }) => {
 				{ status: 401 }
 			);
 		}
+
+		const db = forUser(userId);
 
 		const { id } = params;
 		if (!id) {
@@ -44,7 +46,7 @@ export const PUT: RequestHandler = async ({ request, params }) => {
 		const data = validation.data;
 
 		// Check if list exists and belongs to user
-		const existingList = await prisma.taskList.findFirst({
+		const existingList = await db.taskList.findFirst({
 			where: {
 				id,
 				user_id: userId
@@ -63,7 +65,7 @@ export const PUT: RequestHandler = async ({ request, params }) => {
 
 		// If setting as default, unset other defaults
 		if (data.is_default && !existingList.is_default) {
-			await prisma.taskList.updateMany({
+			await db.taskList.updateMany({
 				where: {
 					user_id: userId,
 					is_default: true,
@@ -76,7 +78,7 @@ export const PUT: RequestHandler = async ({ request, params }) => {
 		}
 
 		// Update the list
-		const updatedList = await prisma.taskList.update({
+		const updatedList = await db.taskList.update({
 			where: { id },
 			data: {
 				name_encrypted: data.name_encrypted ?? existingList.name_encrypted,
@@ -134,6 +136,8 @@ export const DELETE: RequestHandler = async ({ request, params }) => {
 			);
 		}
 
+		const db = forUser(userId);
+
 		const { id } = params;
 		if (!id) {
 			return json(
@@ -161,7 +165,7 @@ export const DELETE: RequestHandler = async ({ request, params }) => {
 		}
 
 		// Check if list exists and belongs to user
-		const existingList = await prisma.taskList.findFirst({
+		const existingList = await db.taskList.findFirst({
 			where: {
 				id,
 				user_id: userId
@@ -192,21 +196,21 @@ export const DELETE: RequestHandler = async ({ request, params }) => {
 		// Handle different delete modes
 		if (deleteMode === 'with-tasks') {
 			// Hard delete list and all its tasks
-			await prisma.task.deleteMany({
+			await db.task.deleteMany({
 				where: {
 					task_list_id: id,
 					user_id: userId
 				}
 			});
 
-			await prisma.taskList.delete({
+			await db.taskList.delete({
 				where: { id }
 			});
 
 			logger.info(`Hard deleted list ${id} with all tasks for user ${userId}`);
 		} else if (deleteMode === 'move-tasks' && targetListId) {
 			// Verify target list exists and belongs to user
-			const targetList = await prisma.taskList.findFirst({
+			const targetList = await db.taskList.findFirst({
 				where: {
 					id: targetListId,
 					user_id: userId
@@ -224,7 +228,7 @@ export const DELETE: RequestHandler = async ({ request, params }) => {
 			}
 
 			// Move all tasks to target list
-			await prisma.task.updateMany({
+			await db.task.updateMany({
 				where: {
 					task_list_id: id,
 					user_id: userId
@@ -235,14 +239,14 @@ export const DELETE: RequestHandler = async ({ request, params }) => {
 			});
 
 			// Delete the list
-			await prisma.taskList.delete({
+			await db.taskList.delete({
 				where: { id }
 			});
 
 			logger.info(`Deleted list ${id} and moved tasks to ${targetListId} for user ${userId}`);
 		} else {
 			// Default: Soft delete
-			await prisma.taskList.update({
+			await db.taskList.update({
 				where: { id },
 				data: {
 					deleted_at: new Date()
@@ -252,7 +256,7 @@ export const DELETE: RequestHandler = async ({ request, params }) => {
 			logger.info(`Soft deleted list ${id} for user ${userId}`);
 
 			// Also soft delete all tasks in this list
-			await prisma.task.updateMany({
+			await db.task.updateMany({
 				where: {
 					task_list_id: id,
 					user_id: userId

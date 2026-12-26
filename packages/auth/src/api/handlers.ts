@@ -33,37 +33,62 @@ export interface ApiResponse<T = any> {
   error?: string;
 }
 
+/**
+ * The rows of one account, as the handlers use them (Prisma delegates of a
+ * client scoped to that account).
+ */
+export interface AuthUserDb {
+  user: {
+    findUnique: (args: any) => Promise<any>;
+    create: (args: any) => Promise<any>;
+    update: (args: any) => Promise<any>;
+  };
+  refreshToken: {
+    findUnique: (args: any) => Promise<any>;
+    /** Needed by the reuse grace window of `handleRefreshToken`; without it there is no grace. */
+    findFirst?: (args: any) => Promise<any>;
+    findMany: (args: any) => Promise<any[]>;
+    create: (args: any) => Promise<any>;
+    delete: (args: any) => Promise<any>;
+    deleteMany: (args: any) => Promise<any>;
+    updateMany: (args: any) => Promise<any>;
+  };
+  /**
+   * Device sessions (`UserSession`). When given, refresh slides the device's
+   * session and links a session to a token without one, and logout
+   * deactivates the device's session. See `./device-sessions.ts`.
+   */
+  userSession?: {
+    create: (args: any) => Promise<any>;
+    updateMany: (args: any) => Promise<any>;
+  };
+  taskList?: {
+    create: (args: any) => Promise<any>;
+  };
+}
+
+/**
+ * Database access for the handlers. Every query declares who it acts for, and
+ * the database shows it only the matching rows (Row Level Security), so a
+ * handler first reads the one row a request may name - the account by its
+ * name, the refresh token by its value - and continues as that account.
+ * `@reborn/database` implements it (`forUser`, `forLogin`, `forRefreshToken`);
+ * this package stays independent of it.
+ */
+export interface AuthDb {
+  /** The rows of this account. */
+  forUser(userId: string): AuthUserDb;
+  /** Sign-in and registration: only the account row with this name, to read or create. */
+  forLogin(username: string): { user: Pick<AuthUserDb['user'], 'findUnique' | 'create'> };
+  /** Refresh and sign-out: only the row of this refresh token, read-only. */
+  forRefreshToken(token: string): {
+    refreshToken: Pick<AuthUserDb['refreshToken'], 'findUnique'>;
+  };
+}
+
 // Handler options - with optional functions that have defaults
 export interface HandlerOptions {
-  dbClient: {
-    user: {
-      findUnique: (args: any) => Promise<any>;
-      create: (args: any) => Promise<any>;
-      update: (args: any) => Promise<any>;
-    };
-    refreshToken: {
-      findUnique: (args: any) => Promise<any>;
-      /** Needed by the reuse grace window of `handleRefreshToken`; without it there is no grace. */
-      findFirst?: (args: any) => Promise<any>;
-      findMany: (args: any) => Promise<any[]>;
-      create: (args: any) => Promise<any>;
-      delete: (args: any) => Promise<any>;
-      deleteMany: (args: any) => Promise<any>;
-      updateMany: (args: any) => Promise<any>;
-    };
-    /**
-     * Device sessions (`UserSession`). When given, refresh slides the device's
-     * session and links a session to a token without one, and logout
-     * deactivates the device's session. See `./device-sessions.ts`.
-     */
-    userSession?: {
-      create: (args: any) => Promise<any>;
-      updateMany: (args: any) => Promise<any>;
-    };
-    taskList?: {
-      create: (args: any) => Promise<any>;
-    };
-  }; // Abstract database client (Prisma, etc.)
+  db: AuthDb;
   // Optional functions - will use internal implementations if not provided
   hashPassword?: (password: string) => Promise<string>;
   verifyPassword?: (password: string, hash: string) => Promise<boolean>;
@@ -77,11 +102,9 @@ export interface HandlerOptions {
 /**
  * Create default handler options with all internal implementations
  */
-export function createDefaultHandlerOptions(
-  dbClient: HandlerOptions['dbClient']
-): Required<HandlerOptions> {
+export function createDefaultHandlerOptions(db: AuthDb): Required<HandlerOptions> {
   return {
-    dbClient,
+    db,
     hashPassword,
     verifyPassword,
     generateTokens: generateJwtTokens,
@@ -116,7 +139,8 @@ export async function handleRegister(
     }
 
     const { username, password, preferred_language = 'en' } = validationResult.data;
-    const { dbClient } = options;
+    const { db } = options;
+    const byName = db.forLogin(username);
     const hashPasswordFn = options.hashPassword || hashPassword;
     const generateEncryptionKeyFn =
       options.generateEncryptionKey ||
@@ -129,7 +153,7 @@ export async function handleRegister(
       });
 
     // Check if user exists
-    const existingUser = await dbClient.user.findUnique({
+    const existingUser = await byName.user.findUnique({
       where: { username }
     });
 
@@ -147,7 +171,7 @@ export async function handleRegister(
     const { encryptedMasterKey, masterKeySalt } = await generateEncryptionKeyFn(password);
 
     // Create user
-    const user = await dbClient.user.create({
+    const user = await byName.user.create({
       data: {
         username,
         password_hash: passwordHash,
@@ -165,7 +189,7 @@ export async function handleRegister(
     // Save refresh token to database with a new token family
     const expiresAt = refreshTokenExpiryDate();
 
-    await dbClient.refreshToken.create({
+    await db.forUser(user.id).refreshToken.create({
       data: {
         token: refreshToken,
         user_id: user.id,
@@ -220,12 +244,12 @@ export async function handleLogin(
     }
 
     const { username, password } = validationResult.data;
-    const { dbClient } = options;
+    const { db } = options;
     const verifyPasswordFn = options.verifyPassword || verifyPassword;
     const generateTokensFn = options.generateTokens || generateJwtTokens;
 
-    // Find user
-    const user = await dbClient.user.findUnique({
+    // Find user: the request names an account, the database shows that row only.
+    const user = await db.forLogin(username).user.findUnique({
       where: { username }
     });
 
@@ -245,12 +269,15 @@ export async function handleLogin(
       };
     }
 
+    // The password named the account; everything below acts as that account.
+    const userDb = db.forUser(user.id);
+
     // Re-hash legacy PBKDF2 hashes to Argon2id transparently
     if (isValidPBKDF2Hash(user.password_hash)) {
       try {
         const hashPasswordFn = options.hashPassword || hashPassword;
         const newHash = await hashPasswordFn(password);
-        await dbClient.user.update({
+        await userDb.user.update({
           where: { id: user.id },
           data: { password_hash: newHash }
         });
@@ -263,8 +290,8 @@ export async function handleLogin(
 
     // Check if 2FA is enabled
     // Note: 2FA verification is handled in app-level route handlers
-    // (each app queries `prisma.twoFactorAuth` and validates TOTP/recovery codes there).
-    // This package-level handler intentionally does NOT enforce 2FA — keep `false`.
+    // (each app reads the account's `TwoFactorAuth` row and validates TOTP/recovery codes there).
+    // This package-level handler intentionally does NOT enforce 2FA - keep `false`.
     const is2FAEnabled = false;
 
     if (is2FAEnabled) {
@@ -287,7 +314,7 @@ export async function handleLogin(
     // Save refresh token to database with a new token family
     const expiresAt = refreshTokenExpiryDate();
 
-    await dbClient.refreshToken.create({
+    await userDb.refreshToken.create({
       data: {
         token: refreshToken,
         user_id: user.id,
@@ -297,7 +324,7 @@ export async function handleLogin(
     });
 
     // Update last login
-    await dbClient.user.update({
+    await userDb.user.update({
       where: { id: user.id },
       data: { last_login_at: new Date() }
     });
@@ -365,9 +392,13 @@ export interface LogoutResult {
  *
  * Used by logout, and by login on a device that already holds a session (the
  * new session replaces it: the device no longer has the old token).
+ *
+ * The refresh token is looked up by its value (`forRefreshToken`): that is all
+ * a request without a valid access token can present. The writes run as the
+ * account the lookup, or the access token, named.
  */
 export async function endDeviceSession(
-  dbClient: Pick<HandlerOptions['dbClient'], 'refreshToken' | 'userSession'>,
+  db: AuthDb,
   userId: string | undefined,
   device: LogoutDevice
 ): Promise<(LogoutResult & { named: boolean }) | null> {
@@ -376,7 +407,7 @@ export async function endDeviceSession(
   if (device.sessionId) sessionIds.add(device.sessionId);
 
   if (device.refreshToken) {
-    const stored = await dbClient.refreshToken.findUnique({
+    const stored = await db.forRefreshToken(device.refreshToken).refreshToken.findUnique({
       where: { token: device.refreshToken },
       select: { user_id: true, family_id: true, session_id: true }
     });
@@ -392,18 +423,19 @@ export async function endDeviceSession(
 
   if (!userId) return null;
 
+  const userDb = db.forUser(userId);
   const scope: Record<string, unknown>[] = [];
   if (familyId) scope.push({ family_id: familyId });
   if (sessionIds.size > 0) scope.push({ session_id: { in: [...sessionIds] } });
 
   if (scope.length > 0) {
-    await dbClient.refreshToken.deleteMany({
+    await userDb.refreshToken.deleteMany({
       where: { user_id: userId, OR: scope }
     });
   }
 
-  if (dbClient.userSession && sessionIds.size > 0) {
-    await dbClient.userSession.updateMany({
+  if (userDb.userSession && sessionIds.size > 0) {
+    await userDb.userSession.updateMany({
       where: { id: { in: [...sessionIds] }, user_id: userId },
       data: { is_active: false }
     });
@@ -432,15 +464,13 @@ export async function handleLogout(
   device: LogoutDevice = {}
 ): Promise<ApiResponse<LogoutResult>> {
   try {
-    const { dbClient } = options;
-
     // Blacklist the access token so it's rejected immediately (a no-op for an
     // expired or invalid one).
     if (accessToken) {
       await blacklistAccessToken(accessToken);
     }
 
-    const ended = await endDeviceSession(dbClient, userId, device);
+    const ended = await endDeviceSession(options.db, userId, device);
     if (!ended) {
       return {
         success: false,
@@ -484,7 +514,7 @@ export async function handleSession(
       };
     }
 
-    const { dbClient } = options;
+    const { db } = options;
     const verifyTokenFn =
       options.verifyToken || ((token: string) => verifyJwtToken(token, 'access'));
 
@@ -498,7 +528,7 @@ export async function handleSession(
     }
 
     // Get user data
-    const user = await dbClient.user.findUnique({
+    const user = await db.forUser(tokenData.userId).user.findUnique({
       where: { id: tokenData.userId }
     });
 
@@ -557,13 +587,10 @@ export interface RefreshTokenResult extends ApiResponse<LoginResult> {
  * session of that account, so nobody else learns anything from the answer -
  * a sign-in by name still cannot tell whether the name exists.
  */
-async function isTokenOfDeletedAccount(
-  dbClient: HandlerOptions['dbClient'],
-  refreshToken: string
-): Promise<boolean> {
+async function isTokenOfDeletedAccount(db: AuthDb, refreshToken: string): Promise<boolean> {
   const payload = await verifyJwtToken(refreshToken, 'refresh');
   if (!payload) return false;
-  const account = await dbClient.user.findUnique({
+  const account = await db.forUser(payload.userId).user.findUnique({
     where: { id: payload.userId },
     select: { id: true }
   });
@@ -585,11 +612,11 @@ const REFRESH_TOKEN_REUSE_GRACE_MS = REFRESH_TOKEN_REUSE_GRACE_SECONDS * 1000;
  * grace path has to issue a new token instead.
  */
 async function findGraceSuccessor(
-  dbClient: HandlerOptions['dbClient'],
+  userDb: AuthUserDb,
   presented: { family_id: string; created_at: Date }
 ): Promise<any | null> {
-  if (!dbClient.refreshToken.findFirst) return null;
-  const successor = await dbClient.refreshToken.findFirst({
+  if (!userDb.refreshToken.findFirst) return null;
+  const successor = await userDb.refreshToken.findFirst({
     where: { family_id: presented.family_id, created_at: { gt: presented.created_at } },
     orderBy: { created_at: 'asc' }
   });
@@ -602,13 +629,13 @@ async function findGraceSuccessor(
 
 /** Token reuse: someone replayed a rotated token. End the whole family. */
 async function revokeFamilyOnReuse(
-  dbClient: HandlerOptions['dbClient'],
+  userDb: AuthUserDb,
   storedToken: { family_id: string; user_id: string }
 ): Promise<RefreshTokenResult> {
   logger.warn(
     `Refresh token reuse detected! Revoking entire token family: ${storedToken.family_id}, user: ${storedToken.user_id}`
   );
-  await dbClient.refreshToken.deleteMany({
+  await userDb.refreshToken.deleteMany({
     where: { family_id: storedToken.family_id }
   });
   return {
@@ -650,7 +677,8 @@ function refreshSuccess(
  */
 async function reissueCurrentToken(
   options: HandlerOptions,
-  storedToken: { family_id: string; user_id: string; user: any },
+  storedToken: { family_id: string; user_id: string },
+  user: any,
   current: { token: string; session_id: string | null }
 ): Promise<RefreshTokenResult> {
   const generateTokensFn = options.generateTokens || generateJwtTokens;
@@ -658,7 +686,7 @@ async function reissueCurrentToken(
     `Refresh token presented again within the reuse grace window; returning the current token of family ${storedToken.family_id}`
   );
   const { accessToken } = await generateTokensFn(storedToken.user_id);
-  return refreshSuccess(storedToken.user, accessToken, current.token, current.session_id);
+  return refreshSuccess(user, accessToken, current.token, current.session_id);
 }
 
 /**
@@ -677,12 +705,18 @@ async function reissueCurrentToken(
  * drops the successor it stored and takes the grace path. Before, both rotated
  * and the family forked into two live tokens.
  *
- * With `dbClient.userSession` the device's session follows its token (audit 015
+ * With `userSession` on the account's client the device's session follows its token (audit 015
  * N2): each refresh slides the session's `expires_at`, a token without a session
  * gets one, and a token whose session has ended no longer refreshes.
  *
  * A token without a row whose account no longer exists resolves with
  * `code: 'account_deleted'` (see {@link isTokenOfDeletedAccount}).
+ *
+ * Database contexts: the presented token is read by its value
+ * (`forRefreshToken`), which shows that one row and nothing else. The row names
+ * the account, and every step after it - the account row included - runs as
+ * that account (`forUser`). The token read cannot join the account row: the
+ * token context does not see it.
  *
  * Error classification: this handler intentionally does **not** wrap the body in
  * a try/catch. Auth-level failures (validation, missing/revoked/expired token)
@@ -707,34 +741,43 @@ export async function handleRefreshToken(
   }
 
   const { refresh_token: refreshToken } = validationResult.data;
-  const { dbClient } = options;
+  const { db } = options;
   const generateTokensFn = options.generateTokens || generateJwtTokens;
   const invalid: RefreshTokenResult = {
     success: false,
     error: 'Invalid or expired refresh token'
   };
 
-  // Find refresh token (include user for response data).
+  // Find the refresh token by its value.
   // Prisma errors here (cold-start pool, ECONNREFUSED, etc.) propagate.
-  const storedToken = await dbClient.refreshToken.findUnique({
-    where: { token: refreshToken },
-    include: { user: true }
+  const storedToken = await db.forRefreshToken(refreshToken).refreshToken.findUnique({
+    where: { token: refreshToken }
   });
 
   if (!storedToken) {
-    if (await isTokenOfDeletedAccount(dbClient, refreshToken)) {
+    if (await isTokenOfDeletedAccount(db, refreshToken)) {
       return { success: false, error: 'Account deleted', code: 'account_deleted' };
     }
     return invalid;
+  }
+
+  // The token names its account: the account row (for the response) and every
+  // write below belong to it.
+  const userDb = db.forUser(storedToken.user_id);
+  const user = await userDb.user.findUnique({ where: { id: storedToken.user_id } });
+  if (!user) {
+    // Deleting an account takes its tokens with it, so a token row without an
+    // account means the account went between the two reads.
+    return { success: false, error: 'Account deleted', code: 'account_deleted' };
   }
 
   // TOKEN REUSE DETECTION: a revoked token was rotated before. Shortly after the
   // rotation that is a retry or a race (grace window); later it means someone
   // is replaying a stolen token → invalidate the entire family.
   if (storedToken.is_revoked) {
-    const current = await findGraceSuccessor(dbClient, storedToken);
-    if (current) return reissueCurrentToken(options, storedToken, current);
-    return revokeFamilyOnReuse(dbClient, storedToken);
+    const current = await findGraceSuccessor(userDb, storedToken);
+    if (current) return reissueCurrentToken(options, storedToken, user, current);
+    return revokeFamilyOnReuse(userDb, storedToken);
   }
 
   // Check expiry
@@ -745,8 +788,8 @@ export async function handleRefreshToken(
   // Slide the device's session with its token, so a device in use never drops
   // out of the sessions list (audit 015 N2). Revoking a session deletes its
   // tokens; a token that survived its session anyway must not refresh.
-  if (dbClient.userSession && storedToken.session_id) {
-    const slid = await dbClient.userSession.updateMany({
+  if (userDb.userSession && storedToken.session_id) {
+    const slid = await userDb.userSession.updateMany({
       where: { id: storedToken.session_id, user_id: storedToken.user_id, is_active: true },
       data: { expires_at: expiresAt }
     });
@@ -754,7 +797,7 @@ export async function handleRefreshToken(
       logger.warn(
         `Refresh token of an ended session presented; revoking its family: ${storedToken.family_id}`
       );
-      await dbClient.refreshToken.deleteMany({ where: { family_id: storedToken.family_id } });
+      await userDb.refreshToken.deleteMany({ where: { family_id: storedToken.family_id } });
       return invalid;
     }
   }
@@ -768,7 +811,7 @@ export async function handleRefreshToken(
   // presented token only if it is still unrevoked (kept, not deleted - needed
   // for reuse detection). Failures propagate as 5xx: the client keeps its token
   // and retries, instead of the family forking.
-  await dbClient.refreshToken.create({
+  await userDb.refreshToken.create({
     data: {
       token: newRefreshToken,
       user_id: storedToken.user_id,
@@ -778,17 +821,17 @@ export async function handleRefreshToken(
     }
   });
 
-  const revoked = await dbClient.refreshToken.updateMany({
+  const revoked = await userDb.refreshToken.updateMany({
     where: { id: storedToken.id, is_revoked: false },
     data: { is_revoked: true }
   });
   if (revoked.count === 0) {
     // Another request rotated this token between our read and this update. Its
     // successor is the family's token now; ours goes.
-    await dbClient.refreshToken.deleteMany({ where: { token: newRefreshToken } });
-    const current = await findGraceSuccessor(dbClient, storedToken);
-    if (current) return reissueCurrentToken(options, storedToken, current);
-    return revokeFamilyOnReuse(dbClient, storedToken);
+    await userDb.refreshToken.deleteMany({ where: { token: newRefreshToken } });
+    const current = await findGraceSuccessor(userDb, storedToken);
+    if (current) return reissueCurrentToken(options, storedToken, user, current);
+    return revokeFamilyOnReuse(userDb, storedToken);
   }
 
   // A token issued without a session (registration and password change before
@@ -796,10 +839,10 @@ export async function handleRefreshToken(
   // device shows in the list and can be revoked on its own. Best-effort: the
   // refresh itself already succeeded.
   let sessionId: string | undefined = storedToken.session_id ?? undefined;
-  if (dbClient.userSession && !sessionId) {
+  if (userDb.userSession && !sessionId) {
     try {
       sessionId = await startDeviceSession(
-        { refreshToken: dbClient.refreshToken, userSession: dbClient.userSession },
+        { refreshToken: userDb.refreshToken, userSession: userDb.userSession },
         storedToken.user_id,
         newRefreshToken
       );
@@ -808,11 +851,10 @@ export async function handleRefreshToken(
     }
   }
 
-  const user = storedToken.user;
   logger.info(`Token refreshed for user: ${user.username}`);
 
   // Cleanup: delete expired revoked tokens to prevent table bloat (non-blocking)
-  dbClient.refreshToken
+  userDb.refreshToken
     .deleteMany({
       where: {
         user_id: storedToken.user_id,

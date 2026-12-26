@@ -1,6 +1,6 @@
 import type { RequestHandler } from '@sveltejs/kit';
 import { json } from '@sveltejs/kit';
-import { prisma } from '@reborn/database';
+import { forUser } from '@reborn/database';
 import { createLogger } from '@reborn/utils';
 import { validateBody, schemas, type SubtaskEncrypted } from '@reborn/types';
 import { getUserFromToken } from '$lib/server/auth';
@@ -22,6 +22,8 @@ export const GET: RequestHandler = async ({ request, url }) => {
 			);
 		}
 
+		const db = forUser(userId);
+
 		// Optional task filter for subtasks
 		const taskId = url.searchParams.get('task_id');
 
@@ -40,7 +42,7 @@ export const GET: RequestHandler = async ({ request, url }) => {
 		if (taskId) {
 			// Get subtasks for specific task
 			// Verify task belongs to user
-			const task = await prisma.task.findFirst({
+			const task = await db.task.findFirst({
 				where: {
 					id: taskId,
 					user_id: userId
@@ -58,7 +60,7 @@ export const GET: RequestHandler = async ({ request, url }) => {
 			}
 
 			// Fetch all non-deleted subtasks for the task
-			subtasks = await prisma.subTask.findMany({
+			subtasks = await db.subTask.findMany({
 				where: {
 					task_id: taskId,
 					deleted_at: null
@@ -70,7 +72,7 @@ export const GET: RequestHandler = async ({ request, url }) => {
 		} else {
 			// Get all subtasks for user (for sync)
 			// First get all user's tasks
-			const userTasks = await prisma.task.findMany({
+			const userTasks = await db.task.findMany({
 				where: {
 					user_id: userId,
 					deleted_at: null
@@ -86,7 +88,7 @@ export const GET: RequestHandler = async ({ request, url }) => {
 				subtasks = [];
 			} else {
 				// Then get all non-deleted subtasks for those tasks
-				subtasks = await prisma.subTask.findMany({
+				subtasks = await db.subTask.findMany({
 					where: {
 						task_id: { in: taskIds },
 						deleted_at: null
@@ -98,7 +100,7 @@ export const GET: RequestHandler = async ({ request, url }) => {
 			}
 		}
 
-		// Map to wire format — is_completed is inside metadata_encrypted
+		// Map to wire format - is_completed is inside metadata_encrypted
 		const subtasksResponse: SubtaskEncrypted[] = subtasks.map((subtask) => ({
 			id: subtask.id,
 			task_id: subtask.task_id,
@@ -137,6 +139,8 @@ export const POST: RequestHandler = async ({ request }) => {
 			);
 		}
 
+		const db = forUser(userId);
+
 		const body = await request.json();
 		const validation = validateBody(schemas.CreateSubtaskRequestSchema, body);
 		if (!validation.success) {
@@ -148,7 +152,7 @@ export const POST: RequestHandler = async ({ request }) => {
 		const data = validation.data;
 
 		// Verify task belongs to user
-		const task = await prisma.task.findFirst({
+		const task = await db.task.findFirst({
 			where: {
 				id: data.task_id,
 				user_id: userId
@@ -166,7 +170,7 @@ export const POST: RequestHandler = async ({ request }) => {
 		}
 
 		// Get the highest order_index for the task
-		const maxOrderSubtask = await prisma.subTask.findFirst({
+		const maxOrderSubtask = await db.subTask.findFirst({
 			where: {
 				task_id: data.task_id
 			},
@@ -175,8 +179,8 @@ export const POST: RequestHandler = async ({ request }) => {
 
 		const nextPosition = maxOrderSubtask ? maxOrderSubtask.position + 1000 : 1000;
 
-		// Create the subtask — is_completed inside metadata_encrypted
-		const subtask = await prisma.subTask.create({
+		// Create the subtask - is_completed inside metadata_encrypted
+		const subtask = await db.subTask.create({
 			data: {
 				id: data.id || undefined,
 				task_id: data.task_id,

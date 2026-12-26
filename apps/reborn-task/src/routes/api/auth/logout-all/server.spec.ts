@@ -7,15 +7,25 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 // inactive and the pending schedule is dropped. Runs the handler for real
 // against a stubbed `@reborn/database`; the JWT helpers are stubbed.
 
+// What `db.transaction(fn)` hands to `fn`. Its own spies, so a statement inside
+// the transaction can be told from one made outside it.
+const mockTx = {
+	userWebPushSubscription: { updateMany: vi.fn() },
+	pushSchedule: { deleteMany: vi.fn() }
+};
+
+// The client scoped to the account (`forUser(userId)`).
 const mockPrisma = {
 	refreshToken: { deleteMany: vi.fn() },
 	userSession: { updateMany: vi.fn() },
 	userWebPushSubscription: { updateMany: vi.fn() },
 	pushSchedule: { deleteMany: vi.fn() },
-	$transaction: vi.fn(async (operations: Promise<unknown>[]) => Promise.all(operations))
+	transaction: vi.fn(async (fn: (tx: typeof mockTx) => Promise<unknown>) => fn(mockTx))
 };
 
-vi.mock('@reborn/database', () => ({ prisma: mockPrisma }));
+const forUser = vi.fn(() => mockPrisma);
+
+vi.mock('@reborn/database', () => ({ forUser }));
 
 vi.mock('@reborn/utils', () => ({
 	createLogger: () => ({ info: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn() })
@@ -49,8 +59,8 @@ beforeEach(() => {
 	blacklistAccessToken.mockResolvedValue(undefined);
 	mockPrisma.refreshToken.deleteMany.mockResolvedValue({ count: 2 });
 	mockPrisma.userSession.updateMany.mockResolvedValue({ count: 2 });
-	mockPrisma.userWebPushSubscription.updateMany.mockResolvedValue({ count: 2 });
-	mockPrisma.pushSchedule.deleteMany.mockResolvedValue({ count: 3 });
+	mockTx.userWebPushSubscription.updateMany.mockResolvedValue({ count: 2 });
+	mockTx.pushSchedule.deleteMany.mockResolvedValue({ count: 3 });
 });
 
 // ── Tests ────────────────────────────────────────────────────────
@@ -59,13 +69,18 @@ describe('POST /api/auth/logout-all - reminders (reborn-task)', () => {
 	it('deactivates every push subscription of the account and drops its pending schedule', async () => {
 		expect(await callLogoutAll()).toBe(200);
 
-		expect(mockPrisma.userWebPushSubscription.updateMany).toHaveBeenCalledWith({
+		expect(forUser).toHaveBeenCalledWith('user-1');
+		// Both inside one transaction, none outside it.
+		expect(mockPrisma.transaction).toHaveBeenCalledTimes(1);
+		expect(mockTx.userWebPushSubscription.updateMany).toHaveBeenCalledWith({
 			where: { user_id: 'user-1' },
 			data: { is_active: false }
 		});
-		expect(mockPrisma.pushSchedule.deleteMany).toHaveBeenCalledWith({
+		expect(mockTx.pushSchedule.deleteMany).toHaveBeenCalledWith({
 			where: { user_id: 'user-1', sent_at: null }
 		});
+		expect(mockPrisma.userWebPushSubscription.updateMany).not.toHaveBeenCalled();
+		expect(mockPrisma.pushSchedule.deleteMany).not.toHaveBeenCalled();
 	});
 
 	it('touches no subscription when the token names no account', async () => {
@@ -73,7 +88,9 @@ describe('POST /api/auth/logout-all - reminders (reborn-task)', () => {
 
 		expect(await callLogoutAll()).toBe(200);
 
-		expect(mockPrisma.userWebPushSubscription.updateMany).not.toHaveBeenCalled();
-		expect(mockPrisma.pushSchedule.deleteMany).not.toHaveBeenCalled();
+		expect(forUser).not.toHaveBeenCalled();
+		expect(mockPrisma.transaction).not.toHaveBeenCalled();
+		expect(mockTx.userWebPushSubscription.updateMany).not.toHaveBeenCalled();
+		expect(mockTx.pushSchedule.deleteMany).not.toHaveBeenCalled();
 	});
 });

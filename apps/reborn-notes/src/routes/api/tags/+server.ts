@@ -1,6 +1,6 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { prisma, type Prisma } from '@reborn/database';
+import { forUser, type Prisma } from '@reborn/database';
 import { createLogger } from '@reborn/utils';
 import { validateBody, schemas } from '@reborn/types';
 import { getUserFromToken } from '$lib/server/auth';
@@ -12,11 +12,12 @@ const logger = createLogger('Notes-API-Tags');
 // is tens of rows; hundreds are fine, thousands are abuse.
 const MAX_TAGS_PER_USER = 500;
 
-/** GET /api/tags — fetch all tags for the authenticated user. */
+/** GET /api/tags - fetch all tags for the authenticated user. */
 export const GET: RequestHandler = async ({ request, url }) => {
   try {
     const userId = await getUserFromToken(request.headers.get('authorization'));
     if (!userId) return json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    const db = forUser(userId);
 
     const since = url.searchParams.get('since');
     // Unparseable `since` → 400, not an Invalid-Date Prisma 500 (audit 012 N8).
@@ -26,7 +27,7 @@ export const GET: RequestHandler = async ({ request, url }) => {
     const where: Prisma.TagWhereInput = { user_id: userId };
     if (since) where.updated_at = { gt: new Date(since) };
 
-    const tags = await prisma.tag.findMany({ where, orderBy: { name_encrypted: 'asc' } });
+    const tags = await db.tag.findMany({ where, orderBy: { name_encrypted: 'asc' } });
 
     const data = tags.map((t) => ({
       id: t.id,
@@ -45,13 +46,14 @@ export const GET: RequestHandler = async ({ request, url }) => {
 };
 
 /**
- * POST /api/tags — create a new tag.
+ * POST /api/tags - create a new tag.
  * Body: { id, name_encrypted, color_encrypted? }
  */
 export const POST: RequestHandler = async ({ request }) => {
   try {
     const userId = await getUserFromToken(request.headers.get('authorization'));
     if (!userId) return json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    const db = forUser(userId);
 
     const body = await request.json();
     const validation = validateBody(schemas.CreateTagRequestSchema, body);
@@ -64,7 +66,7 @@ export const POST: RequestHandler = async ({ request }) => {
     const { id, name_encrypted, color_encrypted } = validation.data;
 
     // Ownership check: prevent overwriting another user's record
-    const existingTag = await prisma.tag.findUnique({ where: { id }, select: { user_id: true } });
+    const existingTag = await db.tag.findUnique({ where: { id }, select: { user_id: true } });
     if (existingTag && existingTag.user_id !== userId) {
       return json({ success: false, error: 'Forbidden' }, { status: 403 });
     }
@@ -80,7 +82,7 @@ export const POST: RequestHandler = async ({ request }) => {
     // the name would have deduped. Acceptable: at 500 tags the account is far
     // outside real use, and the dedup path still works below the cap.
     if (!existingTag) {
-      const count = await prisma.tag.count({ where: { user_id: userId } });
+      const count = await db.tag.count({ where: { user_id: userId } });
       if (count >= MAX_TAGS_PER_USER) {
         return json(
           { success: false, error: 'TAG_LIMIT_EXCEEDED', limit: MAX_TAGS_PER_USER },
@@ -91,7 +93,7 @@ export const POST: RequestHandler = async ({ request }) => {
 
     let tag;
     try {
-      tag = await prisma.tag.upsert({
+      tag = await db.tag.upsert({
         where: { id },
         create: {
           id,
@@ -111,10 +113,10 @@ export const POST: RequestHandler = async ({ request }) => {
       // This happens when import re-creates a tag with a new ID but the same
       // encrypted name already exists (e.g. the original tag was deleted by
       // ID, then the backup tries to push a tag with a different ID but the
-      // same encrypted name — which another tag already owns).
+      // same encrypted name - which another tag already owns).
       const prismaErr = upsertErr as { code?: string };
       if (prismaErr.code === 'P2002') {
-        const existing = await prisma.tag.findFirst({
+        const existing = await db.tag.findFirst({
           where: { user_id: userId, name_encrypted }
         });
         if (existing) {

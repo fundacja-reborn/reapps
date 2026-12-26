@@ -1,6 +1,6 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { prisma } from '@reborn/database';
+import { forUser } from '@reborn/database';
 import { createLogger } from '@reborn/utils';
 import { getUserFromToken } from '$lib/server/auth';
 import { checkQuota } from '$lib/server/storage-quota';
@@ -19,15 +19,16 @@ export const GET: RequestHandler = async ({ request, params }) => {
   try {
     const userId = await getUserFromToken(request.headers.get('authorization'));
     if (!userId) return json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    const db = forUser(userId);
 
     // Verify note ownership
-    const note = await prisma.note.findFirst({
+    const note = await db.note.findFirst({
       where: { id: params.id, user_id: userId },
       select: { id: true }
     });
     if (!note) return json({ success: false, error: 'Not found' }, { status: 404 });
 
-    const versions = await prisma.noteVersion.findMany({
+    const versions = await db.noteVersion.findMany({
       where: { note_id: params.id, user_id: userId },
       orderBy: { created_at: 'desc' },
       select: {
@@ -66,9 +67,10 @@ export const POST: RequestHandler = async ({ request, params }) => {
   try {
     const userId = await getUserFromToken(request.headers.get('authorization'));
     if (!userId) return json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    const db = forUser(userId);
 
     // Verify note ownership
-    const note = await prisma.note.findFirst({
+    const note = await db.note.findFirst({
       where: { id: params.id, user_id: userId },
       select: { id: true }
     });
@@ -100,13 +102,13 @@ export const POST: RequestHandler = async ({ request, params }) => {
     }
 
     // Ownership check: prevent overwriting another user's version
-    const existingVersion = await prisma.noteVersion.findUnique({ where: { id }, select: { user_id: true } });
+    const existingVersion = await db.noteVersion.findUnique({ where: { id }, select: { user_id: true } });
     if (existingVersion && existingVersion.user_id !== userId) {
       return json({ success: false, error: 'Forbidden' }, { status: 403 });
     }
 
     // Upsert version
-    await prisma.noteVersion.upsert({
+    await db.noteVersion.upsert({
       where: { id },
       create: {
         id,
@@ -125,7 +127,7 @@ export const POST: RequestHandler = async ({ request, params }) => {
     // Prune: keep only the most recent MAX_NOTE_VERSIONS
     // user_id filter is defense-in-depth - current ownership model guarantees one
     // user per note, but a future share/transfer feature must not delete other users' versions.
-    const allVersions = await prisma.noteVersion.findMany({
+    const allVersions = await db.noteVersion.findMany({
       where: { note_id: params.id, user_id: userId },
       orderBy: { created_at: 'desc' },
       select: { id: true }
@@ -133,7 +135,7 @@ export const POST: RequestHandler = async ({ request, params }) => {
 
     if (allVersions.length > MAX_NOTE_VERSIONS) {
       const toDelete = allVersions.slice(MAX_NOTE_VERSIONS).map((v) => v.id);
-      await prisma.noteVersion.deleteMany({ where: { id: { in: toDelete }, user_id: userId } });
+      await db.noteVersion.deleteMany({ where: { id: { in: toDelete }, user_id: userId } });
     }
 
     return json({ success: true });
@@ -157,6 +159,7 @@ export const DELETE: RequestHandler = async ({ request, params, url }) => {
   try {
     const userId = await getUserFromToken(request.headers.get('authorization'));
     if (!userId) return json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    const db = forUser(userId);
 
     const keepParam = url.searchParams.get('keep');
     let keep: string | undefined;
@@ -168,7 +171,7 @@ export const DELETE: RequestHandler = async ({ request, params, url }) => {
       keep = parsed.data;
     }
 
-    const { count } = await prisma.noteVersion.deleteMany({
+    const { count } = await db.noteVersion.deleteMany({
       where: {
         note_id: params.id,
         user_id: userId,

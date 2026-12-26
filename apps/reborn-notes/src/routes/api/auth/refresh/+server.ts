@@ -6,7 +6,7 @@ import {
   createDefaultHandlerOptions,
   REFRESH_TOKEN_TTL_SECONDS
 } from '@reborn/auth/server';
-import { prisma } from '@reborn/database';
+import { forLogin, forRefreshToken, forUser } from '@reborn/database';
 
 const logger = createLogger('NotesAuthRefresh');
 
@@ -33,12 +33,9 @@ export const POST: RequestHandler = async ({ cookies }) => {
 
     const result = await handleRefreshToken(
       { refresh_token: refreshToken },
-      createDefaultHandlerOptions({
-        user: prisma.user,
-        refreshToken: prisma.refreshToken,
-        // Slides the device's session with its token (audit 015 N2)
-        userSession: prisma.userSession
-      })
+      // The handler reads the token by its value, then rotates it and slides
+      // the device's session (audit 015 N2) as the account the token names.
+      createDefaultHandlerOptions({ forUser, forLogin, forRefreshToken })
     );
 
     if (result.success && result.data?.refreshToken) {
@@ -69,7 +66,7 @@ export const POST: RequestHandler = async ({ cookies }) => {
         data: {
           ...responseData,
           access_token: accessToken
-          // refresh_token is sent exclusively via httpOnly cookie — never in response body
+          // refresh_token is sent exclusively via httpOnly cookie - never in response body
         }
       });
     } else {

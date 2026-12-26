@@ -1,7 +1,7 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { prisma } from '@reborn/database';
-import { handleGetSettings, type AppScope, type SettingsDbClient } from '@reborn/auth/server';
+import { forUser } from '@reborn/database';
+import { handleGetSettings, type AppScope } from '@reborn/auth/server';
 import { getUserFromToken } from '$lib/server/auth';
 
 const APP_SCOPE: AppScope = 'app:reborn-notes';
@@ -12,6 +12,6 @@ export const GET: RequestHandler = async ({ request }) => {
     return json({ success: false, error: 'Unauthorized' }, { status: 401 });
   }
 
-  const result = await handleGetSettings(userId, APP_SCOPE, prisma as unknown as SettingsDbClient);
+  const result = await handleGetSettings(userId, APP_SCOPE, forUser(userId));
   return json(result.body, { status: result.status });
 };

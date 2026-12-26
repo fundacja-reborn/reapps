@@ -1,6 +1,6 @@
 import type { RequestHandler } from '@sveltejs/kit';
 import { json } from '@sveltejs/kit';
-import { prisma, type Prisma } from '@reborn/database';
+import { forUser, type Prisma } from '@reborn/database';
 import { createLogger } from '@reborn/utils';
 import { validateBody, schemas, type SubtaskEncrypted } from '@reborn/types';
 import { getUserFromToken } from '$lib/server/auth';
@@ -25,6 +25,8 @@ export const PUT: RequestHandler = async ({ request, params }) => {
 			);
 		}
 
+		const db = forUser(userId);
+
 		const subtaskId = params.id;
 		if (!subtaskId) {
 			return json(
@@ -37,7 +39,7 @@ export const PUT: RequestHandler = async ({ request, params }) => {
 		}
 
 		// Verify subtask exists and belongs to user through task ownership
-		const existingSubtask = await prisma.subTask.findFirst({
+		const existingSubtask = await db.subTask.findFirst({
 			where: {
 				id: subtaskId,
 				deleted_at: null // Only find non-deleted subtasks
@@ -87,7 +89,7 @@ export const PUT: RequestHandler = async ({ request, params }) => {
 			updateData.deleted_at = data.deleted_at ? new Date(data.deleted_at) : null;
 
 		// Update the subtask
-		const updatedSubtask = await prisma.subTask.update({
+		const updatedSubtask = await db.subTask.update({
 			where: { id: subtaskId },
 			data: updateData
 		});
@@ -136,6 +138,8 @@ export const DELETE: RequestHandler = async ({ request, params }) => {
 			);
 		}
 
+		const db = forUser(userId);
+
 		const subtaskId = params.id;
 		if (!subtaskId) {
 			return json(
@@ -148,7 +152,7 @@ export const DELETE: RequestHandler = async ({ request, params }) => {
 		}
 
 		// Verify subtask exists and belongs to user through task ownership
-		const existingSubtask = await prisma.subTask.findFirst({
+		const existingSubtask = await db.subTask.findFirst({
 			where: {
 				id: subtaskId,
 				deleted_at: null // Only find non-deleted subtasks
@@ -173,7 +177,7 @@ export const DELETE: RequestHandler = async ({ request, params }) => {
 		}
 
 		// Soft delete the subtask by setting deleted_at
-		await prisma.subTask.update({
+		await db.subTask.update({
 			where: { id: subtaskId },
 			data: {
 				deleted_at: new Date()
@@ -208,6 +212,8 @@ export const GET: RequestHandler = async ({ request, params }) => {
 			);
 		}
 
+		const db = forUser(userId);
+
 		const subtaskId = params.id;
 		if (!subtaskId) {
 			return json(
@@ -220,7 +226,7 @@ export const GET: RequestHandler = async ({ request, params }) => {
 		}
 
 		// Get subtask and verify ownership through task
-		const subtask = await prisma.subTask.findFirst({
+		const subtask = await db.subTask.findFirst({
 			where: {
 				id: subtaskId,
 				deleted_at: null // Only find non-deleted subtasks

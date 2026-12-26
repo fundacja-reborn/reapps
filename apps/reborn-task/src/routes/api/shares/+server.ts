@@ -1,6 +1,6 @@
 /**
- * POST /api/shares — create a SharedSnapshot for a single note.
- * GET  /api/shares — list shares owned by the authenticated user.
+ * POST /api/shares - create a SharedSnapshot for a single note.
+ * GET  /api/shares - list shares owned by the authenticated user.
  *
  * Zero-knowledge contract:
  *   - Body fields payload_encrypted and owner_key_wrapped are opaque blobs.
@@ -8,12 +8,12 @@
  *   - password (if provided) is hashed Argon2id and stored as password_hash;
  *     the plaintext is discarded immediately.
  *   - Listing returns owner_key_wrapped so the owner can rebuild the URL on
- *     another device — that blob is useless without the master key.
+ *     another device - that blob is useless without the master key.
  */
 
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { prisma } from '@reborn/database';
+import { forUser } from '@reborn/database';
 import { createLogger } from '@reborn/utils';
 import {
   CreateShareRequestSchema,
@@ -33,6 +33,7 @@ export const POST: RequestHandler = async (event) => {
   try {
     const userId = await getUserFromToken(event.request.headers.get('authorization'));
     if (!userId) return json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    const db = forUser(userId);
 
     // Limiter keyed by userId (not IP): the endpoint is authenticated, so the
     // stable identity is the user, not the network path. See rate-limit.ts.
@@ -64,9 +65,9 @@ export const POST: RequestHandler = async (event) => {
     const passwordHash = password ? await hashPassword(password) : null;
     const maxAccessCount = max_access_count ?? null;
 
-    const slug = await generateUniqueShareSlug();
+    const slug = await generateUniqueShareSlug(db);
 
-    const share = await prisma.sharedSnapshot.create({
+    const share = await db.sharedSnapshot.create({
       data: {
         user_id: userId,
         slug,
@@ -98,10 +99,11 @@ export const GET: RequestHandler = async ({ request }) => {
   try {
     const userId = await getUserFromToken(request.headers.get('authorization'));
     if (!userId) return json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    const db = forUser(userId);
 
     // Include 'unknown' legacy rows in both apps - client decrypts payload
     // and filters by the actual type from the ciphertext.
-    const rows = await prisma.sharedSnapshot.findMany({
+    const rows = await db.sharedSnapshot.findMany({
       where: { user_id: userId, snapshot_type: { in: ['task', 'unknown'] } },
       orderBy: { created_at: 'desc' },
       select: {

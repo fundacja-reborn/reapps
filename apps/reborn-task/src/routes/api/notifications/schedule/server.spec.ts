@@ -10,10 +10,12 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 const mockPrisma = {
 	userWebPushSubscription: { findFirst: vi.fn(), findMany: vi.fn() },
 	pushSchedule: { deleteMany: vi.fn(), createMany: vi.fn() },
-	$transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(mockPrisma))
+	transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(mockPrisma))
 };
 
-vi.mock('@reborn/database', () => ({ prisma: mockPrisma }));
+/** The route's only way to the database: the client of the signed-in account. */
+const forUser = vi.fn<(userId: string) => typeof mockPrisma>(() => mockPrisma);
+vi.mock('@reborn/database', () => ({ forUser }));
 
 vi.mock('@reborn/utils', () => ({
 	createLogger: () => ({ info: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn() })
@@ -76,6 +78,9 @@ describe('POST /api/notifications/schedule (reborn-task)', () => {
 	it('writes every reminder once per active subscription', async () => {
 		expect(await callPost({ endpoint: ENDPOINT, items: [item(HOUR, 1), item(2 * DAY, 2)] })).toBe(200);
 
+		expect(forUser).toHaveBeenCalledWith('user-1');
+		expect(forUser.mock.calls.every(([userId]) => userId === 'user-1')).toBe(true);
+		expect(mockPrisma.transaction).toHaveBeenCalledTimes(1);
 		expect(mockPrisma.pushSchedule.deleteMany).toHaveBeenCalledWith({
 			where: { user_id: 'user-1', sent_at: null }
 		});
@@ -99,7 +104,7 @@ describe('POST /api/notifications/schedule (reborn-task)', () => {
 		['more than eight days ahead', 8 * DAY + 1000]
 	])('refuses a fire_at %s', async (_label, offset) => {
 		expect(await callPost({ endpoint: ENDPOINT, items: [item(HOUR, 1), item(offset, 2)] })).toBe(400);
-		expect(mockPrisma.$transaction).not.toHaveBeenCalled();
+		expect(mockPrisma.transaction).not.toHaveBeenCalled();
 	});
 
 	it('refuses an endpoint off the push services', async () => {
@@ -112,7 +117,7 @@ describe('POST /api/notifications/schedule (reborn-task)', () => {
 		const items = Array.from({ length: 401 }, (_, index) => item(HOUR, index));
 
 		expect(await callPost({ endpoint: ENDPOINT, items })).toBe(422);
-		expect(mockPrisma.$transaction).not.toHaveBeenCalled();
+		expect(mockPrisma.transaction).not.toHaveBeenCalled();
 	});
 
 	it('writes exactly 2000 rows', async () => {
@@ -127,6 +132,6 @@ describe('POST /api/notifications/schedule (reborn-task)', () => {
 		mockPrisma.userWebPushSubscription.findFirst.mockResolvedValue(null);
 
 		expect(await callPost({ endpoint: ENDPOINT, items: [item(HOUR)] })).toBe(404);
-		expect(mockPrisma.$transaction).not.toHaveBeenCalled();
+		expect(mockPrisma.transaction).not.toHaveBeenCalled();
 	});
 });

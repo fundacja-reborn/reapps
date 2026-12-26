@@ -14,6 +14,13 @@ import { hashRecoveryCode } from '@reborn/auth/server';
 
 // ── Mocks ────────────────────────────────────────────────────────
 
+// What `db.transaction(fn)` hands to `fn`. Its own spies, so a statement inside
+// the transaction can be told from one made outside it.
+const mockTx = {
+  recoveryCode: { deleteMany: vi.fn(), createMany: vi.fn() }
+};
+
+// The client scoped to the account (`forUser(userId)`).
 const mockPrisma = {
   twoFactorAuth: { findUnique: vi.fn() },
   recoveryCode: {
@@ -23,10 +30,12 @@ const mockPrisma = {
     deleteMany: vi.fn(),
     createMany: vi.fn()
   },
-  $transaction: vi.fn()
+  transaction: vi.fn(async (fn: (tx: typeof mockTx) => Promise<unknown>) => fn(mockTx))
 };
 
-vi.mock('@reborn/database', () => ({ prisma: mockPrisma }));
+const forUser = vi.fn(() => mockPrisma);
+
+vi.mock('@reborn/database', () => ({ forUser }));
 
 vi.mock('$lib/server/auth', () => ({
   getUserFromToken: vi.fn(async (authorization: string | null) =>
@@ -107,7 +116,7 @@ async function call(method: 'GET' | 'POST', body?: unknown, authorization = 'Bea
 
 /** The rows the last POST stored. */
 function storedRows(): { user_id: string; code_hash: string; is_used: boolean }[] {
-  return mockPrisma.recoveryCode.createMany.mock.calls[0][0].data;
+  return mockTx.recoveryCode.createMany.mock.calls[0][0].data;
 }
 
 // ── Setup ────────────────────────────────────────────────────────
@@ -121,9 +130,8 @@ beforeEach(async () => {
 
   account({ twoFactor: 'on', codes: 8 });
   mockPrisma.recoveryCode.updateMany.mockResolvedValue({ count: 0 });
-  mockPrisma.recoveryCode.deleteMany.mockReturnValue('delete-old-codes');
-  mockPrisma.recoveryCode.createMany.mockReturnValue('create-new-codes');
-  mockPrisma.$transaction.mockResolvedValue([]);
+  mockTx.recoveryCode.deleteMany.mockResolvedValue({ count: 8 });
+  mockTx.recoveryCode.createMany.mockResolvedValue({ count: 8 });
 
   (await twoFactorLockout()).reset(USER_ID);
 });
@@ -173,7 +181,8 @@ describe('POST /api/auth/recovery-codes (reborn-notes)', () => {
     const { status } = await call('POST', undefined, 'Bearer nope');
 
     expect(status).toBe(401);
-    expect(mockPrisma.$transaction).not.toHaveBeenCalled();
+    expect(forUser).not.toHaveBeenCalled();
+    expect(mockPrisma.transaction).not.toHaveBeenCalled();
   });
 
   it('2FA on with codes, no body (how older app versions ask): 400 two_factor_required', async () => {
@@ -189,8 +198,8 @@ describe('POST /api/auth/recovery-codes (reborn-notes)', () => {
       code: 'two_factor_required'
     });
     // The codes that guard the account stay as they are, and nothing is counted.
-    expect(mockPrisma.$transaction).not.toHaveBeenCalled();
-    expect(mockPrisma.recoveryCode.createMany).not.toHaveBeenCalled();
+    expect(mockPrisma.transaction).not.toHaveBeenCalled();
+    expect(mockTx.recoveryCode.createMany).not.toHaveBeenCalled();
     expect(codeFailure).not.toHaveBeenCalled();
   });
 
@@ -202,7 +211,7 @@ describe('POST /api/auth/recovery-codes (reborn-notes)', () => {
 
     expect(status).toBe(400);
     expect(data.code).toBe('two_factor_invalid');
-    expect(mockPrisma.$transaction).not.toHaveBeenCalled();
+    expect(mockPrisma.transaction).not.toHaveBeenCalled();
     expect(codeFailure).toHaveBeenCalledWith(USER_ID);
   });
 
@@ -215,8 +224,15 @@ describe('POST /api/auth/recovery-codes (reborn-notes)', () => {
     for (const code of data.data.codes) expect(code).toMatch(CODE_SHAPE);
     expect(new Set(data.data.codes).size).toBe(8);
 
-    expect(mockPrisma.recoveryCode.deleteMany).toHaveBeenCalledWith({ where: { user_id: USER_ID } });
-    expect(mockPrisma.$transaction).toHaveBeenCalledWith(['delete-old-codes', 'create-new-codes']);
+    expect(forUser).toHaveBeenCalledWith(USER_ID);
+    // Old set out, new set in: inside one transaction, in this order, none outside it.
+    expect(mockPrisma.transaction).toHaveBeenCalledTimes(1);
+    expect(mockTx.recoveryCode.deleteMany).toHaveBeenCalledWith({ where: { user_id: USER_ID } });
+    expect(mockTx.recoveryCode.deleteMany.mock.invocationCallOrder[0]).toBeLessThan(
+      mockTx.recoveryCode.createMany.mock.invocationCallOrder[0]
+    );
+    expect(mockPrisma.recoveryCode.deleteMany).not.toHaveBeenCalled();
+    expect(mockPrisma.recoveryCode.createMany).not.toHaveBeenCalled();
     // Only hashes are stored, and they are the hashes of the codes returned.
     expect(storedRows()).toEqual(
       data.data.codes.map((code: string) => ({
@@ -238,7 +254,7 @@ describe('POST /api/auth/recovery-codes (reborn-notes)', () => {
       where: { user_id: USER_ID, code_hash: hashRecoveryCode('ABCDE-FGHIJ'), is_used: false },
       data: { is_used: true, used_at: expect.any(Date) }
     });
-    expect(mockPrisma.$transaction).toHaveBeenCalled();
+    expect(mockPrisma.transaction).toHaveBeenCalled();
   });
 
   it('five wrong codes lock the code step, even for a right code', async () => {
@@ -250,7 +266,7 @@ describe('POST /api/auth/recovery-codes (reborn-notes)', () => {
 
     expect(status).toBe(429);
     expect(Number(response.headers.get('Retry-After'))).toBeGreaterThan(0);
-    expect(mockPrisma.$transaction).not.toHaveBeenCalled();
+    expect(mockPrisma.transaction).not.toHaveBeenCalled();
   });
 
   it('2FA on without codes: the first set needs no code (right after turning 2FA on)', async () => {

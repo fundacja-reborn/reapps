@@ -29,7 +29,7 @@ import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { createLogger } from '@reborn/utils';
 import { verifyToken } from '@reborn/auth/server';
-import { prisma } from '@reborn/database';
+import { forUser } from '@reborn/database';
 import { validateBody, schemas } from '@reborn/types';
 import { notificationLimiter } from '$lib/server/rate-limit';
 
@@ -80,6 +80,7 @@ export const POST: RequestHandler = async ({ request }) => {
 	try {
 		const userId = await getUserId(request.headers.get('authorization'));
 		if (!userId) return json({ success: false, error: 'Unauthorized' }, { status: 401 });
+		const db = forUser(userId);
 
 		if (!notificationLimiter.check(userId)) {
 			const retryAfter = notificationLimiter.retryAfter(userId);
@@ -106,7 +107,7 @@ export const POST: RequestHandler = async ({ request }) => {
 		// device is registered and guards against schedules from a logged-out
 		// or stale browser. The actual write below fans out to every active
 		// subscription of the user (multi-device delivery).
-		const callerSubscription = await prisma.userWebPushSubscription.findFirst({
+		const callerSubscription = await db.userWebPushSubscription.findFirst({
 			where: { endpoint, user_id: userId, is_active: true },
 			select: { id: true }
 		});
@@ -114,7 +115,7 @@ export const POST: RequestHandler = async ({ request }) => {
 			return json({ success: false, error: 'Subscription not found' }, { status: 404 });
 		}
 
-		const subscriptions = await prisma.userWebPushSubscription.findMany({
+		const subscriptions = await db.userWebPushSubscription.findMany({
 			where: { user_id: userId, is_active: true },
 			select: { id: true }
 		});
@@ -133,7 +134,7 @@ export const POST: RequestHandler = async ({ request }) => {
 		// them. The same `(task_id, fire_at)` is recomputed identically on each
 		// device, so replace-all from a different device converges to the same
 		// set - no oscillation between writers.
-		await prisma.$transaction(async (tx) => {
+		await db.transaction(async (tx) => {
 			await tx.pushSchedule.deleteMany({
 				where: { user_id: userId, sent_at: null }
 			});
@@ -162,6 +163,7 @@ export const DELETE: RequestHandler = async ({ request }) => {
 	try {
 		const userId = await getUserId(request.headers.get('authorization'));
 		if (!userId) return json({ success: false, error: 'Unauthorized' }, { status: 401 });
+		const db = forUser(userId);
 
 		if (!notificationLimiter.check(userId)) {
 			const retryAfter = notificationLimiter.retryAfter(userId);
@@ -176,7 +178,7 @@ export const DELETE: RequestHandler = async ({ request }) => {
 			return json({ success: false, error: 'Missing task_id' }, { status: 400 });
 		}
 
-		const result = await prisma.pushSchedule.deleteMany({
+		const result = await db.pushSchedule.deleteMany({
 			where: { user_id: userId, task_id: body.task_id, sent_at: null }
 		});
 

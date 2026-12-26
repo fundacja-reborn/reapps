@@ -1,6 +1,6 @@
 import type { RequestHandler } from '@sveltejs/kit';
 import { json } from '@sveltejs/kit';
-import { prisma, type Prisma } from '@reborn/database';
+import { forUser, type Prisma } from '@reborn/database';
 import { createLogger } from '@reborn/utils';
 import { validateBody, schemas } from '@reborn/types';
 import { getUserFromToken } from '$lib/server/auth';
@@ -25,6 +25,8 @@ export const PUT: RequestHandler = async ({ request, params }) => {
 			);
 		}
 
+		const db = forUser(userId);
+
 		const taskId = params.id;
 		if (!taskId) {
 			return json(
@@ -38,7 +40,7 @@ export const PUT: RequestHandler = async ({ request, params }) => {
 
 		// Verify task exists and belongs to user
 		// Allow updating tasks in trash (for restore functionality)
-		const existingTask = await prisma.task.findFirst({
+		const existingTask = await db.task.findFirst({
 			where: {
 				id: taskId,
 				user_id: userId
@@ -68,7 +70,7 @@ export const PUT: RequestHandler = async ({ request, params }) => {
 
 		// If changing task list, verify new list belongs to user
 		if (data.task_list_id && data.task_list_id !== existingTask.task_list_id) {
-			const newList = await prisma.taskList.findFirst({
+			const newList = await db.taskList.findFirst({
 				where: {
 					id: data.task_list_id,
 					user_id: userId
@@ -86,7 +88,7 @@ export const PUT: RequestHandler = async ({ request, params }) => {
 			}
 		}
 
-		// Prepare update data — only non-sensitive fields + opaque metadata_encrypted
+		// Prepare update data - only non-sensitive fields + opaque metadata_encrypted
 		const updateData: Prisma.TaskUncheckedUpdateInput = {
 			updated_at: new Date(),
 			sync_version: existingTask.sync_version + 1
@@ -104,7 +106,7 @@ export const PUT: RequestHandler = async ({ request, params }) => {
 			updateData.recurrence_rule_encrypted = data.recurrence_rule_encrypted;
 		if ('parent_task_id' in data) {
 			if (data.parent_task_id) {
-				const parentTask = await prisma.task.findFirst({
+				const parentTask = await db.task.findFirst({
 					where: { id: data.parent_task_id, user_id: userId }
 				});
 				if (!parentTask) {
@@ -120,7 +122,7 @@ export const PUT: RequestHandler = async ({ request, params }) => {
 			updateData.deleted_at = data.deleted_at ? new Date(data.deleted_at) : null;
 
 		// Update the task
-		const updatedTask = await prisma.task.update({
+		const updatedTask = await db.task.update({
 			where: { id: taskId },
 			data: updateData
 		});
@@ -172,6 +174,8 @@ export const DELETE: RequestHandler = async ({ request, params }) => {
 			);
 		}
 
+		const db = forUser(userId);
+
 		const taskId = params.id;
 		if (!taskId) {
 			return json(
@@ -184,7 +188,7 @@ export const DELETE: RequestHandler = async ({ request, params }) => {
 		}
 
 		// Verify task exists and belongs to user
-		const existingTask = await prisma.task.findFirst({
+		const existingTask = await db.task.findFirst({
 			where: {
 				id: taskId,
 				user_id: userId,
@@ -203,7 +207,7 @@ export const DELETE: RequestHandler = async ({ request, params }) => {
 		}
 
 		// Soft delete the task
-		await prisma.task.update({
+		await db.task.update({
 			where: { id: taskId },
 			data: {
 				deleted_at: new Date(),
@@ -213,7 +217,7 @@ export const DELETE: RequestHandler = async ({ request, params }) => {
 		});
 
 		// Also soft delete any subtasks
-		await prisma.subTask.updateMany({
+		await db.subTask.updateMany({
 			where: {
 				task_id: taskId,
 				deleted_at: null
@@ -252,6 +256,8 @@ export const GET: RequestHandler = async ({ request, params }) => {
 			);
 		}
 
+		const db = forUser(userId);
+
 		const taskId = params.id;
 		if (!taskId) {
 			return json(
@@ -264,7 +270,7 @@ export const GET: RequestHandler = async ({ request, params }) => {
 		}
 
 		// Get task
-		const task = await prisma.task.findFirst({
+		const task = await db.task.findFirst({
 			where: {
 				id: taskId,
 				user_id: userId,

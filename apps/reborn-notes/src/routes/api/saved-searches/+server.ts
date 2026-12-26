@@ -1,6 +1,6 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { prisma, type Prisma } from '@reborn/database';
+import { forUser, type Prisma } from '@reborn/database';
 import { createLogger } from '@reborn/utils';
 import { validateBody, schemas } from '@reborn/types';
 import { getUserFromToken } from '$lib/server/auth';
@@ -15,11 +15,12 @@ const logger = createLogger('Notes-API-SavedSearches');
  */
 const MAX_SAVED_SEARCHES_PER_USER = 100;
 
-/** GET /api/saved-searches — fetch all saved searches for the authenticated user. */
+/** GET /api/saved-searches - fetch all saved searches for the authenticated user. */
 export const GET: RequestHandler = async ({ request, url }) => {
   try {
     const userId = await getUserFromToken(request.headers.get('authorization'));
     if (!userId) return json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    const db = forUser(userId);
 
     const since = url.searchParams.get('since');
     // Unparseable `since` → 400, not an Invalid-Date Prisma 500 (audit 012 N8).
@@ -29,7 +30,7 @@ export const GET: RequestHandler = async ({ request, url }) => {
     const where: Prisma.SavedSearchWhereInput = { user_id: userId };
     if (since) where.updated_at = { gt: new Date(since) };
 
-    const searches = await prisma.savedSearch.findMany({
+    const searches = await db.savedSearch.findMany({
       where,
       orderBy: { position: 'asc' }
     });
@@ -54,13 +55,14 @@ export const GET: RequestHandler = async ({ request, url }) => {
 };
 
 /**
- * POST /api/saved-searches — create (or upsert by id) a saved search.
+ * POST /api/saved-searches - create (or upsert by id) a saved search.
  * Body: { id, name_encrypted, query_encrypted, folder_id?, position?, created_at? }
  */
 export const POST: RequestHandler = async ({ request }) => {
   try {
     const userId = await getUserFromToken(request.headers.get('authorization'));
     if (!userId) return json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    const db = forUser(userId);
 
     const body = await request.json();
     const validation = validateBody(schemas.CreateSavedSearchRequestSchema, body);
@@ -74,7 +76,7 @@ export const POST: RequestHandler = async ({ request }) => {
       validation.data;
 
     // Ownership check: prevent overwriting another user's record
-    const existingSearch = await prisma.savedSearch.findUnique({
+    const existingSearch = await db.savedSearch.findUnique({
       where: { id },
       select: { user_id: true }
     });
@@ -90,7 +92,7 @@ export const POST: RequestHandler = async ({ request }) => {
     // periodic sync. Cheap and bounded, but a known gap (TODO P3); an earlier
     // version of this comment over-promised sync_error semantics.
     if (!existingSearch) {
-      const count = await prisma.savedSearch.count({ where: { user_id: userId } });
+      const count = await db.savedSearch.count({ where: { user_id: userId } });
       if (count >= MAX_SAVED_SEARCHES_PER_USER) {
         return json(
           {
@@ -107,7 +109,7 @@ export const POST: RequestHandler = async ({ request }) => {
     // degrade gracefully (retry without folder_id) when the folder was
     // deleted on another device while this search was parked offline.
     if (folder_id) {
-      const folder = await prisma.folder.findFirst({
+      const folder = await db.folder.findFirst({
         where: { id: folder_id, user_id: userId },
         select: { id: true }
       });
@@ -122,7 +124,7 @@ export const POST: RequestHandler = async ({ request }) => {
     const createdAt =
       created_at && !Number.isNaN(Date.parse(created_at)) ? new Date(created_at) : undefined;
 
-    const search = await prisma.savedSearch.upsert({
+    const search = await db.savedSearch.upsert({
       where: { id },
       create: {
         id,

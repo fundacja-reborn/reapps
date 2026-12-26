@@ -17,7 +17,10 @@ const mockPrisma = {
   recoveryCode: { updateMany: vi.fn() }
 };
 
-vi.mock('@reborn/database', () => ({ prisma: mockPrisma }));
+// The account is read, checked and deleted through the client scoped to it.
+const forUser = vi.fn<(userId: string) => typeof mockPrisma>(() => mockPrisma);
+
+vi.mock('@reborn/database', () => ({ forUser }));
 
 vi.mock('@reborn/crypto', () => ({
   verifyPassword: vi.fn(async (password: string) => password === 'correct-password')
@@ -118,6 +121,7 @@ describe('DELETE /api/auth/delete-account (reborn-notes)', () => {
     const { status } = await call({ password: 'correct-password' }, 'Bearer nope');
 
     expect(status).toBe(401);
+    expect(forUser).not.toHaveBeenCalled();
     expect(mockPrisma.user.delete).not.toHaveBeenCalled();
   });
 
@@ -186,6 +190,9 @@ describe('DELETE /api/auth/delete-account (reborn-notes)', () => {
 
     expect(status).toBe(200);
     expect(data.success).toBe(true);
+    // Deleted as the account itself: no other context reaches the row.
+    expect(forUser).toHaveBeenCalledWith(USER_ID);
+    expect(forUser.mock.calls.every(([userId]) => userId === USER_ID)).toBe(true);
     expect(mockPrisma.user.delete).toHaveBeenCalledWith({ where: { id: USER_ID } });
     expect(cookies.delete).toHaveBeenCalledWith('refresh_token', { path: '/' });
     expect(cookies.delete).toHaveBeenCalledWith('session_id', { path: '/' });

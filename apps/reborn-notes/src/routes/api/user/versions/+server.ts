@@ -1,6 +1,6 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { prisma } from '@reborn/database';
+import { forUser } from '@reborn/database';
 import { createLogger } from '@reborn/utils';
 import { getUserFromToken } from '$lib/server/auth';
 import { apiErrorResponse } from '$lib/server/api-error';
@@ -18,8 +18,9 @@ export const DELETE: RequestHandler = async ({ request }) => {
   try {
     const userId = await getUserFromToken(request.headers.get('authorization'));
     if (!userId) return json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    const db = forUser(userId);
 
-    const { count } = await prisma.noteVersion.deleteMany({ where: { user_id: userId } });
+    const { count } = await db.noteVersion.deleteMany({ where: { user_id: userId } });
 
     return json({ success: true, deleted: count });
   } catch (err: unknown) {

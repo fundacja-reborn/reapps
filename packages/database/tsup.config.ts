@@ -27,9 +27,20 @@ export default defineConfig({
 
     const dtsContent = `// Auto-generated type definitions for @reborn/database
 // Re-exports from the source generated prisma client (dist does not contain
-// generated/ — the prisma types live only in src/, so we point at them via a
+// generated/ - the prisma types live only in src/, so we point at them via a
 // relative path back to source).
-export { prisma } from './client';
+export { forUser, forLogin, forRefreshToken, forShareSlug, forJob, pingDatabase } from '../src/scoped';
+export type {
+  UserDb,
+  LoginDb,
+  RefreshTokenDb,
+  ShareSlugDb,
+  PushJobDb,
+  CleanupJobDb,
+  DbTransaction,
+  DatabaseJob,
+  TransactionOptions
+} from '../src/scoped';
 export * from '../src/generated/prisma/client';
 export { Prisma, PrismaClient } from '../src/generated/prisma/client';
 export { findIdempotencyKey, storeIdempotencyResponse, cleanupExpiredKeys } from '../src/idempotency';

@@ -90,11 +90,12 @@ export async function handleE2ERegister(
       }
     }
 
-    const { dbClient } = options;
+    const { db } = options;
+    const byName = db.forLogin(username);
     const generateTokensFn = options.generateTokens || generateJwtTokens;
 
     // Check if user exists
-    const existingUser = await dbClient.user.findUnique({
+    const existingUser = await byName.user.findUnique({
       where: { username }
     });
 
@@ -106,7 +107,7 @@ export async function handleE2ERegister(
     }
 
     // Create user with pre-hashed password and pre-encrypted master key
-    const user = await dbClient.user.create({
+    const user = await byName.user.create({
       data: {
         username,
         password_hash: passwordHash, // Already hashed on client
@@ -117,10 +118,13 @@ export async function handleE2ERegister(
 
     logger.info(`E2E User registered: ${username}`);
 
+    // The account exists now; its first rows are written as that account.
+    const userDb = db.forUser(user.id);
+
     // Create default task list if provided (encrypted client-side)
-    if (defaultTaskList && dbClient.taskList) {
+    if (defaultTaskList && userDb.taskList) {
       try {
-        await dbClient.taskList.create({
+        await userDb.taskList.create({
           data: {
             id: defaultTaskList.id,
             user_id: user.id,
@@ -142,7 +146,7 @@ export async function handleE2ERegister(
     // Save refresh token to database
     const expiresAt = refreshTokenExpiryDate();
 
-    await dbClient.refreshToken.create({
+    await userDb.refreshToken.create({
       data: {
         token: refreshToken,
         user_id: user.id,

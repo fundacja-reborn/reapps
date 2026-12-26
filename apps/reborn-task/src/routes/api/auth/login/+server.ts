@@ -13,7 +13,7 @@ import {
 	isNativeClient,
 	NATIVE_SESSION_HEADER
 } from '@reborn/auth/server';
-import { prisma } from '@reborn/database';
+import { forLogin, forRefreshToken, forUser } from '@reborn/database';
 import { loginLockout } from '$lib/server/rate-limit';
 import { createLogger } from '@reborn/utils';
 
@@ -21,8 +21,8 @@ const logger = createLogger('AuthLogin');
 
 /** Delete stale sessions of the user (non-blocking, fire-and-forget). */
 function cleanupExpiredSessions(userId: string): void {
-	prisma.userSession
-		.deleteMany({ where: staleSessionsWhere(userId) })
+	forUser(userId)
+		.userSession.deleteMany({ where: staleSessionsWhere(userId) })
 		.then((result) => {
 			if (result.count > 0)
 				logger.info(`Cleaned up ${result.count} expired sessions for user ${userId}`);
@@ -77,11 +77,7 @@ export const POST: RequestHandler = async ({ request, cookies }) => {
 		}
 
 		// Use default handler options
-		const handlerOptions = createDefaultHandlerOptions({
-			user: prisma.user,
-			refreshToken: prisma.refreshToken,
-			userSession: prisma.userSession
-		});
+		const handlerOptions = createDefaultHandlerOptions({ forUser, forLogin, forRefreshToken });
 
 		// Call the framework-agnostic handler
 		const result = await handleLogin(data, handlerOptions);
@@ -98,7 +94,9 @@ export const POST: RequestHandler = async ({ request, cookies }) => {
 				result.data.user.id !== expectedUserId
 			) {
 				if (result.data.refreshToken) {
-					await prisma.refreshToken.deleteMany({ where: { token: result.data.refreshToken } });
+					await forUser(result.data.user.id).refreshToken.deleteMany({
+						where: { token: result.data.refreshToken }
+					});
 				}
 				return json(
 					{ success: false, error: 'Account mismatch', code: 'account_mismatch' },
@@ -107,15 +105,16 @@ export const POST: RequestHandler = async ({ request, cookies }) => {
 			}
 			// Check if user has 2FA enabled
 			if (result.data.user?.id) {
-				const twoFactor = await prisma.twoFactorAuth.findUnique({
+				const db = forUser(result.data.user.id);
+				const twoFactor = await db.twoFactorAuth.findUnique({
 					where: { user_id: result.data.user.id, is_enabled: true }
 				});
 
 				if (twoFactor) {
-					// 2FA is enabled — return partial response, don't set cookies/tokens yet
+					// 2FA is enabled - return partial response, don't set cookies/tokens yet
 					// Delete the refresh token that handleLogin already created
 					if (result.data.refreshToken) {
-						await prisma.refreshToken.deleteMany({
+						await db.refreshToken.deleteMany({
 							where: { token: result.data.refreshToken }
 						});
 					}
@@ -155,7 +154,7 @@ export const POST: RequestHandler = async ({ request, cookies }) => {
 			// automatic login). Read the device's cookies before they are overwritten.
 			if (result.data.user?.id) {
 				try {
-					await endDeviceSession(handlerOptions.dbClient, result.data.user.id, {
+					await endDeviceSession(handlerOptions.db, result.data.user.id, {
 						refreshToken: cookies.get('refresh_token'),
 						sessionId:
 							cookies.get('session_id') ?? request.headers.get(NATIVE_SESSION_HEADER) ?? undefined
@@ -180,7 +179,7 @@ export const POST: RequestHandler = async ({ request, cookies }) => {
 				try {
 					// Link the refresh token (created by handleLogin) to a new session
 					const sessionId = await startDeviceSession(
-						prisma,
+						forUser(result.data.user.id),
 						result.data.user.id,
 						result.data.refreshToken
 					);

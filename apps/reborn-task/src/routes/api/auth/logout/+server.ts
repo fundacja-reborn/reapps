@@ -7,7 +7,7 @@ import {
 	verifyToken,
 	NATIVE_SESSION_HEADER
 } from '@reborn/auth/server';
-import { prisma } from '@reborn/database';
+import { forLogin, forRefreshToken, forUser } from '@reborn/database';
 
 const logger = createLogger('AuthLogout');
 
@@ -66,12 +66,9 @@ export const POST: RequestHandler = async ({ request, cookies }) => {
 		if (userId || refreshToken) {
 			const result = await handleLogout(
 				userId,
-				createDefaultHandlerOptions({
-					user: prisma.user,
-					refreshToken: prisma.refreshToken,
-					// The handler deactivates the device's UserSession too
-					userSession: prisma.userSession
-				}),
+				// The handler reads the presented refresh token by its value, then
+				// ends the token family and the device's UserSession as its account.
+				createDefaultHandlerOptions({ forUser, forLogin, forRefreshToken }),
 				token,
 				{ refreshToken, sessionId }
 			);

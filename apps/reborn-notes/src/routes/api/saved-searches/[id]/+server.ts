@@ -1,6 +1,6 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
-import { prisma, type Prisma } from '@reborn/database';
+import { forUser, type Prisma } from '@reborn/database';
 import { createLogger } from '@reborn/utils';
 import { validateBody, schemas } from '@reborn/types';
 import { getUserFromToken } from '$lib/server/auth';
@@ -18,8 +18,9 @@ export const PATCH: RequestHandler = async ({ request, params }) => {
   try {
     const userId = await getUserFromToken(request.headers.get('authorization'));
     if (!userId) return json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    const db = forUser(userId);
 
-    const existing = await prisma.savedSearch.findFirst({
+    const existing = await db.savedSearch.findFirst({
       where: { id: params.id, user_id: userId }
     });
     if (!existing) return json({ success: false, error: 'Not found' }, { status: 404 });
@@ -37,7 +38,7 @@ export const PATCH: RequestHandler = async ({ request, params }) => {
     // Folder FK must exist and belong to the user (404 → client push degrades
     // to folder_id: null, same contract as POST).
     if (data.folder_id) {
-      const folder = await prisma.folder.findFirst({
+      const folder = await db.folder.findFirst({
         where: { id: data.folder_id, user_id: userId },
         select: { id: true }
       });
@@ -55,7 +56,7 @@ export const PATCH: RequestHandler = async ({ request, params }) => {
     if ('folder_id' in data) updates.folder_id = data.folder_id ?? null;
     if (data.position !== undefined) updates.position = data.position;
 
-    const search = await prisma.savedSearch.update({ where: { id: params.id }, data: updates });
+    const search = await db.savedSearch.update({ where: { id: params.id }, data: updates });
 
     return json({
       success: true,
@@ -71,10 +72,10 @@ export const PATCH: RequestHandler = async ({ request, params }) => {
 };
 
 /**
- * DELETE /api/saved-searches/[id] — delete a saved search.
+ * DELETE /api/saved-searches/[id] - delete a saved search.
  *
  * Idempotent: missing search returns 200 instead of 404. Same rationale as
- * `DELETE /api/tags/[id]` — `pushSavedSearchDelete` is fire-and-forget with a
+ * `DELETE /api/tags/[id]` - `pushSavedSearchDelete` is fire-and-forget with a
  * 4-attempt retry budget, and a 404 on a search that was never synced (or was
  * already removed) would burn that budget for nothing. Ownership check still
  * applies; a search owned by another user is also treated as no-op success so
@@ -84,13 +85,14 @@ export const DELETE: RequestHandler = async ({ request, params }) => {
   try {
     const userId = await getUserFromToken(request.headers.get('authorization'));
     if (!userId) return json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    const db = forUser(userId);
 
-    const existing = await prisma.savedSearch.findFirst({
+    const existing = await db.savedSearch.findFirst({
       where: { id: params.id, user_id: userId }
     });
     if (!existing) return json({ success: true });
 
-    await prisma.savedSearch.delete({ where: { id: params.id } });
+    await db.savedSearch.delete({ where: { id: params.id } });
 
     return json({ success: true });
   } catch (err: unknown) {
