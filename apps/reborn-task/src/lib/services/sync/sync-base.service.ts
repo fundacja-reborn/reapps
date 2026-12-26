@@ -1,8 +1,9 @@
 import { ApiClient } from '@reborn/api-client';
-import type { UnauthorizedResult } from '@reborn/api-client';
+import type { RequestConfig, UnauthorizedResult } from '@reborn/api-client';
 import { TransientRefreshError } from '@reborn/auth';
 import { createLogger } from '@reborn/utils';
 import type { Logger } from '@reborn/utils';
+import type { StorageOfflineOperation } from '@reborn/types';
 import { authFetch } from '$lib/utils/auth-fetch';
 import { API_BASE } from '$lib/utils/api-base';
 import { sessionExpired } from '$lib/stores/session-expired.store';
@@ -82,6 +83,19 @@ export abstract class SyncBaseService {
 			},
 			onSessionExpired: () => sessionExpired.set(true)
 		});
+	}
+
+	/**
+	 * Request settings for sending one queued operation.
+	 *
+	 * The operation's id is its Idempotency-Key on every attempt (ApiClient
+	 * would otherwise make a new key per request): when the server applied the
+	 * change and the answer was lost, the next attempt gets the stored answer
+	 * back instead of applying the change a second time. No retries inside the
+	 * request either: the queue sends the operation again on the next sync.
+	 */
+	protected operationRequest(operation: StorageOfflineOperation): RequestConfig {
+		return { retries: 0, headers: { 'Idempotency-Key': operation.id } };
 	}
 
 	/**

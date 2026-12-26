@@ -112,16 +112,20 @@ describe('task sync - work added to a list that was deleted elsewhere can still 
 			"case 'update': {"
 		);
 		const local = body.indexOf('const localTask = await taskStore.get(taskData.id);');
-		const post = body.indexOf("this.apiClient.post<TaskEncrypted>('tasks', createBody)");
+		const post = body.search(/this\.apiClient\.post<TaskEncrypted>\(\s*'tasks',\s*createBody,/);
 		expect(local).toBeGreaterThan(-1);
 		expect(post).toBeGreaterThan(local);
 		expect(body).toContain('{ ...taskData, task_list_id: localTask.task_list_id }');
 		// The stale queued copy must not be what is sent.
-		expect(body).not.toContain("post<TaskEncrypted>('tasks', taskData)");
+		expect(body).not.toMatch(/post<TaskEncrypted>\(\s*'tasks',\s*taskData\b/);
 	});
 
 	it('takes a list that is already gone on the server as deleted', () => {
 		const body = slice(read('./sync-lists.service.ts'), "case 'delete': {", 'ensureOperationOk(');
-		expect(body).toContain('if (!deleteResponse.success && deleteResponse.status === 404) {');
+		// The list itself, not the list its tasks were to move to (same status):
+		// see sync-queue-retry.regression.spec.ts.
+		expect(body).toMatch(
+			/!deleteResponse\.success &&\s+deleteResponse\.status === 404 &&\s+deleteResponse\.error === LIST_NOT_FOUND/
+		);
 	});
 });

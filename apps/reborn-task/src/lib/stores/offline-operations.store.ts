@@ -2,6 +2,7 @@ import { derived } from 'svelte/store';
 import { offlineOperationsStore as storageOfflineOps } from '@reborn/storage';
 import type { StorageOfflineOperation } from '@reborn/types';
 import { createLogger } from '@reborn/utils';
+import { isQueued } from '$lib/services/sync/operation-queue';
 
 const logger = createLogger('OfflineOperationsStore');
 
@@ -62,16 +63,18 @@ export const offlineOperationsStore = {
 	},
 
 	/**
-	 * Get pending operations directly from IndexedDB.
+	 * Everything a sync run still has to send, read directly from IndexedDB:
+	 * waiting, failed on an earlier attempt, or left `in_progress` by a run
+	 * that was cut off (see isQueued in operation-queue.ts).
 	 *
 	 * Reads from the persistent store (not the reactive `items` writable) so that
-	 * sync works on cold start even when no code path has populated `items` yet —
+	 * sync works on cold start even when no code path has populated `items` yet -
 	 * e.g. PWA restart with an existing session, where `$effect`-on-hasE2E triggers
 	 * `initialSync` before any operation has run `refreshItems` as a side-effect.
 	 */
-	async getPendingOperations(): Promise<StorageOfflineOperation[]> {
+	async getQueuedOperations(): Promise<StorageOfflineOperation[]> {
 		const all = await storageOfflineOps.getAll();
-		return all.filter(op => op.status === 'pending' || !op.status);
+		return all.filter(isQueued);
 	},
 
 	/**

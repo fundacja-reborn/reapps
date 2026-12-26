@@ -18,7 +18,8 @@ import type { SyncErrorCode } from '@reborn/types';
  *   - 401: session problem; ApiClient.onUnauthorized handles refresh+retry then
  *     flips sessionExpired. Treating it as permanent would falsely poison the op.
  *   - 404: a create whose parent (list/task) hasn't reached the server yet
- *     (push ordering) - resolves once the parent lands.
+ *     (push ordering) - resolves once the parent lands, because the queue
+ *     sends a failed operation again on every sync.
  *   - 408 / 429: timeout / rate-limit - transient by definition.
  * 413 (too large), 400 (Zod validation) and 403 (ownership) cannot be fixed by
  * re-sending the same bytes, so they are permanent.
@@ -62,11 +63,28 @@ function codeForStatus(status: number, errorBody?: string): SyncErrorCode {
 }
 
 /**
+ * Thrown by `ensureOperationOk` for every other answer that is not a success.
+ * The operation stays in the queue and the next sync sends it again; the
+ * status tells the queue what the failure means (see `classifyFailure` in
+ * operation-queue.ts). `status` is 0 when the response carried none.
+ */
+export class OperationFailedError extends Error {
+	constructor(
+		readonly status: number,
+		message: string
+	) {
+		super(message);
+		this.name = 'OperationFailedError';
+	}
+}
+
+/**
  * Assert an ApiClient response is OK, otherwise throw the right error:
  *   - permanent status -> `PermanentOperationError` (skips retry; the queue
  *     dead-letters the op and marks the entity sync_error so it stops
  *     re-pushing forever),
- *   - anything else -> a plain `Error`, left in the queue as today.
+ *   - anything else -> `OperationFailedError` with the status; the operation
+ *     stays in the queue and is sent again by the next sync.
  */
 export function ensureOperationOk(response: ClassifiableResponse, label: string): void {
 	if (response.success) return;
@@ -78,5 +96,8 @@ export function ensureOperationOk(response: ClassifiableResponse, label: string)
 			`${label}: ${status}`
 		);
 	}
-	throw new Error(response.error || response.message || `${label}: ${status || 'failed'}`);
+	throw new OperationFailedError(
+		status,
+		response.error || response.message || `${label}: ${status || 'failed'}`
+	);
 }

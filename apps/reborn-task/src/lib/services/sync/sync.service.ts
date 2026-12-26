@@ -9,6 +9,8 @@ import { SyncTasksService } from './sync-tasks.service';
 import { SyncSubtasksService } from './sync-subtasks.service';
 import { SyncOfflineService } from './sync-offline.service';
 import { PermanentOperationError } from './operation-error';
+import { classifyFailure, dependencyIds, isQueued, prepareQueueRun } from './operation-queue';
+import { withQueueLock } from './operation-queue-lock';
 import { planRemoteListDeletion } from './remote-list-deletion';
 import { connectivityStore, checkOnline } from '$lib/stores/connectivity.store';
 import { isNetworkError } from '$lib/stores/network.store';
@@ -23,6 +25,27 @@ const logger = createLogger('SyncService');
  * satisfies the browser's "interface present" heuristic). */
 function reportIfNetwork(err: unknown): void {
 	if (isNetworkError(err)) connectivityStore?.markFailure();
+}
+
+/** ApiClient throws a plain { message, status } when the request itself failed. */
+function failureMessage(error: unknown): string {
+	if (error instanceof Error) return error.message;
+	const message = (error as { message?: unknown } | null)?.message;
+	return typeof message === 'string' && message ? message : 'Unknown error';
+}
+
+export interface SyncRunOptions {
+	/**
+	 * Give up the changes the server refuses again in this run (see
+	 * FailureKind in operation-queue.ts). Set only by a sync the user asked
+	 * for from the "Sync error" indicator; every other sync keeps them queued.
+	 */
+	giveUpRefused?: boolean;
+}
+
+interface OfflineOperationsResult {
+	processedOps: StorageOfflineOperation[];
+	failedCount: number;
 }
 
 export interface SyncProgress {
@@ -47,6 +70,8 @@ class SyncService {
 	private syncSoonTimer: ReturnType<typeof setTimeout> | null = null;
 	private static readonly SYNC_SOON_DELAY_MS = 1500;
 	private announceTimer: ReturnType<typeof setTimeout> | null = null;
+	/** The runs of the offline queue, one after another (syncOfflineOperations). */
+	private queueRuns: Promise<unknown> = Promise.resolve();
 	/** How long an announced sync may wait for initialSync() before the
 	 * announcement is taken back (see announceInitialSync). */
 	private static readonly ANNOUNCE_TIMEOUT_MS = 15_000;
@@ -65,48 +90,6 @@ class SyncService {
 		this.offlineService = new SyncOfflineService();
 
 		logger.debug('Sync service initialized');
-	}
-
-	/**
-	 * Clean up failed delete operations for non-existent entities
-	 * This handles cases where entities were deleted through multiple paths
-	 */
-	async cleanupFailedDeleteOperations(): Promise<void> {
-		try {
-			const allOperations = await this.offlineService.getAll();
-
-			// Find failed delete operations
-			const failedDeletes = allOperations.filter(
-				(op) =>
-					op.type === 'delete' &&
-					op.status === 'failed' &&
-					op.error &&
-					op.error.toLowerCase().includes('not found')
-			);
-
-			logger.info(`Found ${failedDeletes.length} failed delete operations to clean up`);
-
-			for (const op of failedDeletes) {
-				// If it's a permanent delete of an entity that doesn't exist, it's effectively successful
-				if (
-					op.data &&
-					typeof op.data === 'object' &&
-					'permanent' in op.data &&
-					op.data.permanent === true
-				) {
-					logger.info(
-						`Removing failed permanent delete operation - ${op.entityType} already gone`,
-						{
-							opId: op.id,
-							entityId: op.entityId
-						}
-					);
-					await this.offlineService.removeOperation(op.id);
-				}
-			}
-		} catch (error: unknown) {
-			logger.error('Failed to cleanup failed operations:', error);
-		}
 	}
 
 	/**
@@ -154,17 +137,17 @@ class SyncService {
 	 * Concurrent callers share the same in-flight promise so that
 	 * post-sync logic (ensureDefaultList) only runs after a real sync.
 	 */
-	async initialSync(): Promise<void> {
+	async initialSync(options: SyncRunOptions = {}): Promise<void> {
 		// Local-only / no-account mode: there is no server session, so every sync
 		// is a no-op. Without this gate the hasE2E effect in +layout would push to
-		// the server with no token, 401, and mark ops failed (which then never retry).
+		// the server with no token and fail every queued operation with a 401.
 		if (get(localOnly)) return;
 		if (this._initialSyncPromise) {
 			logger.debug('Sync already in progress, waiting for existing sync');
 			return this._initialSyncPromise;
 		}
 
-		this._initialSyncPromise = this._doInitialSync().finally(() => {
+		this._initialSyncPromise = this._doInitialSync(options).finally(() => {
 			this._initialSyncPromise = null;
 		});
 
@@ -262,7 +245,7 @@ class SyncService {
 		});
 	}
 
-	private async _doInitialSync(): Promise<void> {
+	private async _doInitialSync(options: SyncRunOptions): Promise<void> {
 		this.isSyncing = true;
 		// From here the sync ends its own progress (success and failure below).
 		this.clearAnnouncement();
@@ -279,11 +262,8 @@ class SyncService {
 				message: 'Syncing offline operations...'
 			});
 
-			// First clean up any failed delete operations
-			await this.cleanupFailedDeleteOperations();
-
 			// Process offline operations first to ensure server has latest data
-			const offlineOpsResult = await this.syncOfflineOperations();
+			const offlineOpsResult = await this.syncOfflineOperations(options);
 
 			// Track if we just synced soft delete operations
 			let syncedSoftDeletes = 0;
@@ -445,7 +425,7 @@ class SyncService {
 			const { offlineOperationsStore } = await import('@reborn/storage');
 			const taskIdsWithPendingOps = new Set(
 				(await offlineOperationsStore.getAll())
-					.filter((op) => op.entityType === 'task' && op.status !== 'completed')
+					.filter((op) => op.entityType === 'task' && isQueued(op))
 					.map((op) => op.entityId)
 			);
 			const serverTaskListIds = new Map<string, string>();
@@ -542,10 +522,7 @@ class SyncService {
 		logger.info('Starting periodic bidirectional sync');
 
 		try {
-			// Clean up stale operations
-			await this.cleanupFailedDeleteOperations();
-
-			// Push pending offline operations
+			// Push the offline operations still in the queue
 			await this.syncOfflineOperations();
 
 			// Pull from server: lists → tasks → subtasks
@@ -609,9 +586,6 @@ class SyncService {
 		this.isSyncing = true;
 
 		try {
-			// First clean up any failed delete operations
-			await this.cleanupFailedDeleteOperations();
-
 			// Process offline operations queue
 			const result = await this.syncOfflineOperations();
 
@@ -631,67 +605,76 @@ class SyncService {
 	}
 
 	/**
-	 * Process offline operations queue
+	 * Send the offline operations queue.
+	 *
+	 * One run at a time in this tab: two overlapping runs (a scheduled push
+	 * and the push of a full sync) would send the same operations twice. A
+	 * caller that arrives during a run waits for it and then does its own,
+	 * which finds whatever that run left.
+	 *
 	 * @returns Information about processed operations
 	 */
-	async syncOfflineOperations(): Promise<{
-		processedOps: StorageOfflineOperation[];
-		failedCount: number;
-	}> {
-		const processedOps: StorageOfflineOperation[] = [];
-		let failedCount = 0;
-		// Operations the server permanently rejected this run (4xx the client can't
-		// fix). Dead-lettered out of the queue + entity marked sync_error; tallied
-		// so we raise ONE aggregated toast after the batch instead of per-op spam.
-		let newSyncErrors = 0;
+	syncOfflineOperations(options: SyncRunOptions = {}): Promise<OfflineOperationsResult> {
+		const run = this.queueRuns.then(() => this.runOfflineOperations(options));
+		this.queueRuns = run.catch(() => undefined);
+		return run;
+	}
 
-		if (get(localOnly)) return { processedOps, failedCount };
+	private async runOfflineOperations(options: SyncRunOptions): Promise<OfflineOperationsResult> {
+		const nothingSent: OfflineOperationsResult = { processedOps: [], failedCount: 0 };
+
+		if (get(localOnly)) return nothingSent;
 
 		if (!checkOnline()) {
 			logger.info('Offline - skipping offline operations sync');
-			return { processedOps, failedCount };
+			return nothingSent;
 		}
 
+		// One sender per origin as well; a tab that finds another one sending
+		// waits its turn (operation-queue-lock.ts).
+		return withQueueLock(
+			() => this.sendQueuedOperations(options),
+			() => {
+				logger.warn('Another tab kept the offline queue for too long - this sync sends nothing');
+				return nothingSent;
+			}
+		);
+	}
+
+	/**
+	 * One run over the queue: everything still in it goes out, oldest first.
+	 *
+	 * An operation that fails stays queued (status `failed`) and the next sync
+	 * sends it again; until 2026-12 a failed operation was never sent again,
+	 * so one bad moment of the network kept a change on this device for good.
+	 * What ends an operation without success is in classifyFailure().
+	 */
+	private async sendQueuedOperations(options: SyncRunOptions): Promise<OfflineOperationsResult> {
+		const processedOps: StorageOfflineOperation[] = [];
+		let failedCount = 0;
+		// Operations given up in this run, with their entity marked sync_error;
+		// tallied so we raise ONE aggregated toast after the batch instead of
+		// per-op spam.
+		let newSyncErrors = 0;
+
 		try {
-			// Get pending operations
-			const pendingOperations = await this.offlineService.getPendingOperations();
+			const queuedOperations = await this.offlineService.getQueuedOperations();
 
-			// Optimize operations - cancel out CREATE+DELETE pairs
-			const { optimized: optimizedOperations, cancelledIds } =
-				this.offlineService.optimizeOperations(pendingOperations);
-
-			// Remove cancelled operations from the store
-			for (const cancelledId of cancelledIds) {
-				await this.offlineService.removeOperation(cancelledId);
-			}
-
-			// Log optimization results
-			if (cancelledIds.length > 0) {
-				logger.info(`Optimization cancelled ${cancelledIds.length} operations`);
-			}
-
-			// Sort operations
-			const sortedOperations = this.offlineService.sortOperations(optimizedOperations);
-
-			// Remove duplicate operations for the same entity
-			const deduplicatedOperations = this.offlineService.deduplicateOperations(sortedOperations);
-
-			// Remove duplicate operations from the store before processing
-			const operationIdsToKeep = new Set(deduplicatedOperations.map((op) => op.id));
-			for (const operation of pendingOperations) {
-				if (!operationIdsToKeep.has(operation.id)) {
-					logger.debug(
-						`Removing duplicate operation before processing: ${operation.id} (${operation.type} for ${operation.entityType}-${operation.entityId})`
-					);
-					await this.offlineService.removeOperation(operation.id);
-				}
+			// Cancel out CREATE+DELETE pairs, keep the newest update per entity
+			const { toSend, dropIds } = prepareQueueRun(queuedOperations);
+			for (const dropId of dropIds) {
+				await this.offlineService.removeOperation(dropId);
 			}
 
 			logger.info(
-				`Processing ${deduplicatedOperations.length} offline operations (${pendingOperations.length - deduplicatedOperations.length} duplicates removed)`
+				`Processing ${toSend.length} offline operations (${dropIds.length} superseded or cancelled out)`
 			);
 
-			for (const operation of deduplicatedOperations) {
+			// Entities whose operation did not get through in this run. A later
+			// refusal that depends on one of them says nothing about that change.
+			const stillWaiting = new Set<string>();
+
+			for (const operation of toSend) {
 				try {
 					// Update operation status
 					await this.offlineService.updateOperationStatus(operation.id, 'in_progress');
@@ -708,21 +691,30 @@ class SyncService {
 				} catch (error: unknown) {
 					reportIfNetwork(error);
 
-					if (error instanceof PermanentOperationError) {
-						// Permanent 4xx (e.g. server Zod rejection or a 413 body-limit):
-						// this op can never succeed. Dead-letter it - drop it from the
-						// queue so it stops shielding the entity from pulls and re-failing
-						// forever - and mark the entity sync_error so the user sees which
-						// one and why. A later local edit re-queues a push, clearing it.
+					const verdict = classifyFailure(error);
+					const givenUp =
+						verdict.kind === 'permanent' ||
+						(verdict.kind === 'refused' &&
+							options.giveUpRefused === true &&
+							!dependencyIds(operation).some((id) => stillWaiting.has(id)));
+
+					if (givenUp) {
+						// Permanent 4xx (e.g. server Zod rejection or a 413 body-limit),
+						// or a refusal the user chose to stop retrying: dead-letter the
+						// op - drop it from the queue so it stops shielding the entity
+						// from pulls and re-failing forever - and mark the entity
+						// sync_error so the user sees which one and why. A later local
+						// edit re-queues a push, clearing it.
 						logger.warn(
-							`Operation ${operation.id} permanently rejected (status ${error.status}, code ${error.code}) - dead-lettering:`,
-							error.message
+							`Operation ${operation.id} given up (${verdict.kind}) - dead-lettering:`,
+							failureMessage(error)
 						);
+						let marked = false;
 						try {
-							await this.markEntitySyncError(
+							marked = await this.markEntitySyncError(
 								operation.entityType,
 								operation.entityId,
-								error.code
+								error instanceof PermanentOperationError ? error.code : 'rejected'
 							);
 						} catch (markErr: unknown) {
 							logger.error(
@@ -731,22 +723,27 @@ class SyncService {
 							);
 						}
 						await this.offlineService.removeOperation(operation.id);
-						newSyncErrors++;
+						// Nothing to point at when the entity is gone from this device
+						// (a delete that was refused).
+						if (marked) newSyncErrors++;
 						continue;
 					}
 
 					logger.error(`Failed to sync operation ${operation.id}:`, error);
 					failedCount++;
+					stillWaiting.add(operation.entityId);
 
-					// Transient failure: leave the op queued (status 'failed') as before.
+					// Stays queued; the next sync sends it again.
 					await this.offlineService.updateOperationStatus(
 						operation.id,
 						'failed',
-						error instanceof Error ? error.message : 'Unknown error'
+						failureMessage(error)
 					);
 
-					// Continue with next operation
-					continue;
+					if (verdict.stopRun) {
+						logger.info('Server not reachable - the rest of the queue waits for the next sync');
+						break;
+					}
 				}
 			}
 
@@ -757,6 +754,16 @@ class SyncService {
 		} catch (error: unknown) {
 			reportIfNetwork(error);
 			logger.error('Failed to sync offline operations:', error);
+		}
+
+		// The status indicator reads this tab's in-memory list of operations.
+		// Another tab may have sent some of them since, so read the queue again:
+		// without this the tab kept showing "Sync error" for changes that had
+		// already reached the server.
+		try {
+			await this.offlineService.refreshOperations();
+		} catch (error: unknown) {
+			logger.error('Failed to refresh the list of offline operations:', error);
 		}
 
 		// Surface permanent rejections: one aggregated toast for this run, and
@@ -813,12 +820,14 @@ class SyncService {
 	 * Only tasks store a `sync_error_code` (the only entity with a list badge and
 	 * the only realistic 413/400 case). Lists/subtasks are marked sync_error so the
 	 * footer count is complete; their reason defaults to 'rejected'.
+	 *
+	 * @returns false when the entity is no longer on this device (nothing marked)
 	 */
 	private async markEntitySyncError(
 		entityType: string,
 		entityId: string,
 		code: SyncErrorCode
-	): Promise<void> {
+	): Promise<boolean> {
 		if (entityType === 'task') {
 			const current = await taskStore.get(entityId);
 			if (current) {
@@ -827,18 +836,22 @@ class SyncService {
 					sync_status: 'sync_error',
 					sync_error_code: code
 				} as unknown as TaskEncryptedBooleans);
+				return true;
 			}
 		} else if (entityType === 'task_list') {
 			const current = await listStore.get(entityId);
 			if (current) {
 				await listStore.save({ ...current, sync_status: 'sync_error' });
+				return true;
 			}
 		} else if (entityType === 'sub_task') {
 			const current = await subtaskStore.get(entityId);
 			if (current) {
 				await subtaskStore.save({ ...current, sync_status: 'sync_error' });
+				return true;
 			}
 		}
+		return false;
 	}
 }
 
