@@ -72,6 +72,7 @@
   },
   "initial": {
     "title": "Trwa synchronizacja Twoich zadań",
-    "message": "Pobieranie zaszyfrowanych danych z serwera może chwilę potrwać."
+    "message": "Pobieranie zaszyfrowanych danych z serwera może chwilę potrwać.",
+    "failed": "Nie udało się jeszcze pobrać Twoich zadań."
   }
 }

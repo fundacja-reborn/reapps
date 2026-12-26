@@ -24,7 +24,8 @@
 	import { trashManagementService } from '$lib/services/trash-management.service';
 	import { t } from '$lib/stores/i18n.store';
 	import { accountDeleted, sessionExpired } from '$lib/stores/session-expired.store';
-	import { isInitialSync } from '$lib/stores/sync-status.store';
+	import { isInitialSync, isInitialSyncFailed } from '$lib/stores/sync-status.store';
+	import FirstSyncFailedState from '$lib/components/sync/FirstSyncFailedState.svelte';
 	import { createLogger } from '@reborn/utils';
 	import { TaskItem, TaskSortButton } from '$lib/components/tasks';
 	import { DeleteTaskDialog } from '$lib/components/tasks/dialogs';
@@ -74,19 +75,19 @@
 	} = $props();
 
 	// ── Search state ────────────────────────────────────────────────
-	// Local component state. Sync into the store via $effect — the store is the
+	// Local component state. Sync into the store via $effect - the store is the
 	// brain that decides title-only vs body-aware path.
 	let searchInput = $state('');
 	let searchInDescription = $state(false);
 	let searchInputEl = $state<HTMLInputElement | null>(null);
 
 	// Push the active section to the store on prop change. The store's
-	// `setSection` is idempotent — no-op when section is unchanged.
+	// `setSection` is idempotent - no-op when section is unchanged.
 	$effect(() => {
 		taskListView.setSection(section as ListViewSection);
 	});
 
-	// Reset search whenever the section changes — analogous to the equivalent
+	// Reset search whenever the section changes - analogous to the equivalent
 	// effect in NoteList.svelte. Empty input + toggle off + refresh.
 	$effect(() => {
 		void section;
@@ -249,6 +250,14 @@
 	// ── Trash state ─────────────────────────────────────────────────
 	const isTrash = $derived(section === 'trash');
 	const trashTaskCount = $derived(visibleTasks.length);
+	// The number in the header. Shown only when it is known: once the task
+	// index has been read, and not as "(0)" on a device without any tasks
+	// while the first sync of the session is still bringing them in or after
+	// it failed.
+	const headerCount = $derived(isTrash ? trashTaskCount : activeTasks.length);
+	const headerCountKnown = $derived(
+		taskIndex.isReady && !(taskIndex.count === 0 && ($isInitialSync || $isInitialSyncFailed))
+	);
 
 	// Swipe delete dialog state (non-trash sections)
 	let deleteDialogOpen = $state(false);
@@ -386,12 +395,11 @@
 <div class="flex h-full flex-col">
 	<!-- Header -->
 	<div class="flex h-10 shrink-0 items-center gap-1 px-5">
-		<!-- The count only once the task index has been read: "(0)" before that
-		     is not the number of tasks, it is a list that has not loaded yet. -->
+		<!-- The count only once it is known (headerCountKnown): "(0)" before
+		     that is not the number of tasks, it is a list that has not loaded or
+		     has not come down yet. -->
 		<span class="min-w-0 flex-1 truncate text-sm font-normal"
-			>{getSectionTitle(section)}{taskIndex.isReady
-				? ` (${isTrash ? trashTaskCount : activeTasks.length})`
-				: ''}</span
+			>{getSectionTitle(section)}{headerCountKnown ? ` (${headerCount})` : ''}</span
 		>
 		{#if isTrash && trashTaskCount > 0}
 			<button
@@ -422,7 +430,7 @@
 		</div>
 	{/if}
 
-	<!-- Task list (single rendering path — store decides what's visible) -->
+	<!-- Task list (single rendering path - store decides what's visible) -->
 	<!-- The bottom padding is the room the phone layout's floating "New task"
 	     button asks for (--rt-fab-clearance, unset anywhere else). -->
 	<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
@@ -458,6 +466,10 @@
 					<p class="text-sm text-muted-foreground">
 						{$t('sync.initial.title')}
 					</p>
+				{:else if $isInitialSyncFailed && taskIndex.count === 0}
+					<!-- Nothing came down and this device holds no tasks: not "No
+					     tasks". With tasks on the device an empty view is just empty. -->
+					<FirstSyncFailedState />
 				{:else if taskIndex.isReady}
 					<!-- Only once the index has been read. Before that the list is
 					     not empty, it is not loaded yet, and "No tasks" would flash

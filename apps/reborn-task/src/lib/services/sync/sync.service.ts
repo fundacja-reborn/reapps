@@ -26,7 +26,10 @@ function reportIfNetwork(err: unknown): void {
 
 export interface SyncProgress {
 	isInProgress: boolean;
-	stage: 'idle' | 'lists' | 'tasks' | 'complete';
+	/** `failed`: the last initialSync() ended with an error. The lists read it
+	 * to tell "nothing came down" from "there is nothing" (isInitialSyncFailed
+	 * in sync-status.store). */
+	stage: 'idle' | 'lists' | 'tasks' | 'complete' | 'failed';
 	progress: number; // 0-100
 	message: string;
 }
@@ -176,9 +179,11 @@ class SyncService {
 	 *
 	 * Call it only on a path that ends in initialSync(): that call takes the
 	 * progress over and always ends it, whether the sync succeeds or fails.
-	 * Should the sync not start after all (the caller failed in between), the
-	 * announcement is taken back after ANNOUNCE_TIMEOUT_MS, so "syncing" can
-	 * never stay on screen for good.
+	 * A caller that sees the sync will not start after all (a step in between
+	 * failed, the network went away) takes the announcement back with
+	 * retractAnnouncement(). Should it not get that far, the announcement is
+	 * taken back after ANNOUNCE_TIMEOUT_MS, so "syncing" can never stay on
+	 * screen for good.
 	 *
 	 * Does nothing where initialSync() does nothing either (local-only mode)
 	 * and nothing while a sync is already running, which reports its own
@@ -209,11 +214,51 @@ class SyncService {
 		}, SyncService.ANNOUNCE_TIMEOUT_MS);
 	}
 
+	/** True when a pull of the sync that just ran gave up (see lastPullFailed). */
+	private anyPullFailed(): boolean {
+		return (
+			this.listsService.lastPullFailed ||
+			this.tasksService.lastPullFailed ||
+			this.subtasksService.lastPullFailed
+		);
+	}
+
+	/**
+	 * True once a sync of this session has pulled the lists, the tasks and the
+	 * subtasks without a failure. Until then an empty local database says
+	 * nothing about the account: do not create a default list on the strength
+	 * of it (the next sync would push it next to the one on the server).
+	 */
+	hasPulledAccountData(): boolean {
+		return get(lastSyncedAt) !== null;
+	}
+
 	private clearAnnouncement(): void {
 		if (this.announceTimer) {
 			clearTimeout(this.announceTimer);
 			this.announceTimer = null;
 		}
+	}
+
+	/**
+	 * Take back an announcement whose sync will not start: the caller failed,
+	 * or lost the network, between announceInitialSync() and initialSync().
+	 * Without it "syncing" stayed on screen until the time limit.
+	 *
+	 * Does nothing when no announcement is waiting, which includes every sync
+	 * that did start: _doInitialSync() takes the announcement over and ends
+	 * the progress itself.
+	 */
+	retractAnnouncement(): void {
+		if (!this.announceTimer) return;
+		this.clearAnnouncement();
+		if (this._initialSyncPromise) return;
+		this.updateProgress({
+			isInProgress: false,
+			stage: 'idle',
+			progress: 0,
+			message: ''
+		});
 	}
 
 	private async _doInitialSync(): Promise<void> {
@@ -322,6 +367,20 @@ class SyncService {
 			// Rebuild title index cache after sync
 			await taskTitleIndex.rebuild();
 
+			if (this.anyPullFailed()) {
+				// The pulls do not throw (what did come down is kept and shown),
+				// but this sync has not brought the account's data in: no
+				// "complete", no lastSyncedAt. See the catch below for 'failed'.
+				logger.warn('Initial sync finished with a failed pull');
+				this.updateProgress({
+					isInProgress: false,
+					stage: 'failed',
+					progress: 0,
+					message: 'Sync incomplete'
+				});
+				return;
+			}
+
 			this.updateProgress({
 				isInProgress: false,
 				stage: 'complete',
@@ -346,7 +405,10 @@ class SyncService {
 			logger.error('Initial sync failed:', error);
 			this.updateProgress({
 				isInProgress: false,
-				stage: 'idle',
+				// Not 'idle': after a sign-in the local database is still empty, and
+				// the lists must not say "No tasks" (nor the footer "Synced") about
+				// an account whose tasks never came down.
+				stage: 'failed',
 				progress: 0,
 				message: 'Sync failed'
 			});
@@ -417,6 +479,13 @@ class SyncService {
 			// Refresh task counts and title index
 			taskCounts.refresh();
 			await taskTitleIndex.rebuild();
+
+			if (this.anyPullFailed()) {
+				// Not a sync that brought the account's data in: a first sync
+				// that failed stays "failed" for the lists and the indicator.
+				logger.warn('Periodic sync finished with a failed pull');
+				return;
+			}
 
 			lastSyncedAt.set(new Date().toISOString());
 

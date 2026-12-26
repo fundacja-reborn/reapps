@@ -14,6 +14,30 @@ export abstract class SyncBaseService {
 	protected apiClient: ApiClient;
 	protected logger: Logger;
 
+	/**
+	 * Whether the last pull of this entity failed: a request that threw, a
+	 * non-success response (an expired session included) or a success without
+	 * the data. The pulls never throw, so that one failed entity does not
+	 * stop the others. That also hid the failure from the orchestrator: a
+	 * sync whose every pull failed counted as complete, and after a sign-in
+	 * the empty local database then read as "No tasks" and "Synced", and a
+	 * second default list was created next to the one on the server.
+	 * Each pull calls beginPull() first and failPull() where it gives up.
+	 */
+	private pullFailed = false;
+
+	get lastPullFailed(): boolean {
+		return this.pullFailed;
+	}
+
+	protected beginPull(): void {
+		this.pullFailed = false;
+	}
+
+	protected failPull(): void {
+		this.pullFailed = true;
+	}
+
 	constructor(loggerName: string) {
 		this.logger = createLogger(loggerName);
 
@@ -30,14 +54,14 @@ export abstract class SyncBaseService {
 		// sync for the default 30 s.
 		//
 		// Three-state contract (`UnauthorizedResult`):
-		// - `'refreshed'` — new access token → ApiClient retries once,
-		// - `'session-expired'` — `/auth/refresh` returned definitive 401/403
+		// - `'refreshed'` - new access token → ApiClient retries once,
+		// - `'session-expired'` - `/auth/refresh` returned definitive 401/403
 		//   → ApiClient surfaces the 401 AND fires `onSessionExpired`, which
 		//   flips the `sessionExpired` store so the banner appears. Without
-		//   wiring this here, a sync 401 would never trigger the banner — only
+		//   wiring this here, a sync 401 would never trigger the banner - only
 		//   direct `authFetch(...)` calls would, leaving sync silently broken
 		//   (the bug that motivated this change, observed 2026-05-11).
-		// - `'transient'` — `TransientRefreshError` (5xx from nginx during a
+		// - `'transient'` - `TransientRefreshError` (5xx from nginx during a
 		//   Docker rebuild, network error, timeout) → ApiClient surfaces the
 		//   401 without flipping the banner; sync retries on the next tick.
 		this.apiClient = new ApiClient({
@@ -119,11 +143,11 @@ export abstract class SyncBaseService {
 			if (this.isAuthError(errorMessage) || response.status === 401 || response.status === 403) {
 				// ApiClient already attempted a refresh + retry via `onUnauthorized`.
 				// On 'session-expired' it also fired `onSessionExpired` → the banner
-				// is already up. On 'transient' it left the banner alone — sync will
+				// is already up. On 'transient' it left the banner alone - sync will
 				// retry on the next tick. Either way, give up this entity pull
 				// silently here so we don't double-signal the user.
 				this.logger.info(
-					`${entityType} sync skipped — session refresh failed, awaiting re-authentication.`
+					`${entityType} sync skipped - session refresh failed, awaiting re-authentication.`
 				);
 				return;
 			}

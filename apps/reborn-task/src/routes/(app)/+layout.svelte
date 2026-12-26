@@ -1148,8 +1148,11 @@
 			await syncService.initialSync();
 			await taskListStore.loadLists();
 
-			// If still no lists, create default
-			if ($activeLists.length === 0) {
+			// If still no lists, create default. Only after a sync that brought
+			// the lists in: when the pull failed, the account's lists are still
+			// on the server and a default list made here would be pushed next to
+			// them. The blocking screen stays, and the retry stays available.
+			if ($activeLists.length === 0 && syncService.hasPulledAccountData()) {
 				await listOperationsService.ensureDefaultList($session.user.id);
 				await taskListStore.loadLists();
 			}
@@ -1199,7 +1202,9 @@
    MOBILE: Master-Detail with two full-screen panels
    ══════════════════════════════════════════════════════════════════ -->
 		<Tooltip.Provider delayDuration={0}>
-			<div class="relative h-[100dvh] overflow-hidden bg-sidebar">
+			<!-- Height: the viewport minus the banners above the app (--rn-banner-h
+			     from the root layout, 0 without a banner). -->
+			<div class="relative h-[calc(100dvh-var(--rn-banner-h,0px))] overflow-hidden bg-sidebar">
 				<!-- ── Panel 1: Icon Rail + Sidebar ──────────────────────────── -->
 				<div
 					class="absolute inset-0 flex transition-transform duration-300 ease-in-out"
@@ -1415,13 +1420,16 @@
 		<!-- ══════════════════════════════════════════════════════════════════
    DESKTOP: 3-column layout (Icon Rail + Sidebar + Main)
    ══════════════════════════════════════════════════════════════════ -->
+		<!-- The banners above the app (--rn-banner-h, 0 without one) come off the
+		     height here and off the sidebar below: the sidebar is fixed to the
+		     viewport, so without the offset its top row sat under the banner. -->
 		<SidebarProvider
-			style="height: 100vh; min-height: 0; overflow: hidden; --sidebar-width: 24rem;"
+			style="height: calc(100vh - var(--rn-banner-h, 0px)); min-height: 0; overflow: hidden; --sidebar-width: 24rem;"
 		>
 			<Sidebar
 				variant="inset"
 				collapsible="offcanvas"
-				class="overflow-hidden [&>[data-sidebar=sidebar]]:flex-row"
+				class="top-[var(--rn-banner-h,0px)] h-auto overflow-hidden [&>[data-sidebar=sidebar]]:flex-row"
 			>
 				<!-- ── Column 1: Icon Rail ────────────────────────────────── -->
 				<IconNav bind:activeSection onNewTask={handleNewTask} onSectionClick={handleSectionClick} />
@@ -1623,7 +1631,9 @@
 	<!-- Account-required prompt (sharing attempted in local-only mode) -->
 	<AccountRequiredDialog bind:open={accountRequiredOpen} />
 {:else}
-	<div class="flex items-center justify-center h-screen bg-background">
+	<div
+		class="flex items-center justify-center h-[calc(100vh-var(--rn-banner-h,0px))] bg-background"
+	>
 		<div class="flex flex-col items-center gap-3">
 			<div
 				class="h-8 w-8 rounded-full border-2 border-primary border-t-transparent animate-spin"

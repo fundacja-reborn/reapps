@@ -15,7 +15,7 @@
 	import { t } from '$lib/stores/i18n.store';
 	import { tasks as allDecryptedTasks } from '$lib/stores/decrypted-tasks.store';
 	import { taskIndex } from '$lib/services/task-title-index.svelte';
-	import { isInitialSync } from '$lib/stores/sync-status.store';
+	import { isInitialSync, isInitialSyncFailed } from '$lib/stores/sync-status.store';
 	import QuickAddTask from './QuickAddTask.svelte';
 	import InitialSyncState from '$lib/components/sync/InitialSyncState.svelte';
 	import type { Section } from '$lib/components/layout/IconNav.svelte';
@@ -29,8 +29,11 @@
 	const filterSection = $derived(section === 'lists' ? 'all' : section);
 	// Until the task index has been read, "no tasks" is not known yet: keep the
 	// usual hint instead of showing the first-task hint for a moment on every
-	// cold start.
-	const hasTasks = $derived(!taskIndex.isReady || ($allDecryptedTasks ?? []).length > 0);
+	// cold start. The same after a first sync that failed: the account's tasks
+	// are still on the server (the list beside this panel says so).
+	const hasTasks = $derived(
+		!taskIndex.isReady || $isInitialSyncFailed || ($allDecryptedTasks ?? []).length > 0
+	);
 	const showQuickAdd = $derived(filterSection !== 'overdue' && filterSection !== 'trash');
 
 	let quickAddRef = $state<QuickAddTask | undefined>(undefined);

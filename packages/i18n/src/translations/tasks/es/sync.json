@@ -72,6 +72,7 @@
   },
   "initial": {
     "title": "Sincronizando tus tareas",
-    "message": "La descarga de tus datos cifrados desde el servidor puede tardar un momento."
+    "message": "La descarga de tus datos cifrados desde el servidor puede tardar un momento.",
+    "failed": "Tus tareas aún no se han podido descargar."
   }
 }

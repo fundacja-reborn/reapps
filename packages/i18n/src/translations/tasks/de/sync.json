@@ -72,6 +72,7 @@
   },
   "initial": {
     "title": "Aufgaben werden synchronisiert",
-    "message": "Das Herunterladen Ihrer verschlüsselten Daten vom Server kann einen Moment dauern."
+    "message": "Das Herunterladen Ihrer verschlüsselten Daten vom Server kann einen Moment dauern.",
+    "failed": "Ihre Aufgaben konnten noch nicht heruntergeladen werden."
   }
 }

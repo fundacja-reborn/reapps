@@ -72,6 +72,7 @@
   },
   "initial": {
     "title": "Synchronisation de vos t\u00e2ches",
-    "message": "Le t\u00e9l\u00e9chargement de vos donn\u00e9es chiffr\u00e9es depuis le serveur peut prendre un instant."
+    "message": "Le t\u00e9l\u00e9chargement de vos donn\u00e9es chiffr\u00e9es depuis le serveur peut prendre un instant.",
+    "failed": "Vos t\u00e2ches n'ont pas encore pu \u00eatre t\u00e9l\u00e9charg\u00e9es."
   }
 }
