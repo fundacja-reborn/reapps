@@ -7,6 +7,11 @@
  * `DATABASE_TEST_URL` is an owner (superuser) URL of a PostgreSQL server the
  * suites may create databases and roles on. They never touch another database
  * of that server and remove what they created.
+ *
+ * In CI that server is the `postgres` service of the `main` job
+ * (.github/workflows/ci.yml), which also sets `REQUIRE_DATABASE_TESTS=1` and
+ * points `DATABASE_TEST_PG_TOOLS` at the client tools inside the service
+ * container. Locally the suites run against a container (guideline 90).
  */
 import { randomBytes, randomUUID } from 'node:crypto';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
