@@ -26,7 +26,8 @@ export function initializeAuthService(
 		cryptoManager: CryptoManager,
 		context: 'login' | 'restore'
 	) => Promise<void>,
-	onLanguageChange?: (language: string) => void
+	onLanguageChange?: (language: string) => void,
+	onBeforeLoginSession?: () => Promise<void>
 ): { authService: AuthService; sessionManager: SessionManager } {
 	if (!browser) {
 		throw new Error('Auth service can only be initialized in browser environment');
@@ -47,7 +48,8 @@ export function initializeAuthService(
 			storage,
 			apiClient,
 			onStorageInit,
-			onLanguageChange
+			onLanguageChange,
+			onBeforeLoginSession
 		);
 
 		// Persist to globalThis so refs survive HMR module re-evaluation
