@@ -1,0 +1,3 @@
+- Uwierzytelnianie dwuskładnikowe: jego wyłączenie, wygenerowanie nowych kodów zapasowych i usunięcie konta wymagają teraz hasła oraz kodu z aplikacji uwierzytelniającej (albo niewykorzystanego kodu zapasowego). Przy koncie z 2FA te trzy operacje działają w aplikacji od tej wersji
+- Po usunięciu konta na innym urządzeniu aplikacja informuje o tym i proponuje wylogowanie, zamiast zgłaszać wygasłą sesję
+- Inne poprawki i ulepszenia zabezpieczeń

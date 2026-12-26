@@ -1,0 +1,5 @@
+- Przy włączonym uwierzytelnianiu dwuskładnikowym jego wyłączenie, nowe kody zapasowe i usunięcie konta wymagają teraz kodu z aplikacji uwierzytelniającej; te operacje działają w aplikacji od tej wersji
+- Lista zadań nie znika już na chwilę przy starcie i synchronizacji
+- Podzadania: kilka można wpisać pod rząd, pole nazwy nie traci kursora
+- Po usunięciu konta na innym urządzeniu aplikacja informuje o tym i proponuje wylogowanie
+- Inne poprawki i ulepszenia zabezpieczeń

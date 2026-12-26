@@ -1,0 +1,5 @@
+- With two-factor authentication on, turning it off, generating new recovery codes and deleting the account now need a code from the authenticator app; these actions work in the app from this version on
+- The task list no longer disappears for a moment while the app starts and syncs
+- Subtasks: several can be typed in a row, the name field keeps the cursor
+- After the account is deleted on another device, the app says so and offers to sign out
+- Other fixes and security improvements
