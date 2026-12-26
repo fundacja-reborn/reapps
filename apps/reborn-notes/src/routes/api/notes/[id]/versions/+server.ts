@@ -5,6 +5,7 @@ import { createLogger } from '@reborn/utils';
 import { getUserFromToken } from '$lib/server/auth';
 import { checkQuota } from '$lib/server/storage-quota';
 import { apiErrorResponse } from '$lib/server/api-error';
+import { isForeignIdCollision } from '$lib/server/foreign-row';
 import {
   MAX_NOTE_VERSIONS,
   MAX_ENCRYPTED_CONTENT_BYTES,
@@ -108,21 +109,35 @@ export const POST: RequestHandler = async ({ request, params }) => {
     }
 
     // Upsert version
-    await db.noteVersion.upsert({
-      where: { id },
-      create: {
-        id,
-        note_id: params.id,
-        user_id: userId,
-        title_encrypted,
-        content_encrypted,
-        created_at: created_at ? new Date(created_at) : new Date()
-      },
-      update: {
-        title_encrypted,
-        content_encrypted
+    try {
+      await db.noteVersion.upsert({
+        where: { id },
+        create: {
+          id,
+          note_id: params.id,
+          user_id: userId,
+          title_encrypted,
+          content_encrypted,
+          created_at: created_at ? new Date(created_at) : new Date()
+        },
+        update: {
+          title_encrypted,
+          content_encrypted
+        }
+      });
+    } catch (err: unknown) {
+      // The id is taken by a version of another account. Row Level Security hides
+      // that row from the ownership check above; the database refuses instead.
+      const noteStillOwned = async () =>
+        (await db.note.findFirst({
+          where: { id: params.id, user_id: userId },
+          select: { id: true }
+        })) !== null;
+      if (await isForeignIdCollision(err, noteStillOwned)) {
+        return json({ success: false, error: 'Forbidden' }, { status: 403 });
       }
-    });
+      throw err;
+    }
 
     // Prune: keep only the most recent MAX_NOTE_VERSIONS
     // user_id filter is defense-in-depth - current ownership model guarantees one

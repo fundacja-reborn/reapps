@@ -4,6 +4,7 @@ import { forUser, type Prisma } from '@reborn/database';
 import { createLogger } from '@reborn/utils';
 import { validateBody, schemas } from '@reborn/types';
 import { getUserFromToken } from '$lib/server/auth';
+import { isForeignIdCollision } from '$lib/server/foreign-row';
 
 const logger = createLogger('Notes-API-Folders');
 
@@ -98,28 +99,45 @@ export const POST: RequestHandler = async ({ request }) => {
       }
     }
 
-    const folder = await db.folder.upsert({
-      where: { id },
-      create: {
-        id,
-        user_id: userId,
-        name_encrypted,
-        metadata_encrypted: metadata_encrypted ?? null,
-        parent_id: parent_id ?? null,
-        order_index: order_index ?? 0,
-        sync_version: 1
-      },
-      update: {
-        name_encrypted,
-        // Absent = keep the stored bundle: a client build that predates folder
-        // appearance re-pushes folders without the field and must not wipe the
-        // color/icon another device set.
-        ...(metadata_encrypted !== undefined ? { metadata_encrypted } : {}),
-        parent_id: parent_id ?? null,
-        order_index: order_index ?? 0,
-        sync_version: { increment: 1 }
+    let folder;
+    try {
+      folder = await db.folder.upsert({
+        where: { id },
+        create: {
+          id,
+          user_id: userId,
+          name_encrypted,
+          metadata_encrypted: metadata_encrypted ?? null,
+          parent_id: parent_id ?? null,
+          order_index: order_index ?? 0,
+          sync_version: 1
+        },
+        update: {
+          name_encrypted,
+          // Absent = keep the stored bundle: a client build that predates folder
+          // appearance re-pushes folders without the field and must not wipe the
+          // color/icon another device set.
+          ...(metadata_encrypted !== undefined ? { metadata_encrypted } : {}),
+          parent_id: parent_id ?? null,
+          order_index: order_index ?? 0,
+          sync_version: { increment: 1 }
+        }
+      });
+    } catch (err: unknown) {
+      // The id is taken by a folder of another account. Row Level Security hides
+      // that row from the ownership check above; the database refuses instead.
+      const parentStillOwned = parent_id
+        ? async () =>
+            (await db.folder.findFirst({
+              where: { id: parent_id, user_id: userId },
+              select: { id: true }
+            })) !== null
+        : undefined;
+      if (await isForeignIdCollision(err, parentStillOwned)) {
+        return json({ success: false, error: 'Forbidden' }, { status: 403 });
       }
-    });
+      throw err;
+    }
 
     return json({
       success: true,

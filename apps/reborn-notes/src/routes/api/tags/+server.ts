@@ -4,6 +4,7 @@ import { forUser, type Prisma } from '@reborn/database';
 import { createLogger } from '@reborn/utils';
 import { validateBody, schemas } from '@reborn/types';
 import { getUserFromToken } from '$lib/server/auth';
+import { isForeignIdCollision } from '$lib/server/foreign-row';
 
 const logger = createLogger('Notes-API-Tags');
 
@@ -109,6 +110,13 @@ export const POST: RequestHandler = async ({ request }) => {
         }
       });
     } catch (upsertErr: unknown) {
+      // The id is taken by a tag of another account. Row Level Security hides
+      // that row from the ownership check above; the database refuses instead.
+      // The id decides before the name does, so this is never the P2002 below.
+      if (await isForeignIdCollision(upsertErr)) {
+        return json({ success: false, error: 'Forbidden' }, { status: 403 });
+      }
+
       // Handle unique constraint violation on (user_id, name_encrypted).
       // This happens when import re-creates a tag with a new ID but the same
       // encrypted name already exists (e.g. the original tag was deleted by

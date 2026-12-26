@@ -10,6 +10,7 @@
 export { forUser, forLogin, forRefreshToken, forShareSlug, forJob, pingDatabase } from './scoped';
 export { getDatabaseRoleStatus, warnIfRowSecurityIsBypassed } from './role-status';
 export type { DatabaseRoleStatus } from './role-status';
+export { isRowSecurityDenied } from './row-security-error';
 export type {
   UserDb,
   LoginDb,

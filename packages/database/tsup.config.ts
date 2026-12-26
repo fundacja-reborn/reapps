@@ -34,6 +34,7 @@ export default defineConfig({
 export { forUser, forLogin, forRefreshToken, forShareSlug, forJob, pingDatabase } from '../src/scoped';
 export { getDatabaseRoleStatus, warnIfRowSecurityIsBypassed } from '../src/role-status';
 export type { DatabaseRoleStatus } from '../src/role-status';
+export { isRowSecurityDenied } from '../src/row-security-error';
 export type {
   UserDb,
   LoginDb,

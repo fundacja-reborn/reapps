@@ -1,7 +1,8 @@
 /**
  * Support for the Row Level Security integration suite: a throwaway database
- * with the schema, the planned policies and a runtime role that is neither a
- * superuser nor the owner - what the applications will connect as.
+ * with the schema and its policies (from the migrations), the policies still
+ * planned for the remaining tables (./planned-policies.sql) and a runtime role
+ * that is neither a superuser nor the owner - what the applications connect as.
  *
  * `DATABASE_TEST_URL` is an owner (superuser) URL of a PostgreSQL server the
  * suite may create a database and a role on. The suite never touches another
@@ -14,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import type { PrismaClient } from '../generated/prisma/client.js';
 import { provisionAppRole } from '../provision-role';
+import { databaseErrorState } from '../row-security-error';
 
 export const DATABASE_TEST_URL = process.env.DATABASE_TEST_URL;
 
@@ -35,6 +37,8 @@ export interface TestDatabase {
   urlFor(role: string, password: string): string;
   /** Roles a test created on the server; dropped together with the database. */
   extraRoles: string[];
+  /** Tables the migrations alone put under row security, before the planned policies. */
+  securedByMigrations: string[];
   drop(): Promise<void>;
 }
 
@@ -76,10 +80,18 @@ export async function createTestDatabase(): Promise<TestDatabase> {
   const appUrl = withDatabase(serverUrl, database, appRole, appPassword);
   const owner = new pg.Client({ connectionString: ownerUrl });
   await owner.connect();
+  let securedByMigrations: string[];
   try {
     for (const file of migrationFiles()) {
       await owner.query(readFileSync(file, 'utf8'));
     }
+    const secured = await owner.query<{ relname: string }>(
+      `SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+       WHERE n.nspname = 'public' AND c.relkind = 'r' AND c.relrowsecurity
+         AND EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid = c.oid)
+       ORDER BY c.relname`
+    );
+    securedByMigrations = secured.rows.map((row) => row.relname);
     await owner.query(readFileSync(PLANNED_POLICIES, 'utf8'));
   } finally {
     await owner.end();
@@ -93,6 +105,7 @@ export async function createTestDatabase(): Promise<TestDatabase> {
     appRole,
     urlFor: (role, password) => withDatabase(serverUrl, database, role, password),
     extraRoles,
+    securedByMigrations,
     async drop() {
       const cleanup = new pg.Client({ connectionString: serverUrl });
       await cleanup.connect();
@@ -110,18 +123,8 @@ export async function createTestDatabase(): Promise<TestDatabase> {
   };
 }
 
-/**
- * SQLSTATE of a database refusal, from both shapes Prisma 7 gives it: a
- * `DriverAdapterError` for model operations (`cause.originalCode`) and a known
- * request error P2010 for raw queries (`meta.driverAdapterError.cause`).
- */
-export function sqlState(error: unknown): string | undefined {
-  const e = error as {
-    cause?: { originalCode?: string };
-    meta?: { driverAdapterError?: { cause?: { originalCode?: string } } };
-  };
-  return e?.cause?.originalCode ?? e?.meta?.driverAdapterError?.cause?.originalCode;
-}
+/** SQLSTATE of a database refusal, from both shapes Prisma 7 gives it. */
+export const sqlState = databaseErrorState;
 
 /** Prisma's own error code (P2002, P2025, ...), if any. */
 export function prismaCode(error: unknown): string | undefined {
@@ -138,6 +141,22 @@ export async function rejection(fn: () => Promise<unknown>): Promise<unknown> {
   }
   throw new Error('Expected the operation to be rejected, but it resolved');
 }
+
+/**
+ * Tables whose policies a migration already ships (the content tables). The
+ * rest gets them from ./planned-policies.sql until the next migration.
+ */
+export const TABLES_SECURED_BY_MIGRATIONS = [
+  'Folder',
+  'Note',
+  'NoteVersion',
+  'SavedSearch',
+  'SubTask',
+  'Tag',
+  'Task',
+  'TaskList',
+  'UserSettings'
+] as const;
 
 export const MODELS = [
   'user',

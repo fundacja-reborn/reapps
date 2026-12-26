@@ -1,6 +1,7 @@
 /**
  * Integration suite on a real PostgreSQL: the scoped clients of ../scoped.ts
- * against the planned Row Level Security policies (./planned-policies.sql).
+ * against the Row Level Security policies - those the migrations ship (the
+ * content tables) and those still planned (./planned-policies.sql).
  *
  * It answers two questions the mocked specs cannot: does the context a scoped
  * client declares reach the database for every kind of operation, and does the
@@ -13,10 +14,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import pg from 'pg';
 import { PrismaClient } from '../generated/prisma/client.js';
 import { provisionAppRole } from '../provision-role';
+import { isMissingDatabaseContext, isRowSecurityDenied } from '../row-security-error';
 import {
   DATABASE_TEST_URL,
   DATABASE_TESTS_REQUIRED,
   MODELS,
+  TABLES_SECURED_BY_MIGRATIONS,
   belongsTo,
   createTestDatabase,
   future,
@@ -92,6 +95,7 @@ describe.skipIf(!DATABASE_TEST_URL)('scoped clients under Row Level Security', (
     it('cannot TRUNCATE (which row security does not cover)', async () => {
       const error = await rejection(() => plain.$executeRawUnsafe('TRUNCATE "Tag"'));
       expect(sqlState(error)).toBe(REFUSED);
+      expect(isRowSecurityDenied(error)).toBe(true);
     });
 
     it('has row security and at least one policy on every table', async () => {
@@ -106,6 +110,10 @@ describe.skipIf(!DATABASE_TEST_URL)('scoped clients under Row Level Security', (
       expect(
         tables.filter((t) => !t.relrowsecurity || t.policies === 0).map((t) => t.relname)
       ).toEqual([]);
+    });
+
+    it('gets the policies of the content tables from the migrations, not from the planned file', () => {
+      expect(database.securedByMigrations).toEqual([...TABLES_SECURED_BY_MIGRATIONS]);
     });
   });
 
@@ -239,6 +247,9 @@ describe.skipIf(!DATABASE_TEST_URL)('scoped clients under Row Level Security', (
       const error = await rejection(run);
       expect(sqlState(error)).toBe(REFUSED);
       expect(String((error as Error).message)).toContain(NO_CONTEXT);
+      // A server fault, not a refusal a route may answer with 403.
+      expect(isMissingDatabaseContext(error)).toBe(true);
+      expect(isRowSecurityDenied(error)).toBe(false);
     });
 
     it('cannot write either', async () => {
@@ -521,6 +532,20 @@ describe.skipIf(!DATABASE_TEST_URL)('scoped clients under Row Level Security', (
       const error = await rejection(() => write(scoped.forUser(a.id)));
       expect(sqlState(error)).toBe(REFUSED);
       expect(String((error as Error).message)).toContain('row-level security');
+      expect(isRowSecurityDenied(error)).toBe(true);
+      expect(isMissingDatabaseContext(error)).toBe(false);
+    });
+
+    it('reports a refused raw statement the same way as a refused model operation', async () => {
+      const error = await rejection(
+        () =>
+          scoped.forUser(a.id)
+            .$executeRaw`UPDATE "Note" SET user_id = ${b.id} WHERE id = ${a.noteIds[0]}`
+      );
+      expect(prismaCode(error)).toBe('P2010');
+      expect(sqlState(error)).toBe(REFUSED);
+      expect(isRowSecurityDenied(error)).toBe(true);
+      expect((await owner.note.findUnique({ where: { id: a.noteIds[0] } }))?.user_id).toBe(a.id);
     });
 
     it('still accepts a folder under an own folder (the parent check is not a blanket refusal)', async () => {
@@ -545,9 +570,135 @@ describe.skipIf(!DATABASE_TEST_URL)('scoped clients under Row Level Security', (
           })
         );
         expect(sqlState(error)).toBe(REFUSED);
+        expect(isRowSecurityDenied(error)).toBe(true);
         expect(
           (await owner.note.findUnique({ where: { id: b.noteIds[1] } }))?.title_encrypted
         ).toBe('iv:ct');
+      });
+
+      // The upserts of the routes that take a client-chosen id (POST of notes,
+      // folders, tags, saved searches, versions). The route's own lookup cannot
+      // see the row of the other account, so this refusal is what it answers
+      // 403 from.
+      it.each([
+        [
+          'a folder',
+          async (db: ReturnType<typeof scoped.forUser>) => {
+            const id = b.folderId;
+            return db.folder.upsert({
+              where: { id },
+              create: { id, user_id: a.id, name_encrypted: 'x', sync_version: 1 },
+              update: { name_encrypted: 'stolen', sync_version: { increment: 1 } }
+            });
+          }
+        ],
+        [
+          'a tag',
+          async (db: ReturnType<typeof scoped.forUser>) => {
+            const id = (await owner.tag.findFirstOrThrow({ where: { user_id: b.id } })).id;
+            return db.tag.upsert({
+              where: { id },
+              create: { id, user_id: a.id, name_encrypted: 'iv:other-name', sync_version: 1 },
+              update: { name_encrypted: 'stolen', sync_version: { increment: 1 } }
+            });
+          }
+        ],
+        [
+          // The id decides, not the name: the account already has a tag called
+          // like this, yet the answer is the refusal, not the unique violation
+          // the route resolves to the existing tag.
+          'a tag whose name the account already uses',
+          async (db: ReturnType<typeof scoped.forUser>) => {
+            const id = (await owner.tag.findFirstOrThrow({ where: { user_id: b.id } })).id;
+            return db.tag.upsert({
+              where: { id },
+              create: { id, user_id: a.id, name_encrypted: 'iv:tag1', sync_version: 1 },
+              update: { name_encrypted: 'iv:tag1', sync_version: { increment: 1 } }
+            });
+          }
+        ],
+        [
+          'a saved search',
+          async (db: ReturnType<typeof scoped.forUser>) => {
+            const id = (await owner.savedSearch.findFirstOrThrow({ where: { user_id: b.id } })).id;
+            return db.savedSearch.upsert({
+              where: { id },
+              create: { id, user_id: a.id, name_encrypted: 'x', query_encrypted: 'x' },
+              update: { name_encrypted: 'stolen', sync_version: { increment: 1 } }
+            });
+          }
+        ],
+        [
+          'a note version',
+          async (db: ReturnType<typeof scoped.forUser>) => {
+            const id = (await owner.noteVersion.findFirstOrThrow({ where: { user_id: b.id } })).id;
+            return db.noteVersion.upsert({
+              where: { id },
+              create: {
+                id,
+                user_id: a.id,
+                note_id: a.noteIds[0],
+                title_encrypted: 'x',
+                content_encrypted: 'x'
+              },
+              update: { title_encrypted: 'stolen' }
+            });
+          }
+        ]
+      ])('upsert on the id of %s is refused by the policy', async (_name, write) => {
+        const error = await rejection(() => write(scoped.forUser(a.id)));
+        expect(sqlState(error)).toBe(REFUSED);
+        expect(isRowSecurityDenied(error)).toBe(true);
+      });
+
+      it('leaves the rows of the other account as they were', async () => {
+        const untouched = { user_id: b.id };
+        expect(await owner.folder.count({ where: { ...untouched, name_encrypted: 'iv:ct' } })).toBe(
+          2
+        );
+        expect(
+          (await owner.tag.findMany({ where: untouched, select: { name_encrypted: true } }))
+            .map((tag) => tag.name_encrypted)
+            .sort()
+        ).toEqual(['iv:tag1', 'iv:tag2']);
+        expect(
+          await owner.savedSearch.count({ where: { ...untouched, name_encrypted: 'iv:ct' } })
+        ).toBe(1);
+        expect(
+          await owner.noteVersion.count({ where: { ...untouched, title_encrypted: 'iv:ct' } })
+        ).toBe(5);
+      });
+
+      it('an own tag with the same name under a new id stays a unique violation', async () => {
+        // What the tags route resolves to the existing tag; not a refusal.
+        const id = randomUUID();
+        const error = await rejection(() =>
+          scoped.forUser(a.id).tag.upsert({
+            where: { id },
+            create: { id, user_id: a.id, name_encrypted: 'iv:tag1', sync_version: 1 },
+            update: { name_encrypted: 'iv:tag1', sync_version: { increment: 1 } }
+          })
+        );
+        expect(prismaCode(error)).toBe('P2002');
+        expect(isRowSecurityDenied(error)).toBe(false);
+      });
+
+      it('an upsert into a folder deleted meanwhile is refused like a collision, and the folder lookup tells them apart', async () => {
+        // The routes check the folder first; this is the write after the folder
+        // went away. The policy answers before the foreign key would.
+        const db = scoped.forUser(a.id);
+        const id = randomUUID();
+        const folder_id = randomUUID();
+        const error = await rejection(() =>
+          db.note.upsert({
+            where: { id },
+            create: { id, user_id: a.id, folder_id, title_encrypted: 'x', content_encrypted: 'x' },
+            update: { folder_id, title_encrypted: 'x' }
+          })
+        );
+        expect(isRowSecurityDenied(error)).toBe(true);
+        expect(await db.folder.findFirst({ where: { id: folder_id, user_id: a.id } })).toBeNull();
+        expect(await owner.note.findUnique({ where: { id } })).toBeNull();
       });
 
       it('upsert on its push endpoint is refused by the policy', async () => {
@@ -953,6 +1104,7 @@ describe.skipIf(!DATABASE_TEST_URL)('scoped clients under Row Level Security', (
           })
         );
         expect(sqlState(error)).toBe(REFUSED);
+        expect(isRowSecurityDenied(error)).toBe(true);
       });
     });
 

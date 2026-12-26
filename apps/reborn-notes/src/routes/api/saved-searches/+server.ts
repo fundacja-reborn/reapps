@@ -4,6 +4,7 @@ import { forUser, type Prisma } from '@reborn/database';
 import { createLogger } from '@reborn/utils';
 import { validateBody, schemas } from '@reborn/types';
 import { getUserFromToken } from '$lib/server/auth';
+import { isForeignIdCollision } from '$lib/server/foreign-row';
 
 const logger = createLogger('Notes-API-SavedSearches');
 
@@ -124,28 +125,45 @@ export const POST: RequestHandler = async ({ request }) => {
     const createdAt =
       created_at && !Number.isNaN(Date.parse(created_at)) ? new Date(created_at) : undefined;
 
-    const search = await db.savedSearch.upsert({
-      where: { id },
-      create: {
-        id,
-        user_id: userId,
-        name_encrypted,
-        query_encrypted,
-        metadata_encrypted: metadata_encrypted ?? null,
-        folder_id: folder_id ?? null,
-        position: position ?? 0,
-        created_at: createdAt,
-        sync_version: 1
-      },
-      update: {
-        name_encrypted,
-        query_encrypted,
-        metadata_encrypted: metadata_encrypted ?? null,
-        folder_id: folder_id ?? null,
-        position: position ?? 0,
-        sync_version: { increment: 1 }
+    let search;
+    try {
+      search = await db.savedSearch.upsert({
+        where: { id },
+        create: {
+          id,
+          user_id: userId,
+          name_encrypted,
+          query_encrypted,
+          metadata_encrypted: metadata_encrypted ?? null,
+          folder_id: folder_id ?? null,
+          position: position ?? 0,
+          created_at: createdAt,
+          sync_version: 1
+        },
+        update: {
+          name_encrypted,
+          query_encrypted,
+          metadata_encrypted: metadata_encrypted ?? null,
+          folder_id: folder_id ?? null,
+          position: position ?? 0,
+          sync_version: { increment: 1 }
+        }
+      });
+    } catch (err: unknown) {
+      // The id is taken by a saved search of another account. Row Level Security
+      // hides that row from the ownership check above; the database refuses instead.
+      const folderStillOwned = folder_id
+        ? async () =>
+            (await db.folder.findFirst({
+              where: { id: folder_id, user_id: userId },
+              select: { id: true }
+            })) !== null
+        : undefined;
+      if (await isForeignIdCollision(err, folderStillOwned)) {
+        return json({ success: false, error: 'Forbidden' }, { status: 403 });
       }
-    });
+      throw err;
+    }
 
     return json({
       success: true,

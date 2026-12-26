@@ -6,6 +6,7 @@ import { validateBody, schemas } from '@reborn/types';
 import { getUserFromToken } from '$lib/server/auth';
 import { checkQuota } from '$lib/server/storage-quota';
 import { apiErrorResponse } from '$lib/server/api-error';
+import { isForeignIdCollision } from '$lib/server/foreign-row';
 
 const logger = createLogger('Notes-API-Notes');
 
@@ -226,26 +227,43 @@ export const POST: RequestHandler = async ({ request }) => {
       return json({ success: false, error: 'Forbidden' }, { status: 403 });
     }
 
-    const note = await db.note.upsert({
-      where: { id },
-      create: {
-        id,
-        user_id: userId,
-        folder_id: folder_id ?? null,
-        title_encrypted,
-        content_encrypted: content_encrypted ?? '',
-        metadata_encrypted: metadata_encrypted ?? null,
-        created_at: created_at ? new Date(created_at) : undefined,
-        sync_version: 1
-      },
-      update: {
-        title_encrypted,
-        content_encrypted: content_encrypted ?? '',
-        folder_id: folder_id ?? null,
-        metadata_encrypted: metadata_encrypted ?? undefined,
-        sync_version: { increment: 1 }
+    let note;
+    try {
+      note = await db.note.upsert({
+        where: { id },
+        create: {
+          id,
+          user_id: userId,
+          folder_id: folder_id ?? null,
+          title_encrypted,
+          content_encrypted: content_encrypted ?? '',
+          metadata_encrypted: metadata_encrypted ?? null,
+          created_at: created_at ? new Date(created_at) : undefined,
+          sync_version: 1
+        },
+        update: {
+          title_encrypted,
+          content_encrypted: content_encrypted ?? '',
+          folder_id: folder_id ?? null,
+          metadata_encrypted: metadata_encrypted ?? undefined,
+          sync_version: { increment: 1 }
+        }
+      });
+    } catch (err: unknown) {
+      // The id is taken by a note of another account. Row Level Security hides
+      // that row from the ownership check above; the database refuses instead.
+      const folderStillOwned = folder_id
+        ? async () =>
+            (await db.folder.findFirst({
+              where: { id: folder_id, user_id: userId },
+              select: { id: true }
+            })) !== null
+        : undefined;
+      if (await isForeignIdCollision(err, folderStillOwned)) {
+        return json({ success: false, error: 'Forbidden' }, { status: 403 });
       }
-    });
+      throw err;
+    }
 
     return json({
       success: true,
