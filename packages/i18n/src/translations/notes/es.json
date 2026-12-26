@@ -952,6 +952,7 @@
     "initial": {
       "title": "Sincronizando tus notas",
       "message": "La descarga de tus datos cifrados desde el servidor puede tardar un momento.",
+      "failed": "Tus notas aún no se han podido descargar.",
       "building": "Creando tu base de datos local",
       "count": "{done} / {total}",
       "building_hint": "Solo una vez tras iniciar sesión - después tus notas se abren al instante, incluso sin conexión."

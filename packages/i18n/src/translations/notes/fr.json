@@ -952,6 +952,7 @@
     "initial": {
       "title": "Synchronisation de vos notes",
       "message": "Le téléchargement de vos données chiffrées depuis le serveur peut prendre un instant.",
+      "failed": "Vos notes n'ont pas encore pu être téléchargées.",
       "building": "Création de votre base de données locale",
       "count": "{done} / {total}",
       "building_hint": "Une seule fois après la connexion - ensuite vos notes s'ouvrent instantanément, même hors ligne."

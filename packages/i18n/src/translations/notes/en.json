@@ -952,6 +952,7 @@
     "initial": {
       "title": "Syncing your notes",
       "message": "Downloading your encrypted data from the server may take a moment.",
+      "failed": "Your notes could not be downloaded yet.",
       "building": "Building your local database",
       "count": "{done} / {total}",
       "building_hint": "One-time setup after sign-in - then your notes open instantly, even offline."

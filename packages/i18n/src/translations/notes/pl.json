@@ -952,6 +952,7 @@
     "initial": {
       "title": "Trwa synchronizacja Twoich notatek",
       "message": "Pobieranie zaszyfrowanych danych z serwera może chwilę potrwać.",
+      "failed": "Nie udało się jeszcze pobrać Twoich notatek.",
       "building": "Budowanie lokalnej bazy danych",
       "count": "{done} / {total}",
       "building_hint": "Jednorazowo po zalogowaniu - potem notatki otwierają się natychmiast, też offline."
