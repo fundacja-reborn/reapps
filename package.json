@@ -58,7 +58,7 @@
     "prettier": "3.10.3",
     "prettier-plugin-svelte": "3.5.2",
     "sharp": "0.35.6",
-    "svelte": "5.56.3",
+    "svelte": "5.63.0",
     "svelte-check": "4.8.2",
     "svelte-toolbelt": "0.13.0",
     "tslib": "2.9.1",

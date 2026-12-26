@@ -59,7 +59,7 @@
     "demo:build": "cd demo && vite build"
   },
   "peerDependencies": {
-    "svelte": "5.56.3",
+    "svelte": "5.63.0",
     "tailwindcss": "4.3.5"
   },
   "dependencies": {
@@ -92,7 +92,7 @@
     "eslint": "10.17.0",
     "postcss": "8.5.35",
     "storybook": "10.6.11",
-    "svelte": "5.56.3",
+    "svelte": "5.63.0",
     "svelte-check": "4.8.2",
     "tailwind-variants": "3.3.1",
     "tailwindcss": "4.3.5",
