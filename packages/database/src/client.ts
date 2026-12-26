@@ -26,7 +26,7 @@ const OPERATION_TRANSACTION_LIMITS = { maxWait: 30_000, timeout: 60_000 };
 /**
  * The plain client. Not exported from the package: applications use the scoped
  * clients in scoped.ts, which declare who a query acts for. Inside the package
- * it is for scoped.ts and the seed script only.
+ * it is for scoped.ts and the catalog read in role-status.ts only.
  */
 export const prisma =
   globalForPrisma.prisma ??

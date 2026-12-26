@@ -1,4 +1,4 @@
-# docker-compose.localprod.yml.example — Local production-build smoke test
+# docker-compose.localprod.yml.example - Local production-build smoke test
 #
 # This is an EXAMPLE file. Copy it to `docker-compose.localprod.yml`. The actual
 # `docker-compose.localprod.yml` is in .gitignore.
@@ -7,28 +7,28 @@
 #
 # Purpose: run the **production** image (multi-stage Dockerfile, pre-compiled
 # SvelteKit server) on `http://localhost` so you can smoke-test the prod build
-# locally — without touching staging or prod. Catches bugs that only appear
+# locally - without touching staging or prod. Catches bugs that only appear
 # in the production artifact (env_file precedence, missing build-time PUBLIC_*
 # vars, broken multi-stage layers) BEFORE you push.
 #
 # Differences vs docker-compose.prod.yml.example:
 #   - `ORIGIN` / `PUBLIC_SITE_URL` = http://localhost (not your production URL)
 #   - DB credentials default to `postgres:postgres` from the base compose
-#     (no `${DB_PASSWORD}` indirection — base compose is enough)
-#   - `restart: unless-stopped` (vs prod's `always`) — it's a local box
+#     (no `${DB_PASSWORD}` indirection - base compose is enough)
+#   - `restart: unless-stopped` (vs prod's `always`) - it's a local box
 #
 # Secrets (JWT_SECRET, SESSION_SECRET, REFRESH_TOKEN_SECRET, etc.) are loaded
-# from `.env` via the base compose's `env_file:` — DO NOT add `env_file: !reset
+# from `.env` via the base compose's `env_file:` - DO NOT add `env_file: !reset
 # []` here, or login will fail with 401 even though healthchecks pass.
 #
-# Usage with reverse proxy (recommended — mirrors prod via shared origin):
+# Usage with reverse proxy (recommended - mirrors prod via shared origin):
 #   docker compose -f docker-compose.yml -f docker-compose.localprod.yml \
 #     -f docker-compose.proxy.yml --profile with-notes -p reborn-localprod \
 #     up -d --build --wait
 #   → http://localhost/task   (Reborn Task)
 #   → http://localhost/notes  (Reborn Notes)
 #
-# Direct access (no proxy, quick sanity checks only — CSRF flows may differ):
+# Direct access (no proxy, quick sanity checks only - CSRF flows may differ):
 #   docker compose -f docker-compose.yml -f docker-compose.localprod.yml \
 #     --profile with-notes -p reborn-localprod up -d --build --wait
 #   → http://localhost:4200/task/
@@ -63,7 +63,9 @@ services:
       PORT: '4200'
       HOST: '0.0.0.0'
       ORIGIN: http://localhost
-      DATABASE_URL: 'postgresql://postgres:postgres@db:5432/reborn?sslmode=disable'
+      # Runtime role (created at start by provision-app-role) and the owner for migrations.
+      DATABASE_URL: 'postgresql://reapps_app:reapps_app@db:5432/reborn?sslmode=disable'
+      DATABASE_MIGRATION_URL: 'postgresql://postgres:postgres@db:5432/reborn?sslmode=disable'
     command: !reset null
     healthcheck:
       test: ['CMD', 'wget', '--spider', '-q', 'http://127.0.0.1:4200/task/']
@@ -91,7 +93,7 @@ services:
       PORT: '4201'
       HOST: '0.0.0.0'
       ORIGIN: http://localhost
-      DATABASE_URL: 'postgresql://postgres:postgres@db:5432/reborn?sslmode=disable'
+      DATABASE_URL: 'postgresql://reapps_app:reapps_app@db:5432/reborn?sslmode=disable'
     command: !reset null
     healthcheck:
       test: ['CMD', 'wget', '--spider', '-q', 'http://127.0.0.1:4201/notes/']

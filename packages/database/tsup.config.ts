@@ -1,7 +1,9 @@
 import { defineConfig } from 'tsup';
 
 export default defineConfig({
-  entry: ['src/index.ts'],
+  // index: the package API. provision-app-role: the command the container start
+  // runs after the migrations (node dist/provision-app-role.js).
+  entry: ['src/index.ts', 'src/provision-app-role.ts'],
   format: ['esm'],
   dts: false,
   sourcemap: false,
@@ -30,6 +32,8 @@ export default defineConfig({
 // generated/ - the prisma types live only in src/, so we point at them via a
 // relative path back to source).
 export { forUser, forLogin, forRefreshToken, forShareSlug, forJob, pingDatabase } from '../src/scoped';
+export { getDatabaseRoleStatus, warnIfRowSecurityIsBypassed } from '../src/role-status';
+export type { DatabaseRoleStatus } from '../src/role-status';
 export type {
   UserDb,
   LoginDb,

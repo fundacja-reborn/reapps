@@ -14,6 +14,7 @@
     "db:generate": "cd packages/database && pnpm db:generate",
     "db:studio": "cd packages/database && pnpm db:studio",
     "db:seed": "cd packages/database && pnpm db:seed",
+    "db:provision-role": "cd packages/database && pnpm db:provision-role",
     "db:setup": "pnpm db:generate && pnpm db:migrate && pnpm db:seed",
     "knip": "knip",
     "release": "node scripts/release.mjs",

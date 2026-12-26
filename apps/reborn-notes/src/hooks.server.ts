@@ -1,3 +1,4 @@
+import { building } from '$app/environment';
 import { json } from '@sveltejs/kit';
 import type { Handle } from '@sveltejs/kit';
 import { sequence } from '@sveltejs/kit/hooks';
@@ -15,7 +16,8 @@ import {
   findIdempotencyKey,
   storeIdempotencyResponse,
   cleanupExpiredKeys,
-  cleanupExpiredShares
+  cleanupExpiredShares,
+  warnIfRowSecurityIsBypassed
 } from '@reborn/database';
 import { createLogger } from '@reborn/utils';
 import { escAttr, injectShareMeta } from '$lib/server/share-og';
@@ -25,6 +27,12 @@ import { getTextDirection } from '@reborn/i18n/direction';
 import { DEFAULT_LOCALE, isSupportedLocale, type SupportedLocale } from '@reborn/i18n/config';
 
 const logger = createLogger('hooks.server');
+
+// One warning in the log when the role this server connects to the database as
+// is exempt from Row Level Security (a superuser or the owner of the tables).
+if (!building && process.env.NODE_ENV !== 'test') {
+  void warnIfRowSecurityIsBypassed();
+}
 
 // ── Rate-limited auth routes ──────────────────────────────────────
 

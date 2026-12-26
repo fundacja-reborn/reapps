@@ -61,7 +61,11 @@ services:
     # - points to the 'db' container (not localhost)
     environment:
       NODE_ENV: development
-      DATABASE_URL: 'postgresql://postgres:postgres@db:5432/reborn?sslmode=disable'
+      # The applications connect as a runtime role without superuser rights,
+      # so Row Level Security applies to them; migrations run as the owner.
+      # The role is created at start (provision-app-role), dev password only.
+      DATABASE_URL: 'postgresql://reapps_app:reapps_app@db:5432/reborn?sslmode=disable'
+      DATABASE_MIGRATION_URL: 'postgresql://postgres:postgres@db:5432/reborn?sslmode=disable'
       NX_DAEMON: 'false'
       CI: 'true'
     command: >
@@ -70,6 +74,7 @@ services:
         pnpm install &&
         pnpm --filter @reborn/database exec prisma migrate deploy &&
         pnpm nx build @reborn/database &&
+        node packages/database/dist/provision-app-role.js &&
         pnpm nx dev-host reborn-task
       "
     healthcheck:
@@ -97,7 +102,8 @@ services:
       - .env
     environment:
       NODE_ENV: development
-      DATABASE_URL: 'postgresql://postgres:postgres@db:5432/reborn?sslmode=disable'
+      # Same runtime role as reborn-task, which creates it before this service starts.
+      DATABASE_URL: 'postgresql://reapps_app:reapps_app@db:5432/reborn?sslmode=disable'
       NX_DAEMON: 'false'
       CI: 'true'
     command: >
