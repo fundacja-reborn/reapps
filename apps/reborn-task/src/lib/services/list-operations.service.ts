@@ -325,6 +325,11 @@ export class ListOperationsService {
 				entityId: newList.id,
 				data: newList
 			});
+			// Push it now, like every other change. Without this the new list
+			// waited for the periodic sync (up to 5 minutes) unless a task was
+			// added to it first.
+			const { syncService } = await import('./sync.service');
+			syncService.scheduleSyncSoon();
 			logger.info('Created new list', { userId, listId: newList.id });
 			return newList.id;
 		} catch (error: unknown) {
