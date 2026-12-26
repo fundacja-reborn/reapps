@@ -53,8 +53,28 @@ export class AuthService implements IAuthService {
       cryptoManager: CryptoManager,
       context: 'login' | 'restore'
     ) => Promise<void>,
-    private onLanguageChange?: (language: string) => void
+    private onLanguageChange?: (language: string) => void,
+    /**
+     * Awaited right before a sign-in announces its session. The app clears the
+     * previous account's local data here: the session is what starts the first
+     * sync, and a clear that ran after it wiped rows the sync had just written.
+     */
+    private onBeforeLoginSession?: () => Promise<void>
   ) {}
+
+  /**
+   * Gives the app its turn before the session of a signing-in account exists.
+   * A failure does not fail the sign-in: onStorageInit('login') still runs
+   * after the session and can make up for it.
+   */
+  private async prepareForLoginSession(): Promise<void> {
+    if (!this.onBeforeLoginSession) return;
+    try {
+      await this.onBeforeLoginSession();
+    } catch (error) {
+      logger.error('Failed to prepare the device for the new session:', error);
+    }
+  }
 
   /**
    * Login user
@@ -291,6 +311,10 @@ export class AuthService implements IAuthService {
 
       logger.debug('Master key loaded successfully');
 
+      // Before the session: whatever reacts to it (the first sync) must find
+      // the device already reset for this account.
+      await this.prepareForLoginSession();
+
       // Update session state
       this.sessionManager.setAuthenticated(loginData.user, true);
 
@@ -340,6 +364,9 @@ export class AuthService implements IAuthService {
         this.sessionManager.setError('Incomplete user data received after 2FA');
         return false;
       }
+
+      // Before the session, as in completeLogin().
+      await this.prepareForLoginSession();
 
       // Update session state
       this.sessionManager.setAuthenticated(verificationData.user, true);

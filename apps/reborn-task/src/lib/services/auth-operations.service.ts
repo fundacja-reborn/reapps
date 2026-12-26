@@ -172,6 +172,43 @@ export class AuthOperationsService {
 	}
 
 	/**
+	 * True from a completed {@link resetDeviceForLogin} until the
+	 * onStorageInit('login') of the same sign-in has seen it.
+	 */
+	private deviceResetForLogin = false;
+
+	/**
+	 * Clears what a previous account (or a local-only session) left on this
+	 * device. AuthService awaits it right before a sign-in announces its
+	 * session, and that order is the point: the session starts the first sync
+	 * (root layout, the effect on `hasE2E`), so the local database must be
+	 * empty before it, not shortly after. With the clear in onStorageInit, on a
+	 * phone the pull could store the account's lists and its first tasks before
+	 * the clear reached those stores. The device was then left without them
+	 * until the next sync, and with no list at all it made a new default list
+	 * and pushed it to the account.
+	 *
+	 * Native: a previous account's reminders (planned and shown) and exported
+	 * files go with its data (the new account's tasks re-plan after the sync).
+	 * Before the session for the same reason: the cancel must not hit reminders
+	 * the new account's sync has planned.
+	 */
+	private async resetDeviceForLogin(): Promise<void> {
+		this.deviceResetForLogin = false;
+		await clearNativeAccountTraces();
+		const { clearAllUserData, initializeStorage, isDatabaseInitialized } =
+			await import('@reborn/storage');
+		// Not opened yet in this page (a sign-in right after a cold start): open
+		// it, or a previous account's rows would wait in it for the first read.
+		if (!isDatabaseInitialized()) {
+			await initializeStorage('task');
+		}
+		await clearAllUserData();
+		logger.info('Cleared previous user data from IndexedDB before the session');
+		this.deviceResetForLogin = true;
+	}
+
+	/**
 	 * Initialize storage callback
 	 * This is called from AuthService after successful login/unlock.
 	 *
@@ -214,18 +251,26 @@ export class AuthOperationsService {
 			// ghost tasks when switching users or after account deletion + re-register.
 			// On 'restore' (same user, master key loaded from IndexedDB on app start)
 			// we MUST preserve local data, otherwise offline edits are lost.
+			// A sign-in has cleared already, before its session (resetDeviceForLogin).
+			// Clearing here again would race the first sync: the root layout starts
+			// it the moment the session exists, and this callback runs after that.
+			// Only a path that never passed through the reset still clears here.
 			if (context === 'login') {
-				// Native: a previous account's reminders (planned and shown) and
-				// exported files go with its data (the new account's tasks re-plan
-				// after the sync).
-				await clearNativeAccountTraces();
-				const { clearAllUserData, isDatabaseInitialized } = await import('@reborn/storage');
-				if (isDatabaseInitialized()) {
-					try {
-						await clearAllUserData();
-						logger.info('Cleared previous user data from IndexedDB before login');
-					} catch (err) {
-						logger.error('Failed to clear IndexedDB before login:', err);
+				const alreadyReset = this.deviceResetForLogin;
+				this.deviceResetForLogin = false;
+				if (!alreadyReset) {
+					// Native: a previous account's reminders (planned and shown) and
+					// exported files go with its data (the new account's tasks re-plan
+					// after the sync).
+					await clearNativeAccountTraces();
+					const { clearAllUserData, isDatabaseInitialized } = await import('@reborn/storage');
+					if (isDatabaseInitialized()) {
+						try {
+							await clearAllUserData();
+							logger.info('Cleared previous user data from IndexedDB before login');
+						} catch (err) {
+							logger.error('Failed to clear IndexedDB before login:', err);
+						}
 					}
 				}
 			}
@@ -361,7 +406,8 @@ export class AuthOperationsService {
 			logger.debug('Initializing auth service for the first time');
 			const { sessionManager } = initializeAuthService(
 				this.onStorageInit.bind(this),
-				this.onLanguageChange.bind(this)
+				this.onLanguageChange.bind(this),
+				this.resetDeviceForLogin.bind(this)
 			);
 			globalThis.__sessionManagerInstance = sessionManager;
 			globalThis.__authServiceInitialized = true;

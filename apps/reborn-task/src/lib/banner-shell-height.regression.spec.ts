@@ -22,6 +22,7 @@ import { resolve } from 'path';
 const routes = resolve(__dirname, '../routes');
 const root = readFileSync(resolve(routes, '+layout.svelte'), 'utf-8');
 const shell = readFileSync(resolve(routes, '(app)/+layout.svelte'), 'utf-8');
+const rail = readFileSync(resolve(__dirname, 'components/layout/IconNav.svelte'), 'utf-8');
 
 describe('re/task - banners above the app do not push it off screen (regression)', () => {
 	it('the root layout measures the banners and hands the height to the app', () => {
@@ -56,5 +57,18 @@ describe('re/task - banners above the app do not push it off screen (regression)
 		const tag = shell.slice(start, shell.indexOf('>', start));
 		expect(tag).toContain('top-[var(--rn-banner-h,0px)]');
 		expect(tag).toContain('h-auto');
+	});
+
+	it('the icon rail scrolls when the shortened shell cannot hold it', () => {
+		// A phone in landscape is about 411 px tall. Under a banner the shell
+		// keeps about 350 px and the rail needs more, even with its buttons
+		// shrunk: the avatar menu, the last entry, was cut in half below the
+		// screen (Android emulator, 2026-12-26). The shell clips, so the rail
+		// has to scroll on its own.
+		const start = rail.indexOf('<nav\n', rail.indexOf('Vertical mode'));
+		expect(start).toBeGreaterThan(-1);
+		const tag = rail.slice(start, rail.indexOf('>', start));
+		expect(tag).toContain('flex-col');
+		expect(tag).toContain('overflow-y-auto');
 	});
 });
