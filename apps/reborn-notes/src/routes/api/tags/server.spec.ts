@@ -13,7 +13,15 @@ const mockPrisma = {
 
 /** The route's only way to the database: the client of the signed-in account. */
 const mockForUser = vi.fn<(userId: string) => typeof mockPrisma>(() => mockPrisma);
-vi.mock('@reborn/database', () => ({ forUser: mockForUser }));
+/**
+ * What the database answers when a row security policy does not allow a write;
+ * `isRowSecurityDenied` of the real package recognises it by its SQLSTATE.
+ */
+const ROW_SECURITY_REFUSAL = new Error('new row violates row-level security policy');
+vi.mock('@reborn/database', () => ({
+  forUser: mockForUser,
+  isRowSecurityDenied: (error: unknown) => error === ROW_SECURITY_REFUSAL
+}));
 
 const mockGetUserFromToken = vi.fn();
 vi.mock('$lib/server/auth', () => ({
@@ -114,5 +122,53 @@ describe('POST /api/tags (per-user row cap)', () => {
     expect(data.success).toBe(false);
     expect(mockPrisma.tag.count).not.toHaveBeenCalled();
     expect(mockPrisma.tag.upsert).not.toHaveBeenCalled();
+  });
+});
+
+// ── Row Level Security: an id taken by another account ────────────
+
+describe('POST /api/tags (id of another account under row security)', () => {
+  beforeEach(() => {
+    // Row security hides the row of the other account from the lookup.
+    mockPrisma.tag.findUnique.mockResolvedValue(null);
+    mockPrisma.tag.count.mockResolvedValue(3);
+  });
+
+  it('answers 403 when the database refuses the upsert', async () => {
+    mockPrisma.tag.upsert.mockRejectedValue(ROW_SECURITY_REFUSAL);
+
+    const { status, data } = await callPost();
+
+    expect(status).toBe(403);
+    expect(data).toEqual({ success: false, error: 'Forbidden' });
+    // Not mistaken for the same-name case below.
+    expect(mockPrisma.tag.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('still resolves a same-name unique violation to the existing own tag', async () => {
+    mockPrisma.tag.upsert.mockRejectedValue(Object.assign(new Error('unique'), { code: 'P2002' }));
+    mockPrisma.tag.findFirst.mockResolvedValue({
+      id: 'existing-tag',
+      created_at: new Date(),
+      updated_at: new Date(),
+      sync_version: 4
+    });
+
+    const { status, data } = await callPost();
+
+    expect(status).toBe(200);
+    expect(data.data).toMatchObject({ id: 'existing-tag', sync_version: 4 });
+    expect(mockPrisma.tag.findFirst).toHaveBeenCalledWith({
+      where: { user_id: USER_ID, name_encrypted: TAG_BODY.name_encrypted }
+    });
+  });
+
+  it('keeps any other database error a 500', async () => {
+    mockPrisma.tag.upsert.mockRejectedValue(new Error('connection lost'));
+
+    const { status, data } = await callPost();
+
+    expect(status).toBe(500);
+    expect(data.success).toBe(false);
   });
 });

@@ -14,7 +14,15 @@ const mockPrisma = {
 
 /** The route's only way to the database: the client of the signed-in account. */
 const mockForUser = vi.fn<(userId: string) => typeof mockPrisma>(() => mockPrisma);
-vi.mock('@reborn/database', () => ({ forUser: mockForUser }));
+/**
+ * What the database answers when a row security policy does not allow a write;
+ * `isRowSecurityDenied` of the real package recognises it by its SQLSTATE.
+ */
+const ROW_SECURITY_REFUSAL = new Error('new row violates row-level security policy');
+vi.mock('@reborn/database', () => ({
+  forUser: mockForUser,
+  isRowSecurityDenied: (error: unknown) => error === ROW_SECURITY_REFUSAL
+}));
 
 const mockGetUserFromToken = vi.fn();
 vi.mock('$lib/server/auth', () => ({
@@ -181,5 +189,63 @@ describe('GET /api/folders (metadata_encrypted)', () => {
     expect(response.status).toBe(200);
     expect(mockForUser).toHaveBeenCalledWith(USER_ID);
     expect(body.data[0].metadata_encrypted).toBe(METADATA);
+  });
+});
+
+// ── Row Level Security: an id taken by another account ────────────
+
+describe('POST /api/folders (id of another account under row security)', () => {
+  const PARENT_ID = 'c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f';
+
+  beforeEach(() => {
+    // Row security hides the row of the other account from the lookup.
+    mockPrisma.folder.findUnique.mockResolvedValue(null);
+    mockPrisma.folder.count.mockResolvedValue(3);
+    mockPrisma.folder.upsert.mockRejectedValue(ROW_SECURITY_REFUSAL);
+  });
+
+  it('answers 403 when the database refuses the upsert', async () => {
+    const { status, data } = await callPost();
+
+    expect(status).toBe(403);
+    expect(data).toEqual({ success: false, error: 'Forbidden' });
+  });
+
+  it('answers 403 for a folder with a parent that is still there', async () => {
+    mockValidateBody.mockReturnValue({
+      success: true,
+      data: { ...FOLDER_BODY, parent_id: PARENT_ID }
+    });
+    mockPrisma.folder.findFirst.mockResolvedValue({ id: PARENT_ID });
+
+    const { status } = await callPost();
+
+    expect(status).toBe(403);
+    expect(mockPrisma.folder.findFirst).toHaveBeenLastCalledWith({
+      where: { id: PARENT_ID, user_id: USER_ID },
+      select: { id: true }
+    });
+  });
+
+  it('stays a 500 when the parent was deleted after the check: the refusal was about the parent', async () => {
+    mockValidateBody.mockReturnValue({
+      success: true,
+      data: { ...FOLDER_BODY, parent_id: PARENT_ID }
+    });
+    mockPrisma.folder.findFirst.mockResolvedValueOnce({ id: PARENT_ID }).mockResolvedValueOnce(null);
+
+    const { status, data } = await callPost();
+
+    expect(status).toBe(500);
+    expect(data.success).toBe(false);
+    expect(mockPrisma.folder.findFirst).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps any other database error a 500', async () => {
+    mockPrisma.folder.upsert.mockRejectedValue(new Error('connection lost'));
+
+    const { status } = await callPost();
+
+    expect(status).toBe(500);
   });
 });

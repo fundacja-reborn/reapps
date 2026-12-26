@@ -17,7 +17,15 @@ const mockPrisma = {
 
 /** The route's only way to the database: the client of the signed-in account. */
 const mockForUser = vi.fn<(userId: string) => typeof mockPrisma>(() => mockPrisma);
-vi.mock('@reborn/database', () => ({ forUser: mockForUser }));
+/**
+ * What the database answers when a row security policy does not allow a write;
+ * `isRowSecurityDenied` of the real package recognises it by its SQLSTATE.
+ */
+const ROW_SECURITY_REFUSAL = new Error('new row violates row-level security policy');
+vi.mock('@reborn/database', () => ({
+  forUser: mockForUser,
+  isRowSecurityDenied: (error: unknown) => error === ROW_SECURITY_REFUSAL
+}));
 
 const mockGetUserFromToken = vi.fn();
 vi.mock('$lib/server/auth', () => ({
@@ -28,8 +36,9 @@ vi.mock('@reborn/utils', () => ({
   createLogger: () => ({ info: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn() })
 }));
 
+const mockValidateBody = vi.fn();
 vi.mock('@reborn/types', () => ({
-  validateBody: vi.fn(),
+  validateBody: (...args: unknown[]) => mockValidateBody(...args),
   schemas: { CreateNoteRequestSchema: {} }
 }));
 
@@ -68,6 +77,24 @@ async function callGet(query: string) {
   const response = await (GET as any)(event);
   const data = await response.json();
   return { status: response.status, body: data };
+}
+
+const NOTE_ID = '9f8e7d6c-5b4a-4c3d-8e2f-1a0b9c8d7e6f';
+const FOLDER_ID = 'a1b2c3d4-e5f6-4a8b-9c0d-1e2f3a4b5c6d';
+const NOTE_BODY = { id: NOTE_ID, title_encrypted: 'iv:title', content_encrypted: 'iv:content' };
+
+async function callPost() {
+  const { POST } = await import('./+server');
+  const event = {
+    request: new Request('http://localhost/api/notes', {
+      method: 'POST',
+      headers: { authorization: 'Bearer mock-token', 'content-type': 'application/json' },
+      body: JSON.stringify(NOTE_BODY)
+    })
+  };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const response = await (POST as any)(event);
+  return { status: response.status, body: await response.json() };
 }
 
 // ── Setup ────────────────────────────────────────────────────────
@@ -212,5 +239,86 @@ describe('GET /api/notes - auth', () => {
     expect(status).toBe(401);
     expect(mockForUser).not.toHaveBeenCalled();
     expect(mockPrisma.note.findMany).not.toHaveBeenCalled();
+  });
+});
+
+// ── POST: an id taken by another account ─────────────────────────
+
+describe('POST /api/notes - ownership of the id', () => {
+  beforeEach(() => {
+    mockValidateBody.mockReturnValue({ success: true, data: NOTE_BODY });
+    mockPrisma.note.findUnique.mockResolvedValue(null);
+    mockPrisma.note.upsert.mockResolvedValue({
+      id: NOTE_ID,
+      created_at: new Date('2026-01-01T00:00:00.000Z'),
+      updated_at: new Date('2026-01-01T00:00:00.000Z'),
+      sync_version: 1
+    });
+  });
+
+  it('creates the note when the id is free', async () => {
+    const { status, body } = await callPost();
+
+    expect(status).toBe(200);
+    expect(body.data).toMatchObject({ id: NOTE_ID, sync_version: 1 });
+    expect(mockForUser).toHaveBeenCalledWith(USER_ID);
+  });
+
+  it('answers 403 without writing when the lookup shows a note of another account', async () => {
+    mockPrisma.note.findUnique.mockResolvedValue({ user_id: 'someone-else' });
+
+    const { status, body } = await callPost();
+
+    expect(status).toBe(403);
+    expect(body).toEqual({ success: false, error: 'Forbidden' });
+    expect(mockPrisma.note.upsert).not.toHaveBeenCalled();
+  });
+
+  it('answers the same 403 when row security hides that note and the database refuses the upsert', async () => {
+    mockPrisma.note.upsert.mockRejectedValue(ROW_SECURITY_REFUSAL);
+
+    const { status, body } = await callPost();
+
+    expect(status).toBe(403);
+    expect(body).toEqual({ success: false, error: 'Forbidden' });
+  });
+
+  it('answers 403 for a note in a folder that is still there', async () => {
+    mockValidateBody.mockReturnValue({
+      success: true,
+      data: { ...NOTE_BODY, folder_id: FOLDER_ID }
+    });
+    mockPrisma.folder.findFirst.mockResolvedValue({ id: FOLDER_ID });
+    mockPrisma.note.upsert.mockRejectedValue(ROW_SECURITY_REFUSAL);
+
+    const { status } = await callPost();
+
+    expect(status).toBe(403);
+    expect(mockPrisma.folder.findFirst).toHaveBeenLastCalledWith({
+      where: { id: FOLDER_ID, user_id: USER_ID },
+      select: { id: true }
+    });
+  });
+
+  it('stays a 500 when the folder was deleted after the check: the refusal was about the folder', async () => {
+    mockValidateBody.mockReturnValue({
+      success: true,
+      data: { ...NOTE_BODY, folder_id: FOLDER_ID }
+    });
+    mockPrisma.folder.findFirst.mockResolvedValueOnce({ id: FOLDER_ID }).mockResolvedValueOnce(null);
+    mockPrisma.note.upsert.mockRejectedValue(ROW_SECURITY_REFUSAL);
+
+    const { status, body } = await callPost();
+
+    expect(status).toBe(500);
+    expect(body.success).toBe(false);
+  });
+
+  it('keeps any other database error a 500', async () => {
+    mockPrisma.note.upsert.mockRejectedValue(new Error('connection lost'));
+
+    const { status } = await callPost();
+
+    expect(status).toBe(500);
   });
 });
