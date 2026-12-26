@@ -1,3 +1,10 @@
+## 0.67.4 (2026-12-26)
+
+### 🩹 Fixes
+
+- **task:** drop lists deleted on another device ([#831](https://github.com/fundacja-reborn/reapps/pull/831))
+- **task:** send failed operations again on the next sync ([#832](https://github.com/fundacja-reborn/reapps/pull/832))
+
 ## 0.67.3 (2026-12-26)
 
 ### 🩹 Fixes
