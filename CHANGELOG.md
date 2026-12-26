@@ -1,3 +1,9 @@
+## 0.67.2 (2026-12-26)
+
+### 🩹 Fixes
+
+- **task:** session banner layout and first-sync empty states ([#825](https://github.com/fundacja-reborn/reapps/pull/825))
+
 ## 0.67.1 (2026-12-26)
 
 ### 🩹 Fixes
