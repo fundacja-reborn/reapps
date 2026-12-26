@@ -76,6 +76,12 @@
       "enabled": false
     },
     {
+      "description": "The versions in apps/*/android/variables.gradle (androidx, SDK levels) follow the Android project template of @capacitor/cli and the versions the Capacitor Android library is built against, not the newest release. They are raised by hand together with a Capacitor bump, after comparing with that template.",
+      "matchManagers": ["gradle"],
+      "matchFileNames": ["apps/*/android/variables.gradle"],
+      "enabled": false
+    },
+    {
       "description": "Override values in pnpm-workspace.yaml only lift a vulnerable transitive dependency out of its advisory range. They are raised by hand when an advisory hits the forced version (pnpm audit gate in CI), not because a newer release exists: a bump puts a version its dependents never declared under them.",
       "matchDepTypes": ["pnpm-workspace.overrides"],
       "enabled": false
