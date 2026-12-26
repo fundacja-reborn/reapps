@@ -71,10 +71,12 @@ describe('security form errors', () => {
 		]);
 	});
 
-	it('2FA: password error under the password, action error above the buttons', () => {
+	it('2FA: password and code errors under their fields, action error above the buttons', () => {
 		expectInOrder(formFrom(read('two-factor'), 'disable2FA();'), [
 			'id="disable-password"',
 			'{#if disablePasswordError}',
+			'id="disable-code"',
+			'error={disableCodeError}',
 			'{#if disableError}',
 			'type="submit"'
 		]);
@@ -97,12 +99,15 @@ describe('security form errors', () => {
 		]);
 	});
 
-	it('delete account: wrong password under the field, other errors above the button', () => {
+	it('delete account: wrong password and code under their fields, other errors above the button', () => {
 		const page = read('delete-account');
 		expect(topErrors(page)).toEqual([]);
 		expectInOrder(formFrom(page, '<form'), [
 			'id="confirm-password"',
 			'{#if passwordError}',
+			'{#if needsCode}',
+			'id="confirm-code"',
+			'error={codeError}',
 			'{#if submitError}',
 			'type="submit"'
 		]);
@@ -122,6 +127,37 @@ describe('security form errors', () => {
 	it('recovery codes: a failed load at the top, a failed generate above its button', () => {
 		const page = read('recovery-codes');
 		expect(topErrors(page)).toEqual(['loadError']);
-		expectInOrder(page, ['{#if generateError}', 'onclick={generateCodes}']);
+		// The first set: one button, its error right above it.
+		expectInOrder(page, ['{@render generateFailure()}', 'onclick={generateCodes}']);
+		// Replacing a set: the code's error under the code, the rest above the buttons.
+		expectInOrder(formFrom(page, 'generateCodes();'), [
+			'{#if needsCode}',
+			'id="regenerate-code"',
+			'error={codeError}',
+			'{@render generateFailure()}',
+			'type="submit"'
+		]);
 	});
+
+	// The second factor (2FA off, delete account, new recovery codes): the page
+	// goes by the answer's `code`, never by its English text, and a text that
+	// cannot be a code is stopped before it uses up an attempt.
+	it.each(['two-factor', 'delete-account', 'recovery-codes'])(
+		'%s reads the second factor answers by their code',
+		(name) => {
+			const page = read(name);
+			expect(page).toMatch(/data\.code === TWO_FACTOR_INVALID/);
+			expect(page).toMatch(/data\.code === TWO_FACTOR_REQUIRED/);
+			expect(page).toMatch(/secondFactorFieldErrorKey\(\w+, \{ attempted: true, rejected: false \}\)/);
+		}
+	);
+
+	it.each(['delete-account', 'recovery-codes'])(
+		'%s shows the code field when the server asks for it, without an error',
+		(name) => {
+			const page = read(name);
+			const asked = page.slice(page.indexOf('data.code === TWO_FACTOR_REQUIRED'));
+			expect(asked.slice(0, asked.indexOf('} else if'))).toMatch(/codeAttempted = false;/);
+		}
+	);
 });

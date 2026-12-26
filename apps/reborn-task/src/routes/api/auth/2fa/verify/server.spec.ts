@@ -1,11 +1,13 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+// @vitest-environment node
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createHash } from 'node:crypto';
+import * as OTPAuth from 'otpauth';
 
 // ── Mocks ────────────────────────────────────────────────────────
 
 const mockPrisma = {
 	user: { findUnique: vi.fn(), update: vi.fn() },
-	recoveryCode: { findFirst: vi.fn(), update: vi.fn() },
+	recoveryCode: { updateMany: vi.fn() },
 	refreshToken: { create: vi.fn(), updateMany: vi.fn() },
 	userSession: { create: vi.fn() }
 };
@@ -27,13 +29,15 @@ const mockChallenge = {
 };
 
 // Device sessions (audit 015 N2): the route starts a new session and ends the
-// one this device still holds - both from @reborn/auth, spied on here.
+// one this device still holds - both from @reborn/auth, spied on here. The
+// second factor check (`verifySecondFactor`) is the real one.
 const mockSessions = {
 	start: vi.fn(),
 	end: vi.fn()
 };
 
-vi.mock('@reborn/auth/server', () => ({
+vi.mock('@reborn/auth/server', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@reborn/auth/server')>()),
 	startDeviceSession: (...args: unknown[]) => mockSessions.start(...args),
 	endDeviceSession: (...args: unknown[]) => mockSessions.end(...args),
 	NATIVE_SESSION_HEADER: 'x-reborn-session-id',
@@ -49,25 +53,12 @@ vi.mock('@reborn/auth/server', () => ({
 	isNativeClient: (request: Request) => request.headers.get('x-reborn-client') === 'native'
 }));
 
-vi.mock('@reborn/utils', () => ({
+vi.mock('@reborn/utils', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@reborn/utils')>()),
 	createLogger: () => ({ info: vi.fn(), error: vi.fn(), warn: vi.fn(), debug: vi.fn() })
 }));
 
 vi.mock('uuid', () => ({ v4: () => 'mock-uuid' }));
-
-// Mock OTPAuth for TOTP branch
-vi.mock('otpauth', () => {
-	class MockTOTP {
-		validate({ token }: { token: string }) {
-			// Accept '123456' as valid TOTP for testing
-			return token === '123456' ? 0 : null;
-		}
-	}
-	return {
-		TOTP: MockTOTP,
-		Secret: { fromBase32: (s: string) => s }
-	};
-});
 
 // ── Helpers ──────────────────────────────────────────────────────
 
@@ -75,6 +66,32 @@ const MOCK_USER_ID = '550e8400-e29b-41d4-a716-446655440000';
 /** Opaque challenge token from /login (audit 012 S4) - verified via the mocked verifySingleUseToken. */
 const CHALLENGE = 'mock-challenge-token';
 const CHALLENGE_JTI = 'mock-jti';
+const SECRET = 'JBSWY3DPEHPK3PXP';
+
+function totp() {
+	return new OTPAuth.TOTP({
+		algorithm: 'SHA1',
+		digits: 6,
+		period: 30,
+		secret: OTPAuth.Secret.fromBase32(SECRET)
+	});
+}
+
+/** The code the authenticator app shows now. */
+function validTotp(): string {
+	return totp().generate();
+}
+
+/** Six digits that are none of the codes accepted now. */
+function wrongTotp(): string {
+	const now = Date.now();
+	const accepted = new Set(
+		[-1, 0, 1].map((step) => totp().generate({ timestamp: now + step * 30_000 }))
+	);
+	let candidate = 0;
+	while (accepted.has(String(candidate).padStart(6, '0'))) candidate++;
+	return String(candidate).padStart(6, '0');
+}
 
 const mockUser = {
 	id: MOCK_USER_ID,
@@ -85,11 +102,11 @@ const mockUser = {
 	updated_at: new Date('2025-01-01'),
 	twoFactorAuth: {
 		is_enabled: true,
-		secret_server: 'JBSWY3DPEHPK3PXP' // valid Base32
+		secret_server: SECRET
 	}
 };
 
-/** SHA256 of normalized code (strip dashes, uppercase) — same as production hashCode */
+/** SHA256 of normalized code (strip dashes, uppercase) - same as production hashCode */
 function expectedHash(code: string): string {
 	const normalized = code.replace(/-/g, '').toUpperCase();
 	return createHash('sha256').update(normalized).digest('hex');
@@ -131,10 +148,16 @@ async function callEndpoint(
 
 beforeEach(() => {
 	vi.clearAllMocks();
+	// A fixed clock, ten seconds into a 30 s period: a code cannot cross a
+	// period boundary between being generated and being checked.
+	vi.useFakeTimers({ toFake: ['Date'] });
+	vi.setSystemTime(new Date('2026-12-25T12:00:10Z'));
 
 	// Default: user exists with 2FA enabled
 	mockPrisma.user.findUnique.mockResolvedValue(mockUser);
 	mockPrisma.user.update.mockResolvedValue(mockUser);
+	// No recovery code matches unless a test says so.
+	mockPrisma.recoveryCode.updateMany.mockResolvedValue({ count: 0 });
 	mockPrisma.refreshToken.create.mockResolvedValue({});
 	mockPrisma.refreshToken.updateMany.mockResolvedValue({});
 	mockPrisma.userSession.create.mockResolvedValue({ id: 'session-1' });
@@ -152,42 +175,35 @@ beforeEach(() => {
 	});
 });
 
+afterEach(() => {
+	vi.useRealTimers();
+});
+
 // ── Tests ────────────────────────────────────────────────────────
 
 describe('POST /api/auth/2fa/verify (reborn-task)', () => {
-	// (a) Recovery code ABCDE-FGHIJ → 200, correct SHA256 hash
+	// (a) Recovery code ABCDE-FGHIJ → 200, marked used by one conditional update
 	it('should accept valid recovery code with dash (ABCDE-FGHIJ)', async () => {
 		const code = 'ABCDE-FGHIJ';
 		const hash = expectedHash(code);
-
-		mockPrisma.recoveryCode.findFirst.mockResolvedValue({
-			id: 'rc-1',
-			code_hash: hash,
-			is_used: false
-		});
-		mockPrisma.recoveryCode.update.mockResolvedValue({});
+		mockPrisma.recoveryCode.updateMany.mockResolvedValue({ count: 1 });
 
 		const { status, data } = await callEndpoint({ challengeToken: CHALLENGE, code });
 
 		expect(status).toBe(200);
 		expect(data.success).toBe(true);
 
-		// Verify Prisma was queried with correctly normalized hash
-		expect(mockPrisma.recoveryCode.findFirst).toHaveBeenCalledWith({
+		// Looked up by the normalized hash and marked used in the same statement,
+		// so two requests racing with one code cannot both pass.
+		expect(mockPrisma.recoveryCode.updateMany).toHaveBeenCalledWith({
 			where: {
 				user_id: MOCK_USER_ID,
 				code_hash: hash,
 				is_used: false
-			}
-		});
-
-		// Verify code marked as used
-		expect(mockPrisma.recoveryCode.update).toHaveBeenCalledWith({
-			where: { id: 'rc-1' },
+			},
 			data: { is_used: true, used_at: expect.any(Date) }
 		});
 
-		// Lockout cleared
 		expect(mockLockout.reset).toHaveBeenCalledWith(MOCK_USER_ID);
 	});
 
@@ -199,12 +215,7 @@ describe('POST /api/auth/2fa/verify (reborn-task)', () => {
 		// Core N4 fix: both produce the same hash
 		expect(lowercaseHash).toBe(uppercaseHash);
 
-		mockPrisma.recoveryCode.findFirst.mockResolvedValue({
-			id: 'rc-2',
-			code_hash: lowercaseHash,
-			is_used: false
-		});
-		mockPrisma.recoveryCode.update.mockResolvedValue({});
+		mockPrisma.recoveryCode.updateMany.mockResolvedValue({ count: 1 });
 
 		const { status, data } = await callEndpoint({
 			challengeToken: CHALLENGE,
@@ -213,37 +224,35 @@ describe('POST /api/auth/2fa/verify (reborn-task)', () => {
 
 		expect(status).toBe(200);
 		expect(data.success).toBe(true);
-		expect(mockPrisma.recoveryCode.findFirst).toHaveBeenCalledWith({
-			where: {
-				user_id: MOCK_USER_ID,
-				code_hash: uppercaseHash,
-				is_used: false
-			}
-		});
+		expect(mockPrisma.recoveryCode.updateMany).toHaveBeenCalledWith(
+			expect.objectContaining({
+				where: {
+					user_id: MOCK_USER_ID,
+					code_hash: uppercaseHash,
+					is_used: false
+				}
+			})
+		);
 	});
 
-	// (c) Without dash ABCDEFGHIJ (10 chars > 6) → 200, treated as recovery code
+	// (c) Without dash ABCDEFGHIJ → 200, treated as recovery code
 	it('should accept recovery code without dash (10 chars detected as recovery)', async () => {
 		const code = 'ABCDEFGHIJ';
-		const hash = expectedHash(code);
-
-		mockPrisma.recoveryCode.findFirst.mockResolvedValue({
-			id: 'rc-3',
-			code_hash: hash,
-			is_used: false
-		});
-		mockPrisma.recoveryCode.update.mockResolvedValue({});
+		mockPrisma.recoveryCode.updateMany.mockResolvedValue({ count: 1 });
 
 		const { status, data } = await callEndpoint({ challengeToken: CHALLENGE, code });
 
 		expect(status).toBe(200);
 		expect(data.success).toBe(true);
+		expect(mockPrisma.recoveryCode.updateMany).toHaveBeenCalledWith(
+			expect.objectContaining({
+				where: expect.objectContaining({ code_hash: expectedHash('ABCDE-FGHIJ') })
+			})
+		);
 	});
 
 	// (d) Invalid recovery code (not in DB) → 400, recordFailure called
 	it('should reject invalid recovery code not found in DB', async () => {
-		mockPrisma.recoveryCode.findFirst.mockResolvedValue(null);
-
 		const { status, data } = await callEndpoint({
 			challengeToken: CHALLENGE,
 			code: 'XXXXX-YYYYY'
@@ -251,14 +260,12 @@ describe('POST /api/auth/2fa/verify (reborn-task)', () => {
 
 		expect(status).toBe(400);
 		expect(data.success).toBe(false);
+		expect(data.error).toBe('Invalid verification code');
 		expect(mockLockout.recordFailure).toHaveBeenCalledWith(MOCK_USER_ID);
 	});
 
-	// (e) Already used code → 400
+	// (e) Already used code → 400: the update matches only unused codes
 	it('should reject already-used recovery code', async () => {
-		// findFirst returns null because query filters is_used: false
-		mockPrisma.recoveryCode.findFirst.mockResolvedValue(null);
-
 		const { status, data } = await callEndpoint({
 			challengeToken: CHALLENGE,
 			code: 'USED1-CODE2'
@@ -266,6 +273,9 @@ describe('POST /api/auth/2fa/verify (reborn-task)', () => {
 
 		expect(status).toBe(400);
 		expect(data.success).toBe(false);
+		expect(mockPrisma.recoveryCode.updateMany).toHaveBeenCalledWith(
+			expect.objectContaining({ where: expect.objectContaining({ is_used: false }) })
+		);
 	});
 
 	// (f) Empty code → 400
@@ -289,7 +299,7 @@ describe('POST /api/auth/2fa/verify (reborn-task)', () => {
 
 	// (h) Missing challenge token → 400 (audit 012 S4: raw userId no longer accepted)
 	it('should reject request without challengeToken', async () => {
-		const { status, data } = await callEndpoint({ code: '123456' });
+		const { status, data } = await callEndpoint({ code: validTotp() });
 
 		expect(status).toBe(400);
 		expect(data.error).toBe('Missing challenge token');
@@ -297,7 +307,7 @@ describe('POST /api/auth/2fa/verify (reborn-task)', () => {
 
 	// (h2) Legacy body shape {userId, code} → 400 (contract hardening regression guard)
 	it('should reject legacy userId-based request', async () => {
-		const { status, data } = await callEndpoint({ userId: MOCK_USER_ID, code: '123456' });
+		const { status, data } = await callEndpoint({ userId: MOCK_USER_ID, code: validTotp() });
 
 		expect(status).toBe(400);
 		expect(data.error).toBe('Missing challenge token');
@@ -308,7 +318,7 @@ describe('POST /api/auth/2fa/verify (reborn-task)', () => {
 	it('should reject invalid or expired challenge token with 401', async () => {
 		mockChallenge.verifySingleUseToken.mockResolvedValue(null);
 
-		const { status, data } = await callEndpoint({ challengeToken: CHALLENGE, code: '123456' });
+		const { status, data } = await callEndpoint({ challengeToken: CHALLENGE, code: validTotp() });
 
 		expect(status).toBe(401);
 		expect(data.error).toBe('Invalid or expired challenge');
@@ -323,7 +333,7 @@ describe('POST /api/auth/2fa/verify (reborn-task)', () => {
 
 		const { status, data, response } = await callEndpoint({
 			challengeToken: CHALLENGE,
-			code: '123456'
+			code: validTotp()
 		});
 
 		expect(status).toBe(429);
@@ -333,7 +343,7 @@ describe('POST /api/auth/2fa/verify (reborn-task)', () => {
 
 	// (j) TOTP 6-digit code → 200 (sanity, no regression)
 	it('should accept valid 6-digit TOTP code', async () => {
-		const { status, data } = await callEndpoint({ challengeToken: CHALLENGE, code: '123456' });
+		const { status, data } = await callEndpoint({ challengeToken: CHALLENGE, code: validTotp() });
 
 		expect(status).toBe(200);
 		expect(data.success).toBe(true);
@@ -349,7 +359,7 @@ describe('POST /api/auth/2fa/verify (reborn-task)', () => {
 
 	// (j2) Failed TOTP keeps the challenge unconsumed (typo must not burn it)
 	it('should NOT consume the challenge on a failed TOTP attempt', async () => {
-		const { status } = await callEndpoint({ challengeToken: CHALLENGE, code: '654321' });
+		const { status } = await callEndpoint({ challengeToken: CHALLENGE, code: wrongTotp() });
 
 		expect(status).toBe(400);
 		expect(mockChallenge.consumeSingleUseToken).not.toHaveBeenCalled();
@@ -357,9 +367,20 @@ describe('POST /api/auth/2fa/verify (reborn-task)', () => {
 	});
 });
 
+describe('POST /api/auth/2fa/verify - code shape (reborn-task)', () => {
+	// Five digits are neither a TOTP code nor a recovery code → 400, counted
+	it('should reject TOTP code that is not exactly 6 digits', async () => {
+		const { status, data } = await callEndpoint({ challengeToken: CHALLENGE, code: '12345' });
+
+		expect(status).toBe(400);
+		expect(data.error).toBe('Invalid verification code');
+		expect(mockLockout.recordFailure).toHaveBeenCalledWith(MOCK_USER_ID);
+	});
+});
+
 describe(`POST /api/auth/2fa/verify - device session (reborn-task)`, () => {
 	it('starts a session for the new token and names it in the cookie', async () => {
-		const { status, event } = await callEndpoint({ challengeToken: CHALLENGE, code: '123456' });
+		const { status, event } = await callEndpoint({ challengeToken: CHALLENGE, code: validTotp() });
 
 		expect(status).toBe(200);
 		expect(mockSessions.start).toHaveBeenCalledWith(mockPrisma, MOCK_USER_ID, 'mock-refresh');
@@ -372,7 +393,7 @@ describe(`POST /api/auth/2fa/verify - device session (reborn-task)`, () => {
 
 	it('web: replaces the session named by the cookies it held before this login', async () => {
 		const { status } = await callEndpoint(
-			{ challengeToken: CHALLENGE, code: '123456' },
+			{ challengeToken: CHALLENGE, code: validTotp() },
 			undefined,
 			{
 				refresh_token: 'old-refresh',
@@ -390,7 +411,7 @@ describe(`POST /api/auth/2fa/verify - device session (reborn-task)`, () => {
 
 	it('native: replaces the session named by the header and returns the new one', async () => {
 		const { status, data } = await callEndpoint(
-			{ challengeToken: CHALLENGE, code: '123456' },
+			{ challengeToken: CHALLENGE, code: validTotp() },
 			{ 'x-reborn-client': 'native', 'x-reborn-session-id': 'old-native-session' }
 		);
 
@@ -403,7 +424,7 @@ describe(`POST /api/auth/2fa/verify - device session (reborn-task)`, () => {
 	});
 
 	it('does not end any session before the second factor is verified', async () => {
-		await callEndpoint({ challengeToken: CHALLENGE, code: '654321' }, undefined, {
+		await callEndpoint({ challengeToken: CHALLENGE, code: wrongTotp() }, undefined, {
 			refresh_token: 'old-refresh'
 		});
 
@@ -413,7 +434,7 @@ describe(`POST /api/auth/2fa/verify - device session (reborn-task)`, () => {
 	it('still signs in when ending the previous session fails', async () => {
 		mockSessions.end.mockRejectedValue(new Error('db hiccup'));
 
-		const { status, data } = await callEndpoint({ challengeToken: CHALLENGE, code: '123456' });
+		const { status, data } = await callEndpoint({ challengeToken: CHALLENGE, code: validTotp() });
 
 		expect(status).toBe(200);
 		expect(data.success).toBe(true);

@@ -1,17 +1,17 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { createLogger } from '@reborn/utils';
-import { verifyToken } from '@reborn/auth/server';
+import { requireSecondFactor, verifyToken } from '@reborn/auth/server';
 import { verifyPassword } from '@reborn/crypto';
 import { prisma } from '@reborn/database';
 import * as OTPAuth from 'otpauth';
-import { twoFactorDisableLockout } from '$lib/server/rate-limit';
+import { twoFactorDisableLockout, twoFactorLockout } from '$lib/server/rate-limit';
 
 const logger = createLogger('2FA-API');
 const ISSUER = 'Reborn Apps';
 
 /**
- * GET /api/auth/2fa — Check 2FA status
+ * GET /api/auth/2fa - Check 2FA status
  */
 export const GET: RequestHandler = async ({ request }) => {
 	try {
@@ -45,7 +45,7 @@ export const GET: RequestHandler = async ({ request }) => {
 };
 
 /**
- * POST /api/auth/2fa — Setup 2FA (generate secret + URI)
+ * POST /api/auth/2fa - Setup 2FA (generate secret + URI)
  */
 export const POST: RequestHandler = async ({ request }) => {
 	try {
@@ -95,7 +95,7 @@ export const POST: RequestHandler = async ({ request }) => {
 		const otpauthUri = totp.toString();
 		const secretBase32 = secret.base32;
 
-		// Save secret (not yet enabled) — upsert in case of re-setup
+		// Save secret (not yet enabled) - upsert in case of re-setup
 		await prisma.twoFactorAuth.upsert({
 			where: { user_id: tokenData.userId },
 			update: {
@@ -129,7 +129,7 @@ export const POST: RequestHandler = async ({ request }) => {
 };
 
 /**
- * PUT /api/auth/2fa — Verify code and enable 2FA
+ * PUT /api/auth/2fa - Verify code and enable 2FA
  */
 export const PUT: RequestHandler = async ({ request }) => {
 	try {
@@ -183,14 +183,19 @@ export const PUT: RequestHandler = async ({ request }) => {
 			return json({ success: false, error: 'Invalid verification code' }, { status: 400 });
 		}
 
-		// Enable 2FA
-		await prisma.twoFactorAuth.update({
-			where: { user_id: tokenData.userId },
-			data: {
-				is_enabled: true,
-				secret_encrypted: secretEncrypted || ''
-			}
-		});
+		// Enable 2FA. Recovery codes belong to one 2FA setup: any left from an
+		// earlier one (turned off before codes were deleted with it) go now, so
+		// the set made right after this is the account's first and needs no code.
+		await prisma.$transaction([
+			prisma.twoFactorAuth.update({
+				where: { user_id: tokenData.userId },
+				data: {
+					is_enabled: true,
+					secret_encrypted: secretEncrypted || ''
+				}
+			}),
+			prisma.recoveryCode.deleteMany({ where: { user_id: tokenData.userId } })
+		]);
 
 		logger.info(`2FA enabled for user ${tokenData.userId}`);
 
@@ -202,7 +207,13 @@ export const PUT: RequestHandler = async ({ request }) => {
 };
 
 /**
- * DELETE /api/auth/2fa — Disable 2FA (requires password)
+ * DELETE /api/auth/2fa - Disable 2FA
+ *
+ * Needs the password and, when 2FA is on, a code from the authenticator app or
+ * a recovery code: the password alone would let anyone holding it and a session
+ * remove the second factor. The code is checked after the password, so it can
+ * be neither guessed nor used up without it. The recovery codes go with the
+ * 2FA setup they belong to.
  */
 export const DELETE: RequestHandler = async ({ request }) => {
 	try {
@@ -217,8 +228,9 @@ export const DELETE: RequestHandler = async ({ request }) => {
 		if (!tokenData?.userId) {
 			return json({ success: false, error: 'Unauthorized' }, { status: 401 });
 		}
+		const userId = tokenData.userId;
 
-		const retryAfter = twoFactorDisableLockout.retryAfter(tokenData.userId);
+		const retryAfter = twoFactorDisableLockout.retryAfter(userId);
 		if (retryAfter > 0) {
 			return json(
 				{ success: false, error: 'Too many attempts. Try again later.' },
@@ -226,8 +238,8 @@ export const DELETE: RequestHandler = async ({ request }) => {
 			);
 		}
 
-		const body = await request.json();
-		const { password } = body;
+		const body = await request.json().catch(() => null);
+		const { password, code } = body ?? {};
 
 		if (!password || typeof password !== 'string') {
 			return json({ success: false, error: 'Password is required' }, { status: 400 });
@@ -235,7 +247,8 @@ export const DELETE: RequestHandler = async ({ request }) => {
 
 		// Verify password
 		const user = await prisma.user.findUnique({
-			where: { id: tokenData.userId }
+			where: { id: userId },
+			include: { twoFactorAuth: true }
 		});
 
 		if (!user) {
@@ -244,18 +257,32 @@ export const DELETE: RequestHandler = async ({ request }) => {
 
 		const isValid = await verifyPassword(password, user.password_hash);
 		if (!isValid) {
-			twoFactorDisableLockout.recordFailure(tokenData.userId);
+			twoFactorDisableLockout.recordFailure(userId);
 			return json({ success: false, error: 'Invalid password' }, { status: 400 });
 		}
 
-		twoFactorDisableLockout.reset(tokenData.userId);
+		twoFactorDisableLockout.reset(userId);
 
-		// Delete 2FA record
-		await prisma.twoFactorAuth.deleteMany({
-			where: { user_id: tokenData.userId }
-		});
+		if (user.twoFactorAuth?.is_enabled) {
+			const rejection = await requireSecondFactor({
+				db: prisma,
+				lockout: twoFactorLockout,
+				userId,
+				secretServer: user.twoFactorAuth.secret_server,
+				code
+			});
+			if (rejection) {
+				return json(rejection.body, { status: rejection.status, headers: rejection.headers });
+			}
+		}
 
-		logger.info(`2FA disabled for user ${tokenData.userId}`);
+		// Delete the 2FA record and its recovery codes
+		await prisma.$transaction([
+			prisma.twoFactorAuth.deleteMany({ where: { user_id: userId } }),
+			prisma.recoveryCode.deleteMany({ where: { user_id: userId } })
+		]);
+
+		logger.info(`2FA disabled for user ${userId}`);
 
 		return json({ success: true });
 	} catch (error: unknown) {

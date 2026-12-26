@@ -227,6 +227,11 @@
         "decrypt_failed": "Impossible de traiter le secret 2FA. Veuillez vérifier que votre mot de passe est correct.",
         "secret_format": "Format du secret 2FA invalide."
       }
+    },
+    "second_factor": {
+      "code_label": "Code de vérification",
+      "code_hint": "Saisissez le code à 6 chiffres de votre application d'authentification ou l'un de vos codes de récupération.",
+      "code_invalid": "Ce code est incorrect. Utilisez le code actuel de votre application d'authentification ou un code de récupération pas encore utilisé."
     }
   },
   "common": {

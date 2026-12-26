@@ -30,6 +30,7 @@
     "@reborn/types": "workspace:*",
     "@reborn/utils": "workspace:*",
     "jose": "6.2.18",
+    "otpauth": "9.5.1",
     "uuid": "14.0.3"
   },
   "devDependencies": {

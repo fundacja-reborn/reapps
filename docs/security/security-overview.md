@@ -63,6 +63,7 @@ The server sees the **structural graph** (which tasks belong to which list, whic
 - Username + password authentication with Argon2id server-side verification
 - Optional **two-factor authentication** (TOTP-based)
 - **Account recovery** via single-use recovery codes (no email/phone recovery by design)
+- With 2FA on, **the second factor also guards itself and the account**: turning 2FA off and deleting the account need the password and a code (from the authenticator app or an unused recovery code), and replacing the recovery codes needs a code. A session, with or without the password, is not enough to remove the second factor or to swap the recovery codes for new ones. The first set of codes, issued right after 2FA is turned on, needs no code. An account without 2FA stays on the password alone
 
 ### Token management
 
@@ -76,6 +77,7 @@ The server sees the **structural graph** (which tasks belong to which list, whic
 
 - **Per-username login lockout**: 5 failed attempts trigger a 15-minute lockout window, applied to both login and 2FA endpoints
 - **Per-user lockout** on sensitive operations: change-password, 2FA disable, and account deletion all enforce attempt limits with automatic lockout
+- **One budget of second-factor guesses per account**: a wrong code counts against the same lockout wherever it is entered (login, 2FA disable, account deletion, new recovery codes), so asking for a code in more places does not multiply the attempts. The code is checked only after the password, and a recovery code is marked used by a single conditional update, so it cannot pass twice
 - **4-layer anti-bot protection** on registration:
   1. **Honeypot** - hidden field rejected if filled
   2. **Timing check** - submissions faster than a human minimum are rejected

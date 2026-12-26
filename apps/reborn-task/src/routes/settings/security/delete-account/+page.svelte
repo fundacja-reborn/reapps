@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { API_BASE } from '$lib/utils/api-base';
 	import { authOperationsService } from '$lib/services/auth-operations.service';
-	import { tick } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import {
 		SettingsLayout,
 		Card,
@@ -14,11 +14,17 @@
 		Button,
 		Alert,
 		AlertDescription,
+		SecondFactorField,
 		leaveSignInNotice
 	} from '@reborn/ui';
 	import { AlertTriangle, Trash2, Eye, EyeOff } from '@lucide/svelte';
 	import { t } from '$lib/stores/i18n.store';
-	import { createLogger } from '@reborn/utils';
+	import {
+		createLogger,
+		secondFactorFieldErrorKey,
+		TWO_FACTOR_INVALID,
+		TWO_FACTOR_REQUIRED
+	} from '@reborn/utils';
 
 	const logger = createLogger('DeleteAccountPage');
 
@@ -32,6 +38,16 @@
 	let submitError = $state<string | null>(null);
 	let passwordInput = $state<HTMLElement | null>(null);
 
+	// An account with 2FA on also gives its second factor (authenticator or
+	// recovery code). The field shows once the 2FA state says so; if that state
+	// could not be read, or changed meanwhile, the server asks for the code and
+	// the field shows then (`two_factor_required`, not a failed attempt).
+	let needsCode = $state(false);
+	let code = $state('');
+	let codeAttempted = $state(false);
+	let codeRejected = $state(false);
+	let codeInput = $state<HTMLElement | null>(null);
+
 	const passwordError = $derived.by(() => {
 		if (!submitAttempted) return null;
 		if (!password) return $t('auth.validation.required');
@@ -39,16 +55,53 @@
 		return null;
 	});
 
+	const codeError = $derived.by(() => {
+		const key = secondFactorFieldErrorKey(code, {
+			attempted: codeAttempted,
+			rejected: codeRejected
+		});
+		return key ? $t(key) : null;
+	});
+
+	async function loadTwoFactorState() {
+		try {
+			const accessToken = localStorage.getItem('access_token');
+			if (!accessToken) return;
+			const response = await fetch(`${API_BASE}/auth/2fa`, {
+				headers: { Authorization: `Bearer ${accessToken}` }
+			});
+			const data = await response.json();
+			if (data.success && data.data?.isEnabled) needsCode = true;
+		} catch (err: unknown) {
+			// Not shown: the form works without it, the server asks for the code.
+			logger.warn('Failed to read the 2FA state:', err);
+		}
+	}
+
+	onMount(() => {
+		void loadTwoFactorState();
+	});
+
 	async function handleDelete() {
 		submitAttempted = true;
 		passwordRejected = false;
+		codeRejected = false;
 		submitError = null;
 
 		if (!password) {
 			passwordInput?.focus();
 			return;
 		}
+		if (needsCode) {
+			codeAttempted = true;
+			// A text that cannot be a code is not sent: it would only use up an attempt.
+			if (secondFactorFieldErrorKey(code, { attempted: true, rejected: false })) {
+				codeInput?.focus();
+				return;
+			}
+		}
 
+		let codeRequested = false;
 		isLoading = true;
 		try {
 			const accessToken = localStorage.getItem('access_token');
@@ -63,7 +116,7 @@
 					'Content-Type': 'application/json',
 					Authorization: `Bearer ${accessToken}`
 				},
-				body: JSON.stringify({ password })
+				body: JSON.stringify(needsCode ? { password, code: code.trim() } : { password })
 			});
 
 			const data = await response.json();
@@ -71,6 +124,15 @@
 			if (!response.ok || !data.success) {
 				if (response.status === 400 && data.error === 'Invalid password') {
 					passwordRejected = true;
+				} else if (data.code === TWO_FACTOR_REQUIRED) {
+					// 2FA is on and this page did not know: show the field, no error yet.
+					needsCode = true;
+					codeAttempted = false;
+					codeRequested = true;
+				} else if (data.code === TWO_FACTOR_INVALID) {
+					codeRejected = true;
+				} else if (response.status === 429) {
+					submitError = $t('settings.security.two_factor.too_many_attempts');
 				} else {
 					submitError = $t('settings.delete_account.error_generic');
 				}
@@ -91,6 +153,9 @@
 		if (passwordRejected) {
 			await tick();
 			passwordInput?.focus();
+		} else if (codeRejected || codeRequested) {
+			await tick();
+			codeInput?.focus();
 		}
 	}
 </script>
@@ -155,6 +220,17 @@
 							<p id="confirm-password-error" class="text-sm text-destructive">{passwordError}</p>
 						{/if}
 					</div>
+
+					{#if needsCode}
+						<SecondFactorField
+							id="confirm-code"
+							bind:value={code}
+							bind:ref={codeInput}
+							error={codeError}
+							disabled={isLoading}
+							oninput={() => (codeRejected = false)}
+						/>
+					{/if}
 
 					{#if submitError}
 						<Alert variant="destructive">

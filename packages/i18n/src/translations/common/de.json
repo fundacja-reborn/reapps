@@ -227,6 +227,11 @@
         "decrypt_failed": "2FA-Geheimnis konnte nicht verarbeitet werden. Bitte stellen Sie sicher, dass Ihr Passwort korrekt ist.",
         "secret_format": "Ungültiges 2FA-Geheimnisformat."
       }
+    },
+    "second_factor": {
+      "code_label": "Bestätigungscode",
+      "code_hint": "Geben Sie den 6-stelligen Code aus Ihrer Authenticator-App oder einen Ihrer Wiederherstellungscodes ein.",
+      "code_invalid": "Dieser Code ist nicht korrekt. Verwenden Sie den aktuellen Code aus Ihrer Authenticator-App oder einen noch nicht verwendeten Wiederherstellungscode."
     }
   },
   "common": {

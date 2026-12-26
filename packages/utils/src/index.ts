@@ -28,6 +28,9 @@ export * from './focus-zoom';
 // A promise that gives up when its abort signal fires
 export * from './abort';
 
+// The second factor as text: answer codes and the shape of a code
+export * from './second-factor-code';
+
 // Re-export commonly used functions for convenience
 export { createLogger, LoggerGlobal, LOG_LEVELS } from './logger';
 export {
