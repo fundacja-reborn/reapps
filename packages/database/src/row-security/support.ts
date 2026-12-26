@@ -13,6 +13,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import type { PrismaClient } from '../generated/prisma/client.js';
+import { provisionAppRole } from '../provision-role';
 
 export const DATABASE_TEST_URL = process.env.DATABASE_TEST_URL;
 
@@ -30,6 +31,10 @@ export interface TestDatabase {
   appUrl: string;
   /** Name of the runtime role. */
   appRole: string;
+  /** The same server and database as `ownerUrl`, as another role. */
+  urlFor(role: string, password: string): string;
+  /** Roles a test created on the server; dropped together with the database. */
+  extraRoles: string[];
   drop(): Promise<void>;
 }
 
@@ -51,24 +56,24 @@ function migrationFiles(): string[] {
 
 export async function createTestDatabase(): Promise<TestDatabase> {
   if (!DATABASE_TEST_URL) throw new Error('DATABASE_TEST_URL is not set');
+  const serverUrl = DATABASE_TEST_URL;
 
   const suffix = randomBytes(6).toString('hex');
   const database = `reborn_rls_test_${suffix}`;
   const appRole = `reapps_test_${suffix}`;
   const appPassword = randomBytes(12).toString('hex');
+  const extraRoles: string[] = [];
 
-  const admin = new pg.Client({ connectionString: DATABASE_TEST_URL });
+  const admin = new pg.Client({ connectionString: serverUrl });
   await admin.connect();
   try {
     await admin.query(`CREATE DATABASE ${admin.escapeIdentifier(database)}`);
-    await admin.query(
-      `CREATE ROLE ${admin.escapeIdentifier(appRole)} LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE PASSWORD ${admin.escapeLiteral(appPassword)}`
-    );
   } finally {
     await admin.end();
   }
 
-  const ownerUrl = withDatabase(DATABASE_TEST_URL, database);
+  const ownerUrl = withDatabase(serverUrl, database);
+  const appUrl = withDatabase(serverUrl, database, appRole, appPassword);
   const owner = new pg.Client({ connectionString: ownerUrl });
   await owner.connect();
   try {
@@ -76,27 +81,28 @@ export async function createTestDatabase(): Promise<TestDatabase> {
       await owner.query(readFileSync(file, 'utf8'));
     }
     await owner.query(readFileSync(PLANNED_POLICIES, 'utf8'));
-    const role = owner.escapeIdentifier(appRole);
-    await owner.query(`GRANT USAGE ON SCHEMA public TO ${role}`);
-    await owner.query(
-      `GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ${role}`
-    );
   } finally {
     await owner.end();
   }
+  // The runtime role is set up the way a deployment does it: after the migrations.
+  await provisionAppRole({ ownerUrl, appUrl });
 
   return {
     ownerUrl,
-    appUrl: withDatabase(DATABASE_TEST_URL, database, appRole, appPassword),
+    appUrl,
     appRole,
+    urlFor: (role, password) => withDatabase(serverUrl, database, role, password),
+    extraRoles,
     async drop() {
-      const cleanup = new pg.Client({ connectionString: DATABASE_TEST_URL });
+      const cleanup = new pg.Client({ connectionString: serverUrl });
       await cleanup.connect();
       try {
         await cleanup.query(
           `DROP DATABASE IF EXISTS ${cleanup.escapeIdentifier(database)} WITH (FORCE)`
         );
-        await cleanup.query(`DROP ROLE IF EXISTS ${cleanup.escapeIdentifier(appRole)}`);
+        for (const role of [appRole, ...extraRoles]) {
+          await cleanup.query(`DROP ROLE IF EXISTS ${cleanup.escapeIdentifier(role)}`);
+        }
       } finally {
         await cleanup.end();
       }

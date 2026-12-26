@@ -8,6 +8,8 @@
 // Scoped clients: every query declares who it acts for (see scoped.ts). The
 // plain client is deliberately not exported.
 export { forUser, forLogin, forRefreshToken, forShareSlug, forJob, pingDatabase } from './scoped';
+export { getDatabaseRoleStatus, warnIfRowSecurityIsBypassed } from './role-status';
+export type { DatabaseRoleStatus } from './role-status';
 export type {
   UserDb,
   LoginDb,

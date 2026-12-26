@@ -219,6 +219,8 @@ PUBLIC_SITE_URL=https://your-domain.example.com   # or http://your-server-ip
 DB_USER=postgres
 DB_PASSWORD=<strong-random-password>
 DB_NAME=reborn
+DB_APP_USER=reapps_app
+DB_APP_PASSWORD=<another-strong-random-password>
 JWT_SECRET=<32+ random bytes, base64>
 REFRESH_TOKEN_SECRET=<32+ random bytes, base64>
 SESSION_SECRET=<32+ random bytes, base64>
@@ -226,6 +228,15 @@ RECOVERY_KEY_SECRET=<32+ random bytes, base64>
 ```
 
 Generate a secret with `openssl rand -base64 48`.
+
+#### Database roles
+
+The apps and the migrations use two database roles:
+
+- `DB_USER` owns the schema. It runs the migrations when the `reborn-task` container starts, and it is the role for backups (`pg_dump`) and `psql`.
+- `DB_APP_USER` is what both apps connect as. It is not a superuser and owns nothing, so PostgreSQL Row Level Security applies to it: the database itself refuses rows of another account, on top of the checks in the application code. The container creates this role at start (after the migrations) and sets its password from `DB_APP_PASSWORD`; changing the password means changing `.env` and restarting.
+
+Use a password that needs no URL-encoding (letters, digits, `-`, `_`), or encode it. Leaving `DB_APP_USER` and `DB_APP_PASSWORD` out keeps the previous behaviour: the apps connect as the owner, everything works, Row Level Security does not apply to them, and the server log says so once at start. An existing installation can add the two variables at any time; the role is created on the next start.
 
 Build and start:
 

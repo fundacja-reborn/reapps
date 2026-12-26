@@ -24,6 +24,8 @@
 #   DB_USER=postgres
 #   DB_PASSWORD=<strong-random-password>
 #   DB_NAME=reborn
+#   DB_APP_USER=reapps_app                       # runtime role of the apps, see "Database roles" in README.md
+#   DB_APP_PASSWORD=<another-strong-random-password>
 #   PUBLIC_SITE_URL=https://your-domain.example.com   # or http://your-server-ip
 #   JWT_SECRET=<32+ random bytes, base64>
 #   REFRESH_TOKEN_SECRET=<32+ random bytes, base64>
@@ -97,7 +99,12 @@ services:
       # ORIGIN must match the public URL the browser uses, otherwise
       # SvelteKit rejects same-site POSTs as CSRF.
       ORIGIN: ${PUBLIC_SITE_URL}
-      DATABASE_URL: 'postgresql://${DB_USER}:${DB_PASSWORD}@db:5432/${DB_NAME}?sslmode=disable'
+      # The apps connect as the runtime role (DB_APP_USER): no superuser rights
+      # and no ownership, so Row Level Security applies to it. Migrations and
+      # the creation of that role run at start as the owner (DB_USER). Without
+      # DB_APP_USER / DB_APP_PASSWORD both URLs name the owner, as before.
+      DATABASE_URL: 'postgresql://${DB_APP_USER:-${DB_USER}}:${DB_APP_PASSWORD:-${DB_PASSWORD}}@db:5432/${DB_NAME}?sslmode=disable'
+      DATABASE_MIGRATION_URL: 'postgresql://${DB_USER}:${DB_PASSWORD}@db:5432/${DB_NAME}?sslmode=disable'
     command: !reset null
     healthcheck:
       test: ['CMD', 'wget', '--spider', '-q', 'http://127.0.0.1:4200/task']
@@ -126,7 +133,8 @@ services:
       PORT: '4201'
       HOST: '0.0.0.0'
       ORIGIN: ${PUBLIC_SITE_URL}
-      DATABASE_URL: 'postgresql://${DB_USER}:${DB_PASSWORD}@db:5432/${DB_NAME}?sslmode=disable'
+      # Runtime role only: reborn-task creates it and runs the migrations.
+      DATABASE_URL: 'postgresql://${DB_APP_USER:-${DB_USER}}:${DB_APP_PASSWORD:-${DB_PASSWORD}}@db:5432/${DB_NAME}?sslmode=disable'
     command: !reset null
     healthcheck:
       test: ['CMD', 'wget', '--spider', '-q', 'http://127.0.0.1:4201/notes']

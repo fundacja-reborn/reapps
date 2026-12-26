@@ -67,9 +67,12 @@ ENV NODE_ENV=production \
 COPY --from=build-task --chown=node:node /app /app
 USER node
 EXPOSE 4200
-# Prisma migrations run on boot (idempotent). Only reborn-task runs them -
-# reborn-notes shares the same DB schema.
-CMD ["sh", "-c", "pnpm --filter @reborn/database exec prisma migrate deploy && exec node apps/reborn-task/build"]
+# Prisma migrations run on boot (idempotent), as the owner of the schema
+# (DATABASE_MIGRATION_URL, falling back to DATABASE_URL). Then the runtime role
+# the applications connect as (DATABASE_URL) is created or updated and granted
+# access: a no-op when no separate owner URL is set. Only reborn-task runs
+# both - reborn-notes shares the same database.
+CMD ["sh", "-c", "pnpm --filter @reborn/database exec prisma migrate deploy && node packages/database/dist/provision-app-role.js && exec node apps/reborn-task/build"]
 
 # ─── Runtime: reborn-notes ─────────────────────────────────────
 FROM base AS reborn-notes

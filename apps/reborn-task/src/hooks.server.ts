@@ -1,3 +1,4 @@
+import { building } from '$app/environment';
 import { json } from '@sveltejs/kit';
 import type { Handle } from '@sveltejs/kit';
 import { sequence } from '@sveltejs/kit/hooks';
@@ -16,7 +17,8 @@ import {
 	findIdempotencyKey,
 	storeIdempotencyResponse,
 	cleanupExpiredKeys,
-	cleanupExpiredShares
+	cleanupExpiredShares,
+	warnIfRowSecurityIsBypassed
 } from '@reborn/database';
 import { escAttr, injectShareMeta } from '$lib/server/share-og';
 import { getAppLoadingStrings } from '$lib/server/app-loading-strings';
@@ -30,6 +32,12 @@ import { startPushCron } from '$lib/server/push-cron';
 // don't open a 60s interval handle that keeps Vitest's event loop alive.
 if (process.env.NODE_ENV !== 'test') {
 	startPushCron();
+}
+
+// One warning in the log when the role this server connects to the database as
+// is exempt from Row Level Security (a superuser or the owner of the tables).
+if (!building && process.env.NODE_ENV !== 'test') {
+	void warnIfRowSecurityIsBypassed();
 }
 
 const BASE = process.env.PUBLIC_BASE_PATH ?? '';

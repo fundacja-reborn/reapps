@@ -1,4 +1,6 @@
-import { prisma } from './client.js';
+import { PrismaPg } from '@prisma/adapter-pg';
+import { PrismaClient } from './generated/prisma/client.js';
+import './env';
 import { createLogger } from '@reborn/utils';
 import { CryptoManager, hashPassword, loadUserMasterKey } from '@reborn/crypto';
 import type {
@@ -19,6 +21,15 @@ import {
 } from './seed-data.js';
 
 const logger = createLogger('Database:Seed');
+
+// The seed wipes and refills the tables across accounts, so it connects as the
+// owner of the schema (past Row Level Security), not as the runtime role of
+// the applications.
+const prisma = new PrismaClient({
+  adapter: new PrismaPg({
+    connectionString: process.env.DATABASE_MIGRATION_URL || process.env.DATABASE_URL
+  })
+});
 
 // ==================== HELPERS ====================
 
