@@ -15,6 +15,14 @@
     },
     "test": {
       "executor": "@nx/vite:test",
+      "inputs": [
+        "default",
+        "^production",
+        "{workspaceRoot}/vitest.config.ts",
+        "{workspaceRoot}/docker-compose.yml",
+        "{workspaceRoot}/docker-compose.prod.yml.example",
+        "{workspaceRoot}/docker-compose.localprod.yml.example"
+      ],
       "outputs": ["{workspaceRoot}/coverage/{projectRoot}"],
       "options": {
         "passWithNoTests": true,

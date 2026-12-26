@@ -238,6 +238,8 @@ The apps and the migrations use two database roles:
 
 Use a password that needs no URL-encoding (letters, digits, `-`, `_`), or encode it. Leaving `DB_APP_USER` and `DB_APP_PASSWORD` out keeps the previous behaviour: the apps connect as the owner, everything works, Row Level Security does not apply to them, and the server log says so once at start. An existing installation can add the two variables at any time; the role is created on the next start.
 
+**Upgrading an installation set up before v0.67.0.** `docker-compose.prod.yml` is your own copy and `git pull` does not change it, so it still builds one database URL from `DB_USER`. That keeps working: the apps connect as the owner, as before. To turn Row Level Security on, first copy the two `DATABASE_URL` lines and the `DATABASE_MIGRATION_URL` line from `docker-compose.prod.yml.example` into your file, then add `DB_APP_USER` and `DB_APP_PASSWORD` to `.env` and start the stack again. Version 0.67.0 itself does not start with the older file (the `reborn-task` container stops with `P1000: Authentication failed`): move to 0.67.1 or later, or update the file first.
+
 Restoring a backup on a server that does not have the `DB_APP_USER` role yet: the `GRANT` lines of the dump report an error, everything else is restored, and the next start of the `reborn-task` container creates the role and its grants again.
 
 Row Level Security guards against a bug in a query, not against someone who controls the server or the database. What it covers and what it does not: [Security Overview](docs/security/security-overview.md), section 4.

@@ -59,17 +59,29 @@ services:
       - .env
     # DATABASE_URL in 'environment' overrides the value from .env
     # - points to the 'db' container (not localhost)
+    #
+    # Production and staging overrides are layered on this file and inherit
+    # every 'environment' key they do not set themselves (compose merges the
+    # map key by key), also an override written for an older version. A value
+    # that is right only for this development stack therefore goes into
+    # 'command', which those overrides replace, and not here. Checked by
+    # packages/database/src/compose-environment.regression.spec.ts.
     environment:
       NODE_ENV: development
       # The applications connect as a runtime role without superuser rights,
-      # so Row Level Security applies to them; migrations run as the owner.
-      # The role is created at start (provision-app-role), dev password only.
+      # so Row Level Security applies to them. The role is created at start
+      # (provision-app-role), dev password only.
       DATABASE_URL: 'postgresql://reapps_app:reapps_app@db:5432/reborn?sslmode=disable'
-      DATABASE_MIGRATION_URL: 'postgresql://postgres:postgres@db:5432/reborn?sslmode=disable'
       NX_DAEMON: 'false'
       CI: 'true'
+    # Migrations and the creation of the runtime role run as the owner of the
+    # schema. Its URL is exported in the command (see the note above), so a
+    # command started with 'docker compose exec' does not have it: one that
+    # needs the owner (migrations, seed) gets it with
+    # 'docker compose exec -e DATABASE_MIGRATION_URL=<the URL below> app ...'.
     command: >
       sh -c "
+        export DATABASE_MIGRATION_URL='postgresql://postgres:postgres@db:5432/reborn?sslmode=disable' &&
         npm install -g pnpm@11.1.2 --quiet &&
         pnpm install &&
         pnpm --filter @reborn/database exec prisma migrate deploy &&
