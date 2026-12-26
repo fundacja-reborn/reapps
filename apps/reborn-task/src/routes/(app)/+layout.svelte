@@ -880,6 +880,12 @@
 					targetListId: targetListId
 				}
 			});
+			// Push the deletion now, like every other change. Without this it
+			// waited for the periodic sync (up to 5 minutes): the list stayed on
+			// the account's other devices that long, where a task could still be
+			// added to it.
+			const { syncService } = await import('$lib/services/sync.service');
+			syncService.scheduleSyncSoon();
 
 			await taskListStore.loadLists();
 
