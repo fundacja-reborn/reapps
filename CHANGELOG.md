@@ -1,3 +1,20 @@
+## 0.67.0 (2026-12-26)
+
+### 🚀 Features
+
+- **auth:** handle account deletion across devices and apps ([#809](https://github.com/fundacja-reborn/reapps/pull/809))
+- **auth:** require a 2FA code to turn 2FA off and delete the account ([#811](https://github.com/fundacja-reborn/reapps/pull/811))
+
+### 🩹 Fixes
+
+- **deps:** clear the 2026-12-25 audit advisories ([#808](https://github.com/fundacja-reborn/reapps/pull/808))
+- **deps:** update dependencies, Node 24.24.0 and Capacitor 8.7.2 ([#818](https://github.com/fundacja-reborn/reapps/pull/818), [#799](https://github.com/fundacja-reborn/reapps/issues/799), [#800](https://github.com/fundacja-reborn/reapps/issues/800), [#801](https://github.com/fundacja-reborn/reapps/issues/801), [#802](https://github.com/fundacja-reborn/reapps/issues/802))
+- **desktop:** export Capacitor from the desktop stub ([#798](https://github.com/fundacja-reborn/reapps/pull/798))
+- **task:** sign out fully after account deletion and password change ([#807](https://github.com/fundacja-reborn/reapps/pull/807))
+- **task:** keep local-only mode across a page reload ([#810](https://github.com/fundacja-reborn/reapps/pull/810))
+- **task:** keep the task list on screen while the app starts and syncs ([#817](https://github.com/fundacja-reborn/reapps/pull/817))
+- **task:** first-sync empty state and subtask field focus ([#819](https://github.com/fundacja-reborn/reapps/pull/819), [#817](https://github.com/fundacja-reborn/reapps/issues/817), [#818](https://github.com/fundacja-reborn/reapps/issues/818))
+
 ## 0.66.5 (2026-12-18)
 
 ### 🩹 Fixes
