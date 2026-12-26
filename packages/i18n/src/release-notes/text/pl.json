@@ -1,6 +1,6 @@
 {
   "0.67.3-task-list-sync-soon": "Przyspieszono synchronizację nowych i usuniętych list: docierają teraz na pozostałe urządzenia konta w ciągu kilku sekund, tak jak inne zmiany. Wcześniej mogły czekać do 5 minut.",
-  "0.67.3-task-sign-in-lists-not-showing": "Naprawiono wyświetlanie list i części zadań po zalogowaniu w aplikacjach na Androida, iOS i Maca: czasem nie były widoczne aż do następnej synchronizacji. Dane były przez cały czas bezpieczne na koncie, niepełny był tylko widok na urządzeniu. Dodatkową, pustą listę „Moje zadania”, którą aplikacja mogła wtedy dodać, można usunąć.",
+  "0.67.3-task-sign-in-lists-not-showing": "Naprawiono wyświetlanie list i części zadań po zalogowaniu i pierwszej synchronizacji w aplikacjach na Androida, iOS i Maca.",
   "0.67.3-task-icon-rail-landscape": "Naprawiono menu konta częściowo ukryte na dole paska ikon na telefonie trzymanym poziomo, gdy widoczny był baner, na przykład „Sesja wygasła”. Pasek ikon przewija się teraz, gdy się nie mieści.",
   "0.67.2-server-account-separation": "Ulepszono bezpieczeństwo po stronie serwera: baza danych dodaje teraz własną, niezależną warstwę rozdzielenia kont. Szczegóły są w dokumencie Security Overview w repozytorium (docs/security/security-overview.md, sekcja 4).",
   "0.67.2-task-banner-layout": "Naprawiono banery u góry re/task, takie jak „Sesja wygasła”, które wypychały aplikację poza ekran. Przy widocznym banerze menu konta z „Wyloguj” było na telefonie pod krawędzią ekranu, a na szerokim ekranie góra panelu bocznego była zasłonięta.",
