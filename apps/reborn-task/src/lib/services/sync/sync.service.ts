@@ -42,6 +42,10 @@ class SyncService {
 	private conflictCallbacks: ((updatedCount: number) => void)[] = [];
 	private syncSoonTimer: ReturnType<typeof setTimeout> | null = null;
 	private static readonly SYNC_SOON_DELAY_MS = 1500;
+	private announceTimer: ReturnType<typeof setTimeout> | null = null;
+	/** How long an announced sync may wait for initialSync() before the
+	 * announcement is taken back (see announceInitialSync). */
+	private static readonly ANNOUNCE_TIMEOUT_MS = 15_000;
 
 	// Sub-services
 	private listsService: SyncListsService;
@@ -105,7 +109,7 @@ class SyncService {
 	 * Legacy method kept for backward compatibility
 	 */
 	setAuthToken(_token: string): void {
-		// Kept for backward compatibility — auth token is handled by AuthInterceptor via localStorage
+		// Kept for backward compatibility - auth token is handled by AuthInterceptor via localStorage
 		void _token;
 		logger.debug('Auth token update requested (handled by AuthInterceptor)');
 	}
@@ -163,22 +167,74 @@ class SyncService {
 		return this._initialSyncPromise;
 	}
 
-	private async _doInitialSync(): Promise<void> {
+	/**
+	 * Report the sync as running before its first request. The start-up path
+	 * (the root layout) reads the task index and pulls the synced settings
+	 * first, and calls initialSync() only after that. With an empty local
+	 * database (a fresh sign-in, an account without tasks) the list showed
+	 * "No tasks" and the footer "Synced" for as long as that took.
+	 *
+	 * Call it only on a path that ends in initialSync(): that call takes the
+	 * progress over and always ends it, whether the sync succeeds or fails.
+	 * Should the sync not start after all (the caller failed in between), the
+	 * announcement is taken back after ANNOUNCE_TIMEOUT_MS, so "syncing" can
+	 * never stay on screen for good.
+	 *
+	 * Does nothing where initialSync() does nothing either (local-only mode)
+	 * and nothing while a sync is already running, which reports its own
+	 * progress.
+	 */
+	announceInitialSync(): void {
+		if (get(localOnly)) return;
+		if (this._initialSyncPromise) return;
 
+		this.updateProgress({
+			isInProgress: true,
+			stage: 'lists',
+			progress: 0,
+			message: 'Starting sync...'
+		});
+
+		this.clearAnnouncement();
+		this.announceTimer = setTimeout(() => {
+			this.announceTimer = null;
+			if (this._initialSyncPromise) return;
+			logger.warn('Announced sync did not start, clearing the progress');
+			this.updateProgress({
+				isInProgress: false,
+				stage: 'idle',
+				progress: 0,
+				message: ''
+			});
+		}, SyncService.ANNOUNCE_TIMEOUT_MS);
+	}
+
+	private clearAnnouncement(): void {
+		if (this.announceTimer) {
+			clearTimeout(this.announceTimer);
+			this.announceTimer = null;
+		}
+	}
+
+	private async _doInitialSync(): Promise<void> {
 		this.isSyncing = true;
+		// From here the sync ends its own progress (success and failure below).
+		this.clearAnnouncement();
 		logger.info('Starting initial sync');
 
 		try {
-			// First clean up any failed delete operations
-			await this.cleanupFailedDeleteOperations();
-
-			// First, sync any pending offline operations
+			// Before the first await, so the sync counts as running from the call
+			// itself. The lists render "syncing" or "no tasks" from this flag, and
+			// with the clean-up read below in between "no tasks" could show first.
 			this.updateProgress({
 				isInProgress: true,
 				stage: 'lists',
 				progress: 0,
 				message: 'Syncing offline operations...'
 			});
+
+			// First clean up any failed delete operations
+			await this.cleanupFailedDeleteOperations();
 
 			// Process offline operations first to ensure server has latest data
 			const offlineOpsResult = await this.syncOfflineOperations();
@@ -647,7 +703,7 @@ export const syncProgress = writable<SyncProgress>({
 });
 
 // Timestamp of the last successful sync. Stays `null` until the very first
-// sync of the current session completes — used by `isInitialSync` in
+// sync of the current session completes - used by `isInitialSync` in
 // sync-status.store to distinguish "fresh login, syncing" from "no data".
 export const lastSyncedAt = writable<string | null>(null);
 

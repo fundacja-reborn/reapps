@@ -10,6 +10,7 @@
 	import { get } from 'svelte/store';
 	import { isOnline } from '$lib/stores/network.store';
 	import { accountDeleted, sessionExpired } from '$lib/stores/session-expired.store';
+	import { readLocalModeFromStorage } from '$lib/stores/local-mode.store';
 	import { syncService } from '$lib/services/sync.service';
 	import { authOperationsService } from '$lib/services/auth-operations.service';
 	import { SessionExpiredBanner, RequireSessionModal } from '@reborn/ui';
@@ -213,6 +214,13 @@
 			await taskTitleIndex.rebuild();
 
 			if (navigator.onLine) {
+				// The settings pull below is the first request of the start-up
+				// sync. Report the sync as running from here: the index above is
+				// already read, so with an empty local database the lists would
+				// say "No tasks" and the footer "Synced" until initialSync() starts.
+				// (On a cold start init() has announced it already, see there.)
+				syncService.announceInitialSync();
+
 				// Pull E2E synced settings now that the master key is available.
 				// Re-init appSettings so theme/locale reflect the server state.
 				try {
@@ -413,6 +421,22 @@
 			}
 		}
 
+		// The key is back and the hasE2E effect has not run yet, so the first
+		// sync of this session is about to start. Count it as running before
+		// init() puts the task index on screen: an account without tasks would
+		// otherwise see "No tasks", then "Syncing your tasks", then "No tasks"
+		// again on every start. Reads the effect's one-shot flag and never sets
+		// it: once the effect has run, the sync reports for itself.
+		const announceStartupSync = () => {
+			if (hasTriggeredInitialSync) return;
+			if (!cryptoManager.isInitialized() || !navigator.onLine) return;
+			// Local-only mode never syncs. The sync service checks its own store,
+			// which the auth boot may not have set yet this early: the marker in
+			// localStorage is already there.
+			if (readLocalModeFromStorage().active) return;
+			syncService.announceInitialSync();
+		};
+
 		const init = async () => {
 			// Public read-only share view (/s/[slug]) bypass: skip auth/storage/sync
 			// init entirely. The snapshot page fetches its own ciphertext and decrypts
@@ -469,6 +493,7 @@
 					}
 
 					// Build task index cache (blocking - stores read from index)
+					announceStartupSync();
 					await taskTitleIndex.build();
 				} catch (error: unknown) {
 					logger.error('Failed to initialize database:', error);
@@ -506,6 +531,7 @@
 				}
 
 				// Build task index cache (blocking - stores read from index)
+				announceStartupSync();
 				await taskTitleIndex.build();
 			}
 
