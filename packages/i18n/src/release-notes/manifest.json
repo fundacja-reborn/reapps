@@ -1,5 +1,43 @@
 [
   {
+    "version": "0.67.2",
+    "date": "2026-12-26",
+    "items": [
+      {
+        "id": "0.67.2-task-banner-layout",
+        "category": "fixed",
+        "apps": [
+          "task"
+        ],
+        "platforms": "all"
+      },
+      {
+        "id": "0.67.2-task-first-sync-failed",
+        "category": "fixed",
+        "apps": [
+          "task"
+        ],
+        "platforms": "all"
+      },
+      {
+        "id": "0.67.2-notes-first-sync-failed",
+        "category": "fixed",
+        "apps": [
+          "notes"
+        ],
+        "platforms": "all"
+      },
+      {
+        "id": "0.67.2-task-no-lists-first-sync",
+        "category": "fixed",
+        "apps": [
+          "task"
+        ],
+        "platforms": "all"
+      }
+    ]
+  },
+  {
     "version": "0.67.0",
     "date": "2026-12-26",
     "items": [
