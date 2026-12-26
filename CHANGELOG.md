@@ -1,3 +1,11 @@
+## 0.67.3 (2026-12-26)
+
+### 🩹 Fixes
+
+- **task:** clear local data before the session on sign-in ([#827](https://github.com/fundacja-reborn/reapps/pull/827))
+- **task:** let the icon rail scroll when it cannot fit ([#828](https://github.com/fundacja-reborn/reapps/pull/828))
+- **task:** push a new or deleted list right away ([#829](https://github.com/fundacja-reborn/reapps/pull/829))
+
 ## 0.67.2 (2026-12-26)
 
 ### 🩹 Fixes
