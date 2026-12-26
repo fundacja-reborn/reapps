@@ -8,12 +8,12 @@
     onchange,
     disabled = false,
     labels = { light: 'Light', dark: 'Dark', system: 'System' }
-  } = $props<{
+  }: {
     value: ThemeValue;
     onchange: (value: ThemeValue) => void;
     disabled?: boolean;
     labels?: { light: string; dark: string; system: string };
-  }>();
+  } = $props();
 
   const options: { value: ThemeValue; icon: typeof Sun }[] = [
     { value: 'light', icon: Sun },

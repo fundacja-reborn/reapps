@@ -17,7 +17,7 @@
     onlogin,
     onnavigate,
     onlocalmode
-  } = $props<{
+  }: {
     loading?: boolean;
     error?: string | null;
     appName?: string;
@@ -31,7 +31,7 @@
     onnavigate?: (detail: { url: string }) => void;
     /** Fired when the user chooses to use the app without an account. */
     onlocalmode?: () => void;
-  }>();
+  } = $props();
 
   // Left by the page that signed the user out (password changed, account
   // deleted): shown above the form until the user acts on this page. Reading

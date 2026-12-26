@@ -25,13 +25,13 @@
 		onMoveToList,
 		onToggleCompleted,
 		onDelete
-	} = $props<{
+	}: {
 		open: boolean;
 		task: TaskDecrypted;
 		onMoveToList: (listId: string) => Promise<void>;
 		onToggleCompleted: () => Promise<void>;
 		onDelete: () => void;
-	}>();
+	} = $props();
 
 	const isMobileQuery = useIsMobile();
 	const isMobile = $derived(isMobileQuery.value);

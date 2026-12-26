@@ -19,11 +19,11 @@
 		taskId,
 		disabled = false,
 		class: className = ''
-	} = $props<{
+	}: {
 		taskId: string;
 		disabled?: boolean;
 		class?: string;
-	}>();
+	} = $props();
 
 	// Get reactive subtasks store for this task
 	const subtasksStore = decryptedSubtasksByTask(untrack(() => taskId));

@@ -19,7 +19,7 @@
 		onConfirm,
 		onCancel,
 		onRemove
-	} = $props<{
+	}: {
 		open?: boolean;
 		hour?: number;
 		minute?: number;
@@ -31,7 +31,7 @@
 		onCancel?: () => void;
 		/** Given when a time is set: shows a button that takes the time away. */
 		onRemove?: () => void;
-	}>();
+	} = $props();
 
 	const hours = Array.from({ length: 24 }, (_, i) => i);
 	const minutes = Array.from({ length: 60 }, (_, i) => i);

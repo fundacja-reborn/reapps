@@ -19,7 +19,7 @@
 		onEditStart,
 		onEditEnd,
 		class: className = ''
-	} = $props<{
+	}: {
 		subtask: Subtask;
 		isEditing?: boolean;
 		isDeleting?: boolean;
@@ -34,7 +34,7 @@
 		onEditStart?: () => void;
 		onEditEnd?: () => void;
 		class?: string;
-	}>();
+	} = $props();
 
 	let showDeleteButton = $state(false);
 

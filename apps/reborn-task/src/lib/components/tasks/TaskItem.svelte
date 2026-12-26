@@ -18,7 +18,7 @@
 		onComplete,
 		onToggleStar,
 		class: className = ''
-	} = $props<{
+	}: {
 		task: TaskListItem;
 		listName?: string | null;
 		showListName?: boolean;
@@ -26,7 +26,7 @@
 		onComplete?: (completed: boolean) => void | Promise<void>;
 		onToggleStar?: () => void | Promise<void>;
 		class?: string;
-	}>();
+	} = $props();
 
 	let isUpdating = $state(false);
 

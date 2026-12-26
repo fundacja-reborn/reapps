@@ -38,7 +38,7 @@
 		cancelLabel = 'Cancel',
 		onSelect,
 		onCancel
-	} = $props<{
+	}: {
 		open?: boolean;
 		/** The date set now, if any: shown as selected, and its month opens. */
 		value?: DateValue;
@@ -53,7 +53,7 @@
 		/** A new day was tapped. The drawer closes by itself. */
 		onSelect?: (date: DateValue) => void;
 		onCancel?: () => void;
-	}>();
+	} = $props();
 
 	// The day shown as selected and the month on screen, both taken when the
 	// drawer opens. A tap does not change `selected`: the drawer closes on it.

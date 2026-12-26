@@ -4,7 +4,7 @@
 	// which already provides the sidebar structure
 
 	// Get children prop for Svelte 5
-	let { children } = $props<{ children?: Snippet }>();
+	let { children }: { children?: Snippet } = $props();
 </script>
 
 <!-- Render children using Svelte 5 syntax -->

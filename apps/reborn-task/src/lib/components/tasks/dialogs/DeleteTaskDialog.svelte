@@ -24,13 +24,13 @@
 		isRecurringInstance = false,
 		onConfirm,
 		onClose
-	} = $props<{
+	}: {
 		open: boolean;
 		taskTitle: string;
 		isRecurringInstance?: boolean;
 		onConfirm: (option?: 'this_only' | 'future') => void | Promise<void>;
 		onClose: () => void;
-	}>();
+	} = $props();
 
 	let isDeleting = $state(false);
 	let deleteOption = $state<'this_only' | 'future'>('this_only');

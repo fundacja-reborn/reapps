@@ -6,7 +6,7 @@
 	import { session } from '$lib/stores/auth.store';
 	import type { Snippet } from 'svelte';
 
-	let { children } = $props<{ children: Snippet }>();
+	let { children }: { children: Snippet } = $props();
 
 	let isRedirecting = $state(false);
 

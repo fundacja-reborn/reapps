@@ -1,11 +1,11 @@
 <script lang="ts">
 	import { cn } from "../../utils/cn";
 
-	let { title, class: className, children } = $props<{
+	let { title, class: className, children }: {
 		title: string;
 		class?: string;
 		children: any;
-	}>();
+	} = $props();
 </script>
 
 <div class={cn('space-y-1', className)}>

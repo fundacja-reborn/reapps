@@ -32,7 +32,7 @@
       datePlaceholder: 'Select date format',
       timePlaceholder: 'Select time format'
     }
-  } = $props<{
+  }: {
     dateFormat: string;
     timeFormat: string;
     dateFormatOptions: readonly FormatOption[];
@@ -68,7 +68,7 @@
       hijriDateHint?: string;
       hijriDatePlaceholder?: string;
     };
-  }>();
+  } = $props();
 </script>
 
 <Card>

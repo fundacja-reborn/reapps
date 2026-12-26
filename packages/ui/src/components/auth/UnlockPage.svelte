@@ -24,7 +24,7 @@
     onLogout,
     header,
     footer
-  } = $props<{
+  }: {
     username?: string;
     loading?: boolean;
     /** Why the last attempt failed, or null. */
@@ -35,7 +35,7 @@
     onLogout?: () => void;
     header?: Snippet;
     footer?: Snippet;
-  }>();
+  } = $props();
 
   let logoutDialogOpen = $state(false);
 

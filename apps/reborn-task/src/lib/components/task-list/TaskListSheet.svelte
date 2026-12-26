@@ -10,13 +10,13 @@
 		onEdit,
 		onSetDefault,
 		onDelete
-	} = $props<{
+	}: {
 		open: boolean;
 		list: ListDecrypted;
 		onEdit: () => void;
 		onSetDefault: () => void;
 		onDelete: () => void;
-	}>();
+	} = $props();
 </script>
 
 <Sheet bind:open>

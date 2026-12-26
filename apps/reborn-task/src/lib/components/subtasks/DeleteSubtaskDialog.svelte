@@ -15,12 +15,12 @@
 		subtaskTitle,
 		onConfirm,
 		onCancel = () => {}
-	} = $props<{
+	}: {
 		open?: boolean;
 		subtaskTitle: string;
 		onConfirm: () => void | Promise<void>;
 		onCancel?: () => void;
-	}>();
+	} = $props();
 
 	let isDeleting = $state(false);
 

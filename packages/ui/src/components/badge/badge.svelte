@@ -8,10 +8,10 @@
 		variant = 'default',
 		children,
 		...restProps
-	} = $props<HTMLAttributes<HTMLDivElement> & {
+	}: HTMLAttributes<HTMLDivElement> & {
 		variant?: BadgeVariant;
 		children?: any;
-	}>();
+	} = $props();
 </script>
 
 <div

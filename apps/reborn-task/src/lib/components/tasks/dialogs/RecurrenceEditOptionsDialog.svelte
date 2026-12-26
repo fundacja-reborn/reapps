@@ -18,11 +18,11 @@
 		open = $bindable(false),
 		onConfirm,
 		onCancel
-	} = $props<{
+	}: {
 		open: boolean;
 		onConfirm: (option: 'this_and_future' | 'all') => void | Promise<void>;
 		onCancel?: () => void;
-	}>();
+	} = $props();
 
 	let selectedOption = $state<'this_and_future' | 'all'>('this_and_future');
 	let isConfirming = $state(false);

@@ -26,7 +26,7 @@
     onReAuth,
     onVerifyTotp,
     onSignOut
-  } = $props<{
+  }: {
     username?: string;
     visible?: boolean;
     /** The session ended because the account was deleted from another device. */
@@ -40,7 +40,7 @@
      * another account, and when the account was deleted.
      */
     onSignOut?: () => Promise<void> | void;
-  }>();
+  } = $props();
 
   let modalOpen = $state(false);
 

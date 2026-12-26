@@ -1,6 +1,7 @@
 <script lang="ts">
-	import { ChevronRight, type Icon as LucideIconType } from '@lucide/svelte';
-	import { cn } from "../../utils/cn";// poprawiony import
+	import type { Component } from 'svelte';
+	import { ChevronRight } from '@lucide/svelte';
+	import { cn } from '../../utils/cn';
 	import { Button } from '@reborn/ui';
 
 	let {
@@ -9,13 +10,13 @@
 		description,
 		icon: Icon,
 		class: className
-	} = $props<{
+	}: {
 		href: string;
 		title: string;
 		description?: string;
-		icon: typeof LucideIconType;
+		icon: Component<{ class?: string }>;
 		class?: string;
-	}>();
+	} = $props();
 </script>
 
 <a

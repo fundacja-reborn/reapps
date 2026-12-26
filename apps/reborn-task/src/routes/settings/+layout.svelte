@@ -8,7 +8,7 @@
 	import { shareLinkOpening } from '$lib/services/share-link';
 	import { cryptoManager } from '@reborn/crypto';
 
-	let { children } = $props<{ children?: Snippet }>();
+	let { children }: { children?: Snippet } = $props();
 
 	let isAuthRedirecting = $state(false);
 

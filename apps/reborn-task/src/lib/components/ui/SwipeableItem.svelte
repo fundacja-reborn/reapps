@@ -12,11 +12,11 @@
 		onDelete,
 		deleteButtonWidth = 80,
 		children
-	} = $props<{
+	}: {
 		onDelete?: () => void | Promise<void>;
 		deleteButtonWidth?: number;
 		children: import('svelte').Snippet;
-	}>();
+	} = $props();
 
 	let swipeOffset = $state(0);
 	let isSwipeOpen = $state(false);

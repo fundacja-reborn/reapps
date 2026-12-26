@@ -14,7 +14,7 @@
     privacyUrl = '',
     onsubmit,
     onerror
-  } = $props<{
+  }: {
     loading?: boolean;
     error?: string | null;
     extra?: Snippet;
@@ -30,7 +30,7 @@
       powSolution?: number;
     }) => void;
     onerror?: (message: string) => void;
-  }>();
+  } = $props();
 
   let username = $state('');
   let password = $state('');

@@ -40,7 +40,7 @@
     onDisable,
     onTimeoutChange,
     onLockNow
-  } = $props<{
+  }: {
     /** Whether the lock is currently on. */
     enabled: boolean;
     /** Selected idle timeout (ms); 0 = never lock on idle. */
@@ -55,7 +55,7 @@
     onDisable: (password: string) => Promise<WebLockChangeResult>;
     onTimeoutChange: (ms: number) => void;
     onLockNow: () => void;
-  }>();
+  } = $props();
 
   const TIMEOUT_LABELS: Record<number, string> = {
     60000: 'web_lock.timeout.min1',

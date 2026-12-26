@@ -50,12 +50,12 @@
   },
   "devDependencies": {
     "@reborn/types": "workspace:*",
-    "@sveltejs/vite-plugin-svelte": "7.1.2",
-    "@types/node": "24.12.4",
+    "@sveltejs/vite-plugin-svelte": "7.4.0",
+    "@types/node": "24.19.5",
     "svelte": "5.56.3",
     "tsup": "8.5.1",
     "typescript": "6.0.3",
-    "vite": "8.1.7",
+    "vite": "8.4.5",
     "vitest": "4.1.12"
   },
   "peerDependencies": {

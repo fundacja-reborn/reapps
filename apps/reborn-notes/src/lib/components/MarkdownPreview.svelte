@@ -77,9 +77,7 @@
   let {
     content = '',
     class: className = '',
-    // eslint-disable-next-line no-useless-assignment -- $bindable prop default (set by parent via bind:), not dead
     scrollEl = $bindable<HTMLElement | null>(null),
-    // eslint-disable-next-line no-useless-assignment -- $bindable prop default (set by parent via bind:), not dead
     contentEl = $bindable<HTMLElement | null>(null),
     imageLoadMode = 'ask' as ImageLoadMode,
     sharedContent = false,

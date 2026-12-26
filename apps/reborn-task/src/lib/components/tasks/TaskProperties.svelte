@@ -26,7 +26,7 @@
 		isSaving = false,
 		hideRecurrence = false,
 		onUpdate
-	} = $props<{
+	}: {
 		dueDate?: string;
 		hasTime: boolean;
 		isRecurring: boolean;
@@ -39,7 +39,7 @@
 			is_recurring: boolean;
 			recurrence_rule: string | null;
 		}) => Promise<void>;
-	}>();
+	} = $props();
 
 	// Dialog states
 	let recurrenceDialogOpen = $state(false);

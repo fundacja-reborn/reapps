@@ -21,7 +21,7 @@
     onnavigate,
     onerror,
     onlocalmode
-  } = $props<{
+  }: {
     loading?: boolean;
     error?: string | null;
     appName?: string;
@@ -46,7 +46,7 @@
     onerror?: (message: string) => void;
     /** Fired when the user chooses to use the app without an account. */
     onlocalmode?: () => void;
-  }>();
+  } = $props();
 
   function handleRegister(detail: {
     username: string;

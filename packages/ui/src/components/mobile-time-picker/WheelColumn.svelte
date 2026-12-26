@@ -10,12 +10,12 @@
 		value = $bindable(0),
 		class: className = '',
 		label = ''
-	} = $props<{
+	}: {
 		items: number[];
 		value?: number;
 		class?: string;
 		label?: string;
-	}>();
+	} = $props();
 
 	let containerRef = $state<HTMLDivElement>();
 
