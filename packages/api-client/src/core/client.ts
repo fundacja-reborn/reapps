@@ -245,9 +245,12 @@ export class ApiClient {
       // Apply global onError hook
       await this.config.onError(apiError);
 
-      // Handle retry logic
+      // Handle retry logic. The repeats run with retries off: a repeat that
+      // retried on its own started a new round at once, without waiting, and
+      // so on without end (about 2000 requests a second for as long as the
+      // server could not be reached).
       if (this.shouldRetry(error, config)) {
-        return this.retryManager.retry(() => this.request<T>(url, config));
+        return this.retryManager.retry(() => this.request<T>(url, { ...config, retries: 0 }));
       }
 
       throw apiError;
