@@ -1,5 +1,63 @@
 [
   {
+    "version": "0.67.0",
+    "date": "2026-12-26",
+    "items": [
+      {
+        "id": "0.67.0-2fa-code-account-actions",
+        "category": "improved",
+        "apps": [
+          "notes",
+          "task"
+        ],
+        "platforms": "all"
+      },
+      {
+        "id": "0.67.0-account-deleted-other-devices",
+        "category": "improved",
+        "apps": [
+          "notes",
+          "task"
+        ],
+        "platforms": "all"
+      },
+      {
+        "id": "0.67.0-task-list-start-flicker",
+        "category": "fixed",
+        "apps": [
+          "task"
+        ],
+        "platforms": "all"
+      },
+      {
+        "id": "0.67.0-task-local-mode-reload",
+        "category": "fixed",
+        "apps": [
+          "task"
+        ],
+        "platforms": [
+          "web"
+        ]
+      },
+      {
+        "id": "0.67.0-task-signout-account-change",
+        "category": "fixed",
+        "apps": [
+          "task"
+        ],
+        "platforms": "all"
+      },
+      {
+        "id": "0.67.0-task-subtask-field-focus",
+        "category": "fixed",
+        "apps": [
+          "task"
+        ],
+        "platforms": "all"
+      }
+    ]
+  },
+  {
     "version": "0.66.5",
     "date": "2026-12-18",
     "items": [
