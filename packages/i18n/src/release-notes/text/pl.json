@@ -1,5 +1,8 @@
 {
-  "0.67.3-task-list-sync-soon": "Przyspieszono synchronizację nowych i usuniętych list: docierają teraz na pozostałe urządzenia konta w ciągu kilku sekund, tak jak inne zmiany. Wcześniej mogły czekać do 5 minut.",
+  "0.67.4-task-queue-retry": "Naprawiono brak ponownego wysyłania zmian, których nie udało się wysłać za pierwszym razem, na przykład przy słabym połączeniu. Aplikacja ponawia je teraz przy każdej synchronizacji, a dotknięcie „Błąd synchronizacji” na dole ponawia od razu.",
+  "0.67.4-task-list-deleted-elsewhere": "Naprawiono pozostawanie listy zadań usuniętej na jednym urządzeniu na pozostałych urządzeniach konta.",
+  "0.67.4-task-request-loop": "Naprawiono powtarzanie przez re/task nieudanego żądania bez żadnej przerwy, gdy serwer był nieosiągalny. Aplikacja robi teraz pięć prób w ciągu kilku sekund, a resztę zostawia następnej synchronizacji.",
+  "0.67.3-task-list-sync-soon": "Przyspieszono synchronizację nowych i usuniętych list: są teraz wysyłane w ciągu kilku sekund, tak jak inne zmiany. Wcześniej mogły czekać do 5 minut.",
   "0.67.3-task-sign-in-lists-not-showing": "Naprawiono wyświetlanie list i części zadań po zalogowaniu i pierwszej synchronizacji w aplikacjach na Androida, iOS i Maca.",
   "0.67.3-task-icon-rail-landscape": "Naprawiono menu konta częściowo ukryte na dole paska ikon na telefonie trzymanym poziomo, gdy widoczny był baner, na przykład „Sesja wygasła”. Pasek ikon przewija się teraz, gdy się nie mieści.",
   "0.67.2-server-account-separation": "Ulepszono bezpieczeństwo po stronie serwera: baza danych dodaje teraz własną, niezależną warstwę rozdzielenia kont. Szczegóły są w dokumencie Security Overview w repozytorium (docs/security/security-overview.md, sekcja 4).",
