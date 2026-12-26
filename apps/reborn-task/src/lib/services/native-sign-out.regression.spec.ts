@@ -66,12 +66,16 @@ describe('the account leaves the device: reminders and exported files go', () =>
 	});
 
 	it("another account's login replaces the previous one's data", () => {
+		// Before the session of the new account (login-device-reset.regression.spec.ts).
 		const loginWipe = between(
 			service(),
-			"if (context === 'login') {\n\t\t\t\t// Native:",
-			'clearAllUserData();'
+			'private async resetDeviceForLogin()',
+			'await clearAllUserData();'
 		);
 		expect(loginWipe).toContain('await clearNativeAccountTraces()');
+		// The fallback for a path that skipped the reset cleans up as well.
+		const fallback = between(service(), 'if (!alreadyReset) {', 'clearAllUserData();');
+		expect(fallback).toContain('await clearNativeAccountTraces()');
 	});
 
 	it('account deletion', () => {
