@@ -1,5 +1,8 @@
 {
-  "0.67.3-task-list-sync-soon": "Se ha acelerado la sincronización de las listas nuevas y eliminadas: ahora llegan a los demás dispositivos de la cuenta en unos segundos, como los demás cambios. Antes podían tardar hasta 5 minutos.",
+  "0.67.4-task-queue-retry": "Se ha corregido que los cambios que no se podían enviar al primer intento, por ejemplo con una conexión débil, no se volvieran a enviar después. Ahora la aplicación los reintenta en cada sincronización, y al pulsar «Error de sincronización» en la parte inferior se reintenta de inmediato.",
+  "0.67.4-task-list-deleted-elsewhere": "Se ha corregido que una lista de tareas eliminada en un dispositivo permaneciera en los demás dispositivos de la cuenta.",
+  "0.67.4-task-request-loop": "Se ha corregido que re/task repitiera sin pausa una solicitud fallida mientras no se podía acceder al servidor. Ahora la aplicación hace cinco intentos en unos segundos y deja el resto para la siguiente sincronización.",
+  "0.67.3-task-list-sync-soon": "Se ha acelerado la sincronización de las listas nuevas y eliminadas: ahora se envían en unos segundos, como los demás cambios. Antes podían tardar hasta 5 minutos.",
   "0.67.3-task-sign-in-lists-not-showing": "Se ha corregido la visualización de las listas y de algunas tareas tras el inicio de sesión y la primera sincronización en las aplicaciones de Android, iOS y Mac.",
   "0.67.3-task-icon-rail-landscape": "Se ha corregido que el menú de la cuenta quedara parcialmente oculto en la parte inferior de la barra de iconos en un teléfono en horizontal mientras se mostraba un banner, como «Sesión expirada». Ahora la barra de iconos se desplaza cuando no cabe.",
   "0.67.2-server-account-separation": "Se ha mejorado la seguridad en el lado del servidor: la base de datos añade ahora su propia capa, independiente, de separación entre cuentas. Los detalles están en el Security Overview del repositorio (docs/security/security-overview.md, sección 4).",
