@@ -18,10 +18,11 @@
     "build:types": "tsc --declaration --emitDeclarationOnly --outDir dist --skipLibCheck && test -f dist/src/index.d.ts && cp dist/src/index.d.ts dist/ && test -f dist/src/index.d.ts.map && cp dist/src/index.d.ts.map dist/ || true",
     "dev": "tsup src/index.ts --format esm --dts --watch",
     "test": "vitest",
-    "db:migrate": "dotenv -e ../../.env -- prisma migrate dev && dotenv -e ../../.env -- prisma generate",
+    "db:migrate": "dotenv -e ../../.env -- prisma migrate dev && dotenv -e ../../.env -- prisma generate && dotenv -e ../../.env -- tsx src/provision-app-role.ts",
     "db:generate": "dotenv -e ../../.env -- prisma generate",
     "db:studio": "dotenv -e ../../.env -- prisma studio",
-    "db:seed": "dotenv -e ../../.env -- tsx src/seed.ts"
+    "db:seed": "dotenv -e ../../.env -- tsx src/seed.ts",
+    "db:provision-role": "dotenv -e ../../.env -- tsx src/provision-app-role.ts"
   },
   "dependencies": {
     "@prisma/adapter-pg": "7.8.0",

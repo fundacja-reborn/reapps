@@ -10,7 +10,9 @@
 import { randomUUID } from 'node:crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import pg from 'pg';
 import { PrismaClient } from '../generated/prisma/client.js';
+import { provisionAppRole } from '../provision-role';
 import {
   DATABASE_TEST_URL,
   DATABASE_TESTS_REQUIRED,
@@ -104,6 +106,116 @@ describe.skipIf(!DATABASE_TEST_URL)('scoped clients under Row Level Security', (
       expect(
         tables.filter((t) => !t.relrowsecurity || t.policies === 0).map((t) => t.relname)
       ).toEqual([]);
+    });
+  });
+
+  describe('runtime role provisioning', () => {
+    const password = () => `pw-${randomUUID()}`;
+    /** Connects as `role` and reads one catalog row; rejects when the login fails. */
+    async function login(role: string, secret: string): Promise<string> {
+      const client = new pg.Client({ connectionString: database.urlFor(role, secret) });
+      await client.connect();
+      try {
+        return (await client.query('SELECT current_user::text AS name')).rows[0].name;
+      } finally {
+        await client.end();
+      }
+    }
+    function newRole(): string {
+      const role = `reapps_test_extra_${randomUUID().slice(0, 8)}`;
+      database.extraRoles.push(role);
+      return role;
+    }
+
+    it('does nothing without a separate owner URL', async () => {
+      expect(
+        await provisionAppRole({ ownerUrl: undefined, appUrl: database.appUrl })
+      ).toMatchObject({
+        status: 'skipped'
+      });
+      expect(
+        await provisionAppRole({ ownerUrl: database.ownerUrl, appUrl: database.ownerUrl })
+      ).toMatchObject({ status: 'skipped' });
+    });
+
+    it('creates the role, can be repeated, and a repeat changes the password', async () => {
+      const role = newRole();
+      const first = password();
+      const second = password();
+
+      const created = await provisionAppRole({
+        ownerUrl: database.ownerUrl,
+        appUrl: database.urlFor(role, first)
+      });
+      expect(created).toMatchObject({ status: 'provisioned', role, created: true });
+      expect(created.status === 'provisioned' && created.tables).toHaveLength(MODELS.length);
+      expect(await login(role, first)).toBe(role);
+
+      const repeated = await provisionAppRole({
+        ownerUrl: database.ownerUrl,
+        appUrl: database.urlFor(role, second)
+      });
+      expect(repeated).toMatchObject({ status: 'provisioned', created: false });
+      expect(await login(role, second)).toBe(role);
+      await expect(login(role, first)).rejects.toThrow();
+
+      const [attributes] = await owner.$queryRaw<
+        { rolsuper: boolean; rolbypassrls: boolean; rolcreaterole: boolean; rolcreatedb: boolean }[]
+      >`SELECT rolsuper, rolbypassrls, rolcreaterole, rolcreatedb FROM pg_roles WHERE rolname = ${role}`;
+      expect(attributes).toEqual({
+        rolsuper: false,
+        rolbypassrls: false,
+        rolcreaterole: false,
+        rolcreatedb: false
+      });
+    });
+
+    it('grants a table added later only when it runs again, and never the migrations table', async () => {
+      const role = newRole();
+      const secret = password();
+      const appUrl = database.urlFor(role, secret);
+      await provisionAppRole({ ownerUrl: database.ownerUrl, appUrl });
+      const can = async (table: string) =>
+        (
+          await owner.$queryRaw<{ ok: boolean }[]>`
+            SELECT has_table_privilege(${role}, ${`public."${table}"`}, 'SELECT') AS ok`
+        )[0].ok;
+
+      await owner.$executeRawUnsafe('CREATE TABLE "_prisma_migrations" (id text PRIMARY KEY)');
+      await owner.$executeRawUnsafe('CREATE TABLE "LaterTable" (id text PRIMARY KEY)');
+      try {
+        expect(await can('LaterTable')).toBe(false);
+        await provisionAppRole({ ownerUrl: database.ownerUrl, appUrl });
+        expect(await can('LaterTable')).toBe(true);
+        expect(await can('_prisma_migrations')).toBe(false);
+        expect(await can('Note')).toBe(true);
+      } finally {
+        await owner.$executeRawUnsafe('DROP TABLE "LaterTable"');
+        await owner.$executeRawUnsafe('DROP TABLE "_prisma_migrations"');
+      }
+    });
+
+    it('refuses to turn a privileged role into the runtime role', async () => {
+      const role = newRole();
+      const secret = password();
+      await owner.$executeRawUnsafe(`CREATE ROLE "${role}" LOGIN SUPERUSER PASSWORD '${secret}'`);
+
+      await expect(
+        provisionAppRole({ ownerUrl: database.ownerUrl, appUrl: database.urlFor(role, secret) })
+      ).rejects.toThrow(/superuser or owns/);
+      const [still] = await owner.$queryRaw<{ rolsuper: boolean }[]>`
+        SELECT rolsuper FROM pg_roles WHERE rolname = ${role}`;
+      expect(still.rolsuper).toBe(true);
+    });
+
+    it('reports the runtime role as subject to row security', async () => {
+      const { getDatabaseRoleStatus } = await import('../role-status');
+      expect(await getDatabaseRoleStatus()).toEqual({
+        role: database.appRole,
+        superuser: false,
+        bypassRowSecurity: false,
+        ownsTables: false
+      });
     });
   });
 
@@ -412,11 +524,9 @@ describe.skipIf(!DATABASE_TEST_URL)('scoped clients under Row Level Security', (
     });
 
     it('still accepts a folder under an own folder (the parent check is not a blanket refusal)', async () => {
-      const child = await scoped
-        .forUser(a.id)
-        .folder.create({
-          data: { user_id: a.id, name_encrypted: 'x', parent_id: a.childFolderId }
-        });
+      const child = await scoped.forUser(a.id).folder.create({
+        data: { user_id: a.id, name_encrypted: 'x', parent_id: a.childFolderId }
+      });
       expect(child.parent_id).toBe(a.childFolderId);
     });
 
@@ -715,11 +825,9 @@ describe.skipIf(!DATABASE_TEST_URL)('scoped clients under Row Level Security', (
         );
         expect(prismaCode(taken)).toBe('P2002');
 
-        const list = await scoped
-          .forUser(carol.id)
-          .taskList.create({
-            data: { user_id: carol.id, name_encrypted: 'default', is_default: true }
-          });
+        const list = await scoped.forUser(carol.id).taskList.create({
+          data: { user_id: carol.id, name_encrypted: 'default', is_default: true }
+        });
         expect(list.user_id).toBe(carol.id);
       });
     });
