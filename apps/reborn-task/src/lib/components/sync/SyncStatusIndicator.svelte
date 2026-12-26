@@ -6,7 +6,7 @@
 -->
 <script lang="ts">
 	import { Tooltip, TooltipContent, TooltipTrigger, TooltipProvider } from '@reborn/ui';
-	import { toastStore } from '@reborn/ui';
+	import { notifyChangesStillWaiting, notifySyncFailed } from '$lib/services/sync-error-notify';
 	import {
 		RefreshCw,
 		Check,
@@ -46,10 +46,10 @@
 				giveUpRefused: $syncStatus.status === 'error' && $syncStatus.failedCount > 0
 			});
 			if ($failedOperations.length > 0) {
-				toastStore.error($t('sync.partial_failure'));
+				notifyChangesStillWaiting();
 			}
 		} catch {
-			toastStore.error($t('sync.failed'));
+			notifySyncFailed();
 		} finally {
 			isSyncing = false;
 		}

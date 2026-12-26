@@ -20,7 +20,7 @@
 	import { syncService } from '$lib/services/sync.service';
 	import { failedOperations } from '$lib/stores/offline-operations.store';
 	import { t } from '$lib/stores/i18n.store';
-	import { toastStore } from '@reborn/ui';
+	import { notifyChangesStillWaiting, notifySyncFailed } from '$lib/services/sync-error-notify';
 
 	let isSyncing = $state(false);
 
@@ -45,10 +45,10 @@
 				giveUpRefused: $syncStatus.status === 'error' && $syncStatus.failedCount > 0
 			});
 			if ($failedOperations.length > 0) {
-				toastStore.error($t('sync.partial_failure'));
+				notifyChangesStillWaiting();
 			}
 		} catch {
-			toastStore.error($t('sync.failed'));
+			notifySyncFailed();
 		} finally {
 			isSyncing = false;
 		}
