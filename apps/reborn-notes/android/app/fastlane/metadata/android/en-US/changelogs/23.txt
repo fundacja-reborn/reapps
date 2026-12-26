@@ -1,0 +1,3 @@
+- Two-factor authentication: turning it off, generating new recovery codes and deleting the account now need the password and a code from the authenticator app (or an unused recovery code). For an account with 2FA these three actions work in the app from this version on
+- After the account is deleted on another device, the app says so and offers to sign out instead of reporting an expired session
+- Other fixes and security improvements
