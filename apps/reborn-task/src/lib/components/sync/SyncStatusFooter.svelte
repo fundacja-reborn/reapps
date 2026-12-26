@@ -125,7 +125,9 @@
 			case 'synced':
 				return $t('sync.indicator.synced');
 			case 'syncing':
-				return $syncStatus.message || $t('sync.indicator.syncing');
+				// Not `$syncStatus.message`: that is the sync service's step name,
+				// English only, and it changed four times within a second.
+				return $t('sync.indicator.syncing');
 			case 'offline':
 				return $t('sync.indicator.offline');
 			case 'error':

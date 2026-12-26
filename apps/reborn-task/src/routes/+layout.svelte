@@ -196,10 +196,20 @@
 			if (!isDatabaseInitialized()) {
 				await initializeStorage('task');
 			}
-			const { refreshDecryptedLists } = await import('$lib/stores/decrypted-lists.store');
+			const { refreshDecryptedLists, taskListStore } =
+				await import('$lib/stores/decrypted-lists.store');
 			const { refreshDecryptedSubtasks } = await import('$lib/stores/decrypted-subtasks.store');
+			const { subtaskStore } = await import('@reborn/storage');
 
-			await Promise.all([refreshDecryptedLists(), refreshDecryptedSubtasks()]);
+			// Lists and subtasks first, read from IndexedDB: the decrypted stores
+			// only see what the encrypted ones hold in memory, and after an App
+			// Lock unlock or a fast cold start nothing may have loaded those yet.
+			// The task index below then puts the tasks on screen together with
+			// their list names instead of one step ahead of them.
+			await Promise.all([
+				taskListStore.loadLists(),
+				subtaskStore.refreshItems().then(() => refreshDecryptedSubtasks())
+			]);
 			await taskTitleIndex.rebuild();
 
 			if (navigator.onLine) {
@@ -214,7 +224,6 @@
 
 				await syncService.initialSync();
 				// Refresh all stores after pull from server
-				const { taskListStore } = await import('$lib/stores/decrypted-lists.store');
 				await taskListStore.loadLists();
 				await Promise.all([refreshDecryptedLists(), refreshDecryptedSubtasks()]);
 				await taskTitleIndex.rebuild();
@@ -472,13 +481,20 @@
 				// on cold start (derived stores feed SyncStatusIndicator / SyncStatusFooter).
 				const { refreshDecryptedLists } = await import('$lib/stores/decrypted-lists.store');
 				const { refreshDecryptedSubtasks } = await import('$lib/stores/decrypted-subtasks.store');
-				const { offlineOperationsStore } = await import('@reborn/storage');
+				const { listStore, subtaskStore, offlineOperationsStore } = await import('@reborn/storage');
 
+				// The decrypted stores read the encrypted ones from memory, not from
+				// IndexedDB, so load those first. This is the usual cold start
+				// (hooks.client.ts opened the database already): without the load
+				// the lists decrypted to nothing here, the task index below put the
+				// tasks on screen without their list names, and the names arrived a
+				// moment later and moved every row.
 				await Promise.all([
-					refreshDecryptedLists(),
-					refreshDecryptedSubtasks(),
+					listStore.refreshItems(),
+					subtaskStore.refreshItems(),
 					offlineOperationsStore.refreshItems()
 				]);
+				await Promise.all([refreshDecryptedLists(), refreshDecryptedSubtasks()]);
 				logger.info('Decrypted stores refreshed on mount');
 
 				// If the restored master key doesn't match the ciphertexts in IDB
