@@ -1,3 +1,9 @@
+## 0.67.1 (2026-12-26)
+
+### 🩹 Fixes
+
+- **docker:** start with a production override written before v0.67.0 ([#822](https://github.com/fundacja-reborn/reapps/pull/822))
+
 ## 0.67.0 (2026-12-26)
 
 ### 🚀 Features
