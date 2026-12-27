@@ -16,6 +16,14 @@
  * for the one the user sees (found in the browser, 2026-12-25). The sign-in
  * page clears it when the user acts on the page (signs in, goes to
  * registration, starts without an account).
+ *
+ * It also expires. A tab can leave the sign-in page without any of those
+ * actions: the registration page opened by its address, a session picked up
+ * from another tab, the back button. The notice then waited for the next
+ * sign-out and the sign-in page said "Your account was deleted" to someone
+ * who had just signed out of a new account (smoke test, 2026-12-26). It is
+ * a message about the redirect that brought the user here, so it holds for
+ * the minute after that event and for no later visit.
  */
 
 export type SignInNotice = 'password_changed' | 'account_deleted';
@@ -23,22 +31,40 @@ export type SignInNotice = 'password_changed' | 'account_deleted';
 const STORAGE_KEY = 'reborn_sign_in_notice';
 const NOTICES: readonly SignInNotice[] = ['password_changed', 'account_deleted'];
 
+/**
+ * How long a notice holds after it was left. The sign-out between leaving it
+ * and the sign-in page (device clean-up, hard redirect) takes seconds; every
+ * way of meeting a stale notice takes longer than this.
+ */
+export const SIGN_IN_NOTICE_LIFETIME_MS = 60_000;
+
 /** Leaves a notice for the sign-in page this tab is about to be sent to. */
 export function leaveSignInNotice(notice: SignInNotice): void {
   try {
-    sessionStorage.setItem(STORAGE_KEY, notice);
+    sessionStorage.setItem(STORAGE_KEY, `${notice}@${Date.now()}`);
   } catch {
     // Storage unavailable (private mode): the sign-in page shows no notice.
   }
 }
 
-/** The notice waiting for the sign-in page, if any. A value it does not know is dropped. */
+/**
+ * The notice waiting for the sign-in page, if any. A value it does not know,
+ * one without its time or one past its lifetime is dropped.
+ */
 export function readSignInNotice(): SignInNotice | null {
   try {
     const stored = sessionStorage.getItem(STORAGE_KEY);
     if (stored === null) return null;
-    const notice = NOTICES.find((known) => known === stored) ?? null;
-    if (!notice) sessionStorage.removeItem(STORAGE_KEY);
+    const at = stored.lastIndexOf('@');
+    const name = at === -1 ? stored : stored.slice(0, at);
+    const leftAt = at === -1 ? Number.NaN : Number(stored.slice(at + 1));
+    const age = Date.now() - leftAt;
+    const notice = NOTICES.find((known) => known === name) ?? null;
+    // `age >= 0` also fails for NaN (no time) and for a clock set back.
+    if (!notice || !(age >= 0 && age <= SIGN_IN_NOTICE_LIFETIME_MS)) {
+      sessionStorage.removeItem(STORAGE_KEY);
+      return null;
+    }
     return notice;
   } catch {
     return null;

@@ -1,7 +1,12 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
-import { clearSignInNotice, leaveSignInNotice, readSignInNotice } from './sign-in-notice';
+import {
+  SIGN_IN_NOTICE_LIFETIME_MS,
+  clearSignInNotice,
+  leaveSignInNotice,
+  readSignInNotice
+} from './sign-in-notice';
 
 /**
  * After a password change or an account deletion the user is signed out with a
@@ -46,6 +51,64 @@ describe('sign-in notice', () => {
 
     expect(readSignInNotice()).toBeNull();
     expect(sessionStorage.getItem('reborn_sign_in_notice')).toBeNull();
+  });
+
+  it('ignores and removes a known name with an unknown time', () => {
+    for (const value of ['account_deleted', 'account_deleted@', 'account_deleted@soon']) {
+      sessionStorage.setItem('reborn_sign_in_notice', value);
+
+      expect(readSignInNotice(), value).toBeNull();
+      expect(sessionStorage.getItem('reborn_sign_in_notice'), value).toBeNull();
+    }
+  });
+});
+
+/**
+ * Regression (smoke test, 2026-12-26): an account was deleted, the tab went
+ * to the registration page by its address (none of the three ways out of the
+ * sign-in page), a new account was created there and later signed out. The
+ * sign-in page said "Your account was deleted, together with all its data."
+ */
+describe('sign-in notice - holds for the redirect that left it, not for later visits', () => {
+  beforeEach(() => {
+    sessionStorage.clear();
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-26T21:25:00Z'));
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('is still there for the sign-in page a few seconds later', () => {
+    leaveSignInNotice('password_changed');
+
+    vi.advanceTimersByTime(8_000);
+
+    expect(readSignInNotice()).toBe('password_changed');
+  });
+
+  it('is gone for a sign-in page opened after its lifetime', () => {
+    leaveSignInNotice('account_deleted');
+
+    vi.advanceTimersByTime(SIGN_IN_NOTICE_LIFETIME_MS + 1);
+
+    expect(readSignInNotice()).toBeNull();
+    expect(sessionStorage.length).toBe(0);
+  });
+
+  it('is gone when the clock went back past the moment it was left', () => {
+    leaveSignInNotice('account_deleted');
+
+    vi.setSystemTime(new Date('2026-12-26T21:00:00Z'));
+
+    expect(readSignInNotice()).toBeNull();
+  });
+
+  it('starts its minute again when a new notice is left', () => {
+    leaveSignInNotice('password_changed');
+    vi.advanceTimersByTime(SIGN_IN_NOTICE_LIFETIME_MS - 1_000);
+    leaveSignInNotice('account_deleted');
+    vi.advanceTimersByTime(5_000);
+
+    expect(readSignInNotice()).toBe('account_deleted');
   });
 });
 
