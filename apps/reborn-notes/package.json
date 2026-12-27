@@ -1,6 +1,6 @@
 {
   "name": "@reborn-apps/reborn-notes",
-  "version": "0.67.4",
+  "version": "0.67.5",
   "private": true,
   "scripts": {
     "dev": "vite dev",
