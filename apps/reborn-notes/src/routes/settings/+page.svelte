@@ -245,7 +245,7 @@
      bottom off screen (var is 0 when the banner is hidden) -->
 <div
   bind:this={scroller}
-  class="h-[calc(100dvh-var(--rn-banner-h,0px))] overflow-y-auto bg-background"
+  class="relative h-[calc(100dvh-var(--rn-banner-h,0px))] overflow-y-auto bg-background"
 >
   <!-- pt: keep the header below the iOS notch/Dynamic Island (env() is 0 elsewhere) -->
   <div class="sticky top-0 z-10 bg-background border-b pt-[env(safe-area-inset-top,0px)]">
