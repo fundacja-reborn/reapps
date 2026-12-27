@@ -253,7 +253,7 @@
 								<RefreshCw class="h-4 w-4 me-2 animate-spin" />
 								{$t('common.loading')}
 							{:else}
-								{$t('settings.profile.verify_and_enable')}
+								{$t('auth.2fa.verify_button')}
 							{/if}
 						</Button>
 					</form>
@@ -305,7 +305,7 @@
 								<RefreshCw class="h-4 w-4 me-2 animate-spin" />
 								{$t('common.loading')}
 							{:else}
-								{$t('settings.profile.verify_and_enable')}
+								{$t('auth.2fa.verify_button')}
 							{/if}
 						</Button>
 					</form>
