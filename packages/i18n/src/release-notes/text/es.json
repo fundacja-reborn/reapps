@@ -1,4 +1,6 @@
 {
+  "0.67.5-task-sync-error-message": "Se ha corregido que el mensaje mostrado al pulsar «Error de sincronización» se quedara en pantalla y tapara el estado de la sincronización en un teléfono. Ahora desaparece al cabo de unos segundos, o en cuanto se envían los cambios.",
+  "0.67.5-sign-in-old-message": "Se ha corregido que la página de inicio de sesión volviera a mostrar un mensaje antiguo, como «Contraseña cambiada», después de un cierre de sesión posterior.",
   "0.67.4-task-queue-retry": "Se ha corregido que los cambios que no se podían enviar al primer intento, por ejemplo con una conexión débil, no se volvieran a enviar después. Ahora la aplicación los reintenta en cada sincronización, y al pulsar «Error de sincronización» en la parte inferior se reintenta de inmediato.",
   "0.67.4-task-list-deleted-elsewhere": "Se ha corregido que una lista de tareas eliminada en un dispositivo permaneciera en los demás dispositivos de la cuenta.",
   "0.67.4-task-request-loop": "Se ha corregido que re/task repitiera sin pausa una solicitud fallida mientras no se podía acceder al servidor. Ahora la aplicación hace cinco intentos en unos segundos y deja el resto para la siguiente sincronización.",

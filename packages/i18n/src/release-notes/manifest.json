@@ -1,5 +1,28 @@
 [
   {
+    "version": "0.67.5",
+    "date": "2026-12-27",
+    "items": [
+      {
+        "id": "0.67.5-task-sync-error-message",
+        "category": "fixed",
+        "apps": [
+          "task"
+        ],
+        "platforms": "all"
+      },
+      {
+        "id": "0.67.5-sign-in-old-message",
+        "category": "fixed",
+        "apps": [
+          "task",
+          "notes"
+        ],
+        "platforms": "all"
+      }
+    ]
+  },
+  {
     "version": "0.67.4",
     "date": "2026-12-26",
     "items": [

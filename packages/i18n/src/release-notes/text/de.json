@@ -1,4 +1,6 @@
 {
+  "0.67.5-task-sync-error-message": "Fehler behoben, durch den die Meldung nach dem Tippen auf „Synchronisierungsfehler“ auf dem Bildschirm stehen blieb und auf dem Telefon den Synchronisierungsstatus verdeckte. Sie verschwindet jetzt nach wenigen Sekunden oder sobald die Änderungen gesendet sind.",
+  "0.67.5-sign-in-old-message": "Fehler behoben, durch den die Anmeldeseite nach einer späteren Abmeldung erneut eine alte Meldung wie „Passwort geändert“ anzeigte.",
   "0.67.4-task-queue-retry": "Fehler behoben, dass Änderungen, die beim ersten Versuch nicht gesendet werden konnten, zum Beispiel bei schwacher Verbindung, später nicht erneut gesendet wurden. Die App versucht es jetzt bei jeder Synchronisierung erneut, und ein Tippen auf „Synchronisierungsfehler“ unten wiederholt den Versuch sofort.",
   "0.67.4-task-list-deleted-elsewhere": "Fehler behoben, dass eine auf einem Gerät gelöschte Aufgabenliste auf den anderen Geräten des Kontos erhalten blieb.",
   "0.67.4-task-request-loop": "Fehler behoben, dass re/task eine fehlgeschlagene Anfrage ohne Pause wiederholte, solange der Server nicht erreichbar war. Die App unternimmt jetzt fünf Versuche innerhalb weniger Sekunden und überlässt den Rest der nächsten Synchronisierung.",
