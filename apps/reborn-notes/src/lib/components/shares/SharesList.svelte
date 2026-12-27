@@ -281,7 +281,7 @@
                   <span
                     >{$t('share.list.column.expires')}: {#if share.expires_at}<bdi dir={$textDirection}
                         >{formatDate(share.expires_at)}</bdi
-                      >{:else}{$t('share.create.expires.never')}{/if}{#if expRel && !expRel.expired} ({expRel.text}){/if}</span
+                      >{:else}{$t('share.create.expires.never')}{/if}{expRel && !expRel.expired ? ` (${expRel.text})` : ''}</span
                   >
                   <span aria-hidden="true">·</span>
                   <span>{$t('share.list.column.access_count')}: {formatOpens(share)}</span>
