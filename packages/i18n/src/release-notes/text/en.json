@@ -1,4 +1,6 @@
 {
+  "0.67.5-task-sync-error-message": "Fixed the message shown after a tap on “Sync error” staying on screen and covering the sync status on a phone. It now disappears after a few seconds, or as soon as the changes are sent.",
+  "0.67.5-sign-in-old-message": "Fixed the sign-in page showing an old message, such as “Password changed”, again after a later sign-out.",
   "0.67.4-task-queue-retry": "Fixed changes that could not be sent on the first try, for example on a weak connection, not being sent again later. The app now retries them with every sync, and a tap on “Sync error” at the bottom retries right away.",
   "0.67.4-task-list-deleted-elsewhere": "Fixed a task list deleted on one device staying on the account's other devices.",
   "0.67.4-task-request-loop": "Fixed re/task repeating a failed request without a pause while the server could not be reached. It now makes five attempts over a few seconds and leaves the rest to the next sync.",

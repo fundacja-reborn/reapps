@@ -1,4 +1,6 @@
 {
+  "0.67.5-task-sync-error-message": "Correction du message affiché après un appui sur « Erreur de synchronisation », qui restait à l'écran et masquait l'état de la synchronisation sur un téléphone. Il disparaît désormais au bout de quelques secondes, ou dès que les modifications sont envoyées.",
+  "0.67.5-sign-in-old-message": "Correction de la page de connexion qui affichait de nouveau un ancien message, comme « Mot de passe modifié », après une déconnexion ultérieure.",
   "0.67.4-task-queue-retry": "Correction des modifications qui n'avaient pas pu être envoyées du premier coup, par exemple avec une connexion faible, et qui n'étaient plus renvoyées ensuite. L'application les renvoie désormais à chaque synchronisation, et un appui sur « Erreur de synchronisation » en bas relance l'envoi immédiatement.",
   "0.67.4-task-list-deleted-elsewhere": "Correction d'une liste de tâches supprimée sur un appareil qui restait sur les autres appareils du compte.",
   "0.67.4-task-request-loop": "Correction de la répétition sans pause d'une requête échouée par re/task tant que le serveur était injoignable. L'application fait désormais cinq tentatives en quelques secondes et laisse le reste à la synchronisation suivante.",

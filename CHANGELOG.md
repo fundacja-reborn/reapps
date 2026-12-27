@@ -1,3 +1,12 @@
+## 0.67.5 (2026-12-27)
+
+### 🩹 Fixes
+
+- **notes:** restore the space before the relative expiry of a share ([#837](https://github.com/fundacja-reborn/reapps/pull/837))
+- **task:** stop the sync retry message staying on screen ([#834](https://github.com/fundacja-reborn/reapps/pull/834))
+- **task:** say "Verify" on the sign-in code step ([#835](https://github.com/fundacja-reborn/reapps/pull/835))
+- **ui:** stop the sign-in page repeating an old sign-out message ([#836](https://github.com/fundacja-reborn/reapps/pull/836))
+
 ## 0.67.4 (2026-12-26)
 
 ### 🩹 Fixes

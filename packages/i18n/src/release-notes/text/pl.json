@@ -1,4 +1,6 @@
 {
+  "0.67.5-task-sync-error-message": "Naprawiono komunikat wyświetlany po dotknięciu „Błąd synchronizacji”, który zostawał na ekranie i na telefonie zasłaniał stan synchronizacji. Teraz znika po kilku sekundach albo od razu po wysłaniu zmian.",
+  "0.67.5-sign-in-old-message": "Naprawiono ponowne wyświetlanie na stronie logowania starego komunikatu, na przykład „Hasło zostało zmienione”, po późniejszym wylogowaniu.",
   "0.67.4-task-queue-retry": "Naprawiono brak ponownego wysyłania zmian, których nie udało się wysłać za pierwszym razem, na przykład przy słabym połączeniu. Aplikacja ponawia je teraz przy każdej synchronizacji, a dotknięcie „Błąd synchronizacji” na dole ponawia od razu.",
   "0.67.4-task-list-deleted-elsewhere": "Naprawiono pozostawanie listy zadań usuniętej na jednym urządzeniu na pozostałych urządzeniach konta.",
   "0.67.4-task-request-loop": "Naprawiono powtarzanie przez re/task nieudanego żądania bez żadnej przerwy, gdy serwer był nieosiągalny. Aplikacja robi teraz pięć prób w ciągu kilku sekund, a resztę zostawia następnej synchronizacji.",
