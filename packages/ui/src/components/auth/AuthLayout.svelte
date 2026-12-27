@@ -31,7 +31,7 @@
      does not overlap the focused field on iOS native: the scroll viewport
      shrinks to the area above the keyboard, re-centering a short card there and
      letting a tall form scroll its focused input into view. -->
-<div class="h-[calc(100dvh-var(--rn-keyboard-inset,0px))] overflow-y-auto">
+<div class="relative h-[calc(100dvh-var(--rn-keyboard-inset,0px))] overflow-y-auto">
   <div
     class="min-h-[calc(100dvh-var(--rn-keyboard-inset,0px))] flex items-center justify-center px-4 sm:px-6 lg:px-8 py-8 relative"
   >

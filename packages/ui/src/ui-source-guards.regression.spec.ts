@@ -287,4 +287,33 @@ describe('UI source guards (packages/ui/src)', () => {
       );
     expect(hits).toEqual([]);
   });
+
+  it('positions every page-level scroller (no second scrollbar from an sr-only label)', () => {
+    // An absolutely positioned element without a positioned ancestor is laid
+    // out against the document. Inside a page that scrolls in its own
+    // full-height container it keeps its place far down the content and makes
+    // the document itself taller than the window: re/task Settings had two
+    // scrollbars while the What's new unread dot (it carries an sr-only label)
+    // was shown (2026-12-27). A positioned scroller contains and clips such
+    // elements. The height classes are spelled in parts so Tailwind, which
+    // scans this file too, does not generate them from here.
+    const VIEWPORT_HEIGHT = new RegExp(['100dvh', '100vh', 'h-' + 'dvh', 'h-' + 'screen'].join('|'));
+    const SCROLLS = 'overflow-y-' + 'auto';
+    const POSITIONED = /(^|[\s'"`])(relative|absolute|fixed|sticky)([\s'"`]|$)/;
+    const hits = listSourceFiles([ROOT])
+      .filter((file) => file.endsWith('.svelte'))
+      .flatMap((file) =>
+        readFileSync(file, 'utf-8')
+          .split('\n')
+          .flatMap((line, i) =>
+            line.includes(SCROLLS) &&
+            VIEWPORT_HEIGHT.test(line) &&
+            !line.includes('max-h-') &&
+            !POSITIONED.test(line)
+              ? [`${repoRelative(file)}:${i + 1}`]
+              : []
+          )
+      );
+    expect(hits).toEqual([]);
+  });
 });

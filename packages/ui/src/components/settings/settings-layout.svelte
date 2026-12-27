@@ -52,11 +52,17 @@
      layout's trackers; 0/unset elsewhere. Banner keeps the page bottom on
      screen when visible; keyboard inset shrinks the scroll viewport to the area
      above the iOS keyboard so a focused field (e.g. change-password / delete
-     account) scrolls into view instead of being covered. -->
+     account) scrolls into view instead of being covered.
+     relative: an absolutely positioned descendant without a positioned
+     ancestor (every sr-only label, e.g. the one in the What's new unread dot)
+     is laid out against the document, not this scroller. It then stays at its
+     place far down the content, makes the document itself taller than the
+     window, and the page gets a second scrollbar (re/task Settings while the
+     dot was shown). Positioned, the scroller contains and clips them. -->
 <div
   bind:this={scroller}
   class={cn(
-    'h-[calc(100dvh-var(--rn-banner-h,0px)-var(--rn-keyboard-inset,0px))] overflow-y-auto bg-background',
+    'relative h-[calc(100dvh-var(--rn-banner-h,0px)-var(--rn-keyboard-inset,0px))] overflow-y-auto bg-background',
     className
   )}
 >
