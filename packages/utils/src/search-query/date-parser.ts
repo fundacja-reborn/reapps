@@ -1,6 +1,12 @@
 import type { DateExpression, DateRef } from './ast';
 
 /**
+ * Which side of "now" a relative range (`<7d`, `>2w`) covers. `created:` and
+ * `modified:` look back; `due:` looks ahead, because a due date is a plan.
+ */
+export type RelativeDirection = 'past' | 'future';
+
+/**
  * Parse the value portion of a `created:` / `modified:` / `due:` operator.
  *
  * Accepted forms:
@@ -9,16 +15,22 @@ import type { DateExpression, DateRef } from './ast';
  *   <YYYY-MM-DD             → before that day (entity date strictly before start-of-day)
  *   YYYY-MM-DD..YYYY-MM-DD  → between, inclusive on both ends (full days)
  *   today | yesterday       → on that day
- *   <Nd | <Nw | <Nm         → within the last N days/weeks/months
- *                             (mapped to `after` of (now − N units) at parse time)
- *   >Nd | >Nw | >Nm         → older than N days/weeks/months
- *                             (mapped to `before` of (now − N units))
+ *   <Nd | <Nw | <Nm         → `past`: today and the N days before it
+ *                             `future`: today and the N days after it
+ *   >Nd | >Nw | >Nm         → `past`: earlier than that
+ *                             `future`: later than that
  *
- * Returns null when the value is not a recognizable date expression — the caller
+ * Relative ranges count whole calendar days, and `<N` and `>N` are complements
+ * on their side of "now": the day exactly N days away belongs to `<N`.
+ *
+ * Returns null when the value is not a recognizable date expression - the caller
  * (the main parser) then degrades the entire token to freetext, so users typing
  * `created:tomorrow` see their query treated as plain text instead of an error.
  */
-export function parseDateExpression(raw: string): DateExpression | null {
+export function parseDateExpression(
+  raw: string,
+  direction: RelativeDirection = 'past'
+): DateExpression | null {
   const value = raw.trim();
   if (!value) return null;
 
@@ -35,24 +47,32 @@ export function parseDateExpression(raw: string): DateExpression | null {
   if (value.startsWith('<') || value.startsWith('>')) {
     const cmp = value[0] as '<' | '>';
     const rest = value.slice(1).trim();
-    const ref = parseDateRef(rest);
+    const ref = parseDateRef(rest, direction);
     if (!ref) return null;
 
     if (ref.kind === 'days-ago') {
-      // Relative: invert mapping — `<7d` (recent) becomes `after (7d ago)`.
-      return cmp === '<' ? { op: 'after', date: ref } : { op: 'before', date: ref };
+      // Looking back: `<7d` (recent) is "since 7 days ago", `>7d` is everything
+      // before that day.
+      return cmp === '<' ? { op: 'since', date: ref } : { op: 'before', date: ref };
+    }
+    if (ref.kind === 'days-ahead') {
+      // Looking ahead: `<7d` is "from today until 7 days ahead", `>7d` is
+      // everything after that day. Past dates match neither (see `is:overdue`).
+      return cmp === '<'
+        ? { op: 'between', from: { kind: 'today' }, to: ref }
+        : { op: 'after', date: ref };
     }
     // Absolute, today, yesterday: standard numeric comparison.
     return cmp === '<' ? { op: 'before', date: ref } : { op: 'after', date: ref };
   }
 
   // No operator → "on that day"
-  const ref = parseDateRef(value);
+  const ref = parseDateRef(value, direction);
   if (!ref) return null;
   return { op: 'on', date: ref };
 }
 
-function parseDateRef(value: string): DateRef | null {
+function parseDateRef(value: string, direction: RelativeDirection): DateRef | null {
   const lower = value.toLowerCase();
   if (lower === 'today') return { kind: 'today' };
   if (lower === 'yesterday') return { kind: 'yesterday' };
@@ -64,7 +84,7 @@ function parseDateRef(value: string): DateRef | null {
     if (!Number.isFinite(n) || n < 0) return null;
     const unit = relMatch[2];
     const days = unit === 'd' ? n : unit === 'w' ? n * 7 : n * 30;
-    return { kind: 'days-ago', n: days };
+    return direction === 'future' ? { kind: 'days-ahead', n: days } : { kind: 'days-ago', n: days };
   }
 
   // Absolute YYYY-MM-DD
@@ -93,7 +113,7 @@ function parseAbsoluteDate(value: string): DateRef | null {
 
 /**
  * Resolve a DateRef to concrete start-of-day and end-of-day timestamps in the
- * caller's local timezone (intentionally not UTC — search is a personal,
+ * caller's local timezone (intentionally not UTC - search is a personal,
  * device-local operation; users expect "today" to mean their wall clock).
  */
 export function resolveDateRef(
@@ -115,6 +135,10 @@ export function resolveDateRef(
     case 'days-ago':
       target = new Date(now);
       target.setDate(target.getDate() - ref.n);
+      break;
+    case 'days-ahead':
+      target = new Date(now);
+      target.setDate(target.getDate() + ref.n);
       break;
   }
   const startOfDay = new Date(

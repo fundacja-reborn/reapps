@@ -5,12 +5,12 @@
  *   - Single source of truth (`_raw`) for the sidebar's currently visible task list.
  *   - One `refresh()` brain that parses the search query and routes between
  *     title-only (sync) and body-aware (async) paths.
- *   - One rendering path in the consumer (`<SidebarTaskList>`) — no flag-based
+ *   - One rendering path in the consumer (`<SidebarTaskList>`) - no flag-based
  *     switching between "normal list" and "search results" views.
  *
  * Scope is one of the SidebarTaskList sections: 'all', 'starred', 'overdue',
  * 'today', 'upcoming', 'no_date', or 'trash'. Per-list views (`/lists/:id`) use
- * `TaskList.svelte` which goes through `decrypted-tasks.store` directly — that
+ * `TaskList.svelte` which goes through `decrypted-tasks.store` directly - that
  * surface is not affected by this store.
  *
  * Replaces the deprecated `search-results.store.ts` + `SearchResults.svelte`
@@ -41,13 +41,14 @@ import {
 	type TaskFilterByAstOptions
 } from '$lib/services/task-title-index.svelte';
 import { buildTaskSearchContext } from '$lib/services/task-search-context';
+import { searchDueAt } from '$lib/utils/search-due';
 import { decryptedTrashTasks } from '$lib/stores/decrypted-trash.store';
 import { taskSortStore, type TaskSortOption } from '$lib/stores/task-sort.store';
 import type { TaskSortField } from '$lib/services/task-title-index.svelte';
 
 const logger = createLogger('TaskListViewStore');
 
-/** Sidebar section identifiers — same set SidebarTaskList renders for. */
+/** Sidebar section identifiers - same set SidebarTaskList renders for. */
 export type ListViewSection =
 	| 'all'
 	| 'starred'
@@ -142,16 +143,19 @@ function createTaskListViewStore() {
 		try {
 			const ast = parseQuery(get(searchQuery));
 			const filterOpts = buildFilterOptions();
-			const wantsContent =
-				requiresContent(ast) || (get(searchInDescription) && !isAstEmpty(ast));
+			// Words match descriptions only when the user asked for it. An operator
+			// that needs the description (`has:link`) forces the decrypting pass
+			// too, but must not widen what the words match.
+			const textInBody = get(searchInDescription);
+			const wantsContent = requiresContent(ast) || (textInBody && !isAstEmpty(ast));
 
 			if (wantsContent) {
 				// Body-aware path takes over fully.
-				triggerContentSearch(ast, filterOpts);
+				triggerContentSearch(ast, filterOpts, textInBody);
 				return;
 			}
 
-			// Cancel any in-flight content search — its result would now be stale.
+			// Cancel any in-flight content search - its result would now be stale.
 			contentSearchVersion++;
 
 			const items = evaluateAgainstIndex(ast, filterOpts);
@@ -198,9 +202,11 @@ function createTaskListViewStore() {
 	 * are stored as `TaskListItem` (metadata only, no description).
 	 *
 	 * Pre-filter strategy:
-	 *   - Drop freetext from `liteAst` — re-checked against title+body post-decryption.
+	 *   - Drop freetext from `liteAst` - re-checked against title+body post-decryption.
 	 *     Keeping it would exclude tasks whose freetext lives only in description.
-	 *   - Drop `has:*` filters — they need decrypted body, can't pre-check.
+	 *     With `textInBody` false (only `has:link` asked for the description) the
+	 *     words stay: they match titles alone, which the index already has.
+	 *   - Drop `has:*` filters - they need decrypted body, can't pre-check.
 	 *   - Keep structural operators (list/dates/is:*) so they narrow the candidate set.
 	 *
 	 * Cancellation: `contentSearchVersion` ticks on every refresh; stale generations
@@ -208,7 +214,8 @@ function createTaskListViewStore() {
 	 */
 	async function triggerContentSearch(
 		ast: QueryAST,
-		filterOpts: TaskFilterOptions & TaskFilterByAstOptions
+		filterOpts: TaskFilterOptions & TaskFilterByAstOptions,
+		textInBody: boolean
 	): Promise<void> {
 		if (isAstEmpty(ast)) return;
 		const myVersion = ++contentSearchVersion;
@@ -217,7 +224,7 @@ function createTaskListViewStore() {
 			// 1. Pre-filter: lite-AST drops body-dependent leaves (leaf-text,
 			//    has:*) and is polarity-aware so NOT-of-leaf-text doesn't
 			//    collapse the candidate set.
-			const liteAst = buildLiteAst(ast);
+			const liteAst = buildLiteAst(ast, { textInBody });
 			const ctx = buildTaskSearchContext();
 			const candidates = isAstEmpty(liteAst)
 				? taskIndex.getFiltered(filterOpts).items
@@ -250,7 +257,7 @@ function createTaskListViewStore() {
 				if (myVersion !== contentSearchVersion) return;
 
 				const entity = listItemToSearchEntity(item, description);
-				if (evaluate(ast, entity, ctx)) {
+				if (evaluate(ast, entity, ctx, { textInBody })) {
 					matchedItems.push(item);
 				}
 
@@ -295,7 +302,7 @@ function createTaskListViewStore() {
 	// preference for the active section.
 	taskIndex.onChange(() => refresh());
 	taskSortStore.subscribe(() => {
-		// Sort changes don't affect the sync vs body-aware routing — just re-run.
+		// Sort changes don't affect the sync vs body-aware routing - just re-run.
 		refresh();
 	});
 
@@ -332,7 +339,7 @@ function listItemToSearchEntity(task: TaskListItem, description: string): Search
 		listId: task.task_list_id ?? null,
 		createdAt: new Date(task.created_at),
 		updatedAt: new Date(task.updated_at),
-		dueAt: task.due_date ? new Date(task.due_date) : null,
+		dueAt: searchDueAt(task.due_date, task.has_time),
 		flags: {
 			starred: task.is_starred,
 			completed: task.is_completed,

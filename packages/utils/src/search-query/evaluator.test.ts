@@ -33,7 +33,7 @@ function makeCtx(overrides: Partial<SearchContext> = {}): SearchContext {
   };
 }
 
-describe('evaluate — freetext', () => {
+describe('evaluate - freetext', () => {
   it('matches title substring', () => {
     const ast = parseQuery('hello');
     const entity = makeEntity({ title: 'Hello world' });
@@ -65,16 +65,36 @@ describe('evaluate — freetext', () => {
   it('empty freetext matches anything (when no filters)', () => {
     expect(evaluate(parseQuery(''), makeEntity(), makeCtx())).toBe(true);
   });
+
+  it('textInBody: false keeps words on the title while has:link still reads the body', () => {
+    // The body was decrypted only because `has:link` needs it; the "search in
+    // content" switch is off, so "meeting" must not be found in the body.
+    const ast = parseQuery('meeting has:link');
+    const bodyOnly = makeEntity({ title: 'Notes', body: 'meeting https://example.org' });
+    const inTitle = makeEntity({ title: 'Meeting notes', body: 'see https://example.org' });
+    expect(evaluate(ast, bodyOnly, makeCtx(), { textInBody: false })).toBe(false);
+    expect(evaluate(ast, inTitle, makeCtx(), { textInBody: false })).toBe(true);
+    // Default (and the switch turned on): words match the body too.
+    expect(evaluate(ast, bodyOnly, makeCtx())).toBe(true);
+    expect(evaluate(ast, bodyOnly, makeCtx(), { textInBody: true })).toBe(true);
+  });
+
+  it('textInBody: false applies to excludes as well', () => {
+    const ast = parseQuery('-draft has:link');
+    const entity = makeEntity({ title: 'Plan', body: 'draft https://example.org' });
+    expect(evaluate(ast, entity, makeCtx(), { textInBody: false })).toBe(true);
+    expect(evaluate(ast, entity, makeCtx())).toBe(false);
+  });
 });
 
-describe('evaluate — Tier 1.5 freetext phrases and excludes', () => {
+describe('evaluate - Tier 1.5 freetext phrases and excludes', () => {
   it('quoted phrase requires the literal substring including whitespace', () => {
     const ast = parseQuery('"meeting prep"');
     expect(
       evaluate(ast, makeEntity({ title: 'Q3 meeting prep agenda' }), makeCtx())
     ).toBe(true);
     expect(
-      evaluate(ast, makeEntity({ title: 'meeting agenda — prep notes' }), makeCtx())
+      evaluate(ast, makeEntity({ title: 'meeting agenda - prep notes' }), makeCtx())
     ).toBe(false);
   });
 
@@ -185,7 +205,7 @@ describe('evaluate - Arabic diacritics', () => {
   });
 });
 
-describe('evaluate — tag filter', () => {
+describe('evaluate - tag filter', () => {
   it('matches when tag id resolves and entity has it', () => {
     const ctx = makeCtx({ tagIdByName: new Map([['work', 'tag-1']]) });
     expect(
@@ -222,7 +242,7 @@ describe('evaluate — tag filter', () => {
   });
 });
 
-describe('evaluate — folder and list filters', () => {
+describe('evaluate - folder and list filters', () => {
   it('folder matches exact path', () => {
     const ctx = makeCtx({
       folderIdByPath: new Map([['projects/active', 'f-1']])
@@ -272,6 +292,31 @@ describe('evaluate — folder and list filters', () => {
     ).toBe(false);
   });
 
+  it('folder matches every folder that has the path (archived twin of a live folder)', () => {
+    // Two folders can share a path, e.g. an archived "Inbox" and a new one.
+    // A path -> id map can only hold one of them; the entity's own path decides.
+    const ctx = makeCtx({
+      folderIdByPath: new Map([['inbox', 'f-archived']]),
+      folderPathById: new Map([
+        ['f-live', 'inbox'],
+        ['f-archived', 'inbox']
+      ])
+    });
+    const ast = parseQuery('folder:inbox');
+    expect(evaluate(ast, makeEntity({ folderId: 'f-live' }), ctx)).toBe(true);
+    expect(evaluate(ast, makeEntity({ folderId: 'f-archived' }), ctx)).toBe(true);
+  });
+
+  it('folder does not match an entity outside any folder or in an unknown one', () => {
+    const ctx = makeCtx({
+      folderIdByPath: new Map([['projects', 'f-projects']]),
+      folderPathById: new Map([['f-projects', 'projects']])
+    });
+    const ast = parseQuery('folder:projects');
+    expect(evaluate(ast, makeEntity({ folderId: null }), ctx)).toBe(false);
+    expect(evaluate(ast, makeEntity({ folderId: 'f-gone' }), ctx)).toBe(false);
+  });
+
   it('folder keeps legacy exact-only behavior without folderPathById', () => {
     const ctx = makeCtx({
       folderIdByPath: new Map([['projects/active', 'f-active']])
@@ -293,7 +338,7 @@ describe('evaluate — folder and list filters', () => {
   });
 });
 
-describe('evaluate — no: filters (empty folder / tags)', () => {
+describe('evaluate - no: filters (empty folder / tags)', () => {
   it('no:folder matches an entity with no folder', () => {
     expect(evaluate(parseQuery('no:folder'), makeEntity({ folderId: null }), makeCtx())).toBe(true);
   });
@@ -342,7 +387,7 @@ describe('evaluate — no: filters (empty folder / tags)', () => {
   });
 });
 
-describe('evaluate — date filters', () => {
+describe('evaluate - date filters', () => {
   it('created:>YYYY-MM-DD matches newer entities', () => {
     const ast = parseQuery('created:>2026-04-01');
     expect(
@@ -365,11 +410,11 @@ describe('evaluate — date filters', () => {
 
   it('modified:<7d means within last 7 days (recent)', () => {
     const ast = parseQuery('modified:<7d');
-    // 2 days ago — recent
+    // 2 days ago - recent
     expect(
       evaluate(ast, makeEntity({ updatedAt: new Date(2026, 4, 4) }), makeCtx())
     ).toBe(true);
-    // 30 days ago — too old
+    // 30 days ago - too old
     expect(
       evaluate(ast, makeEntity({ updatedAt: new Date(2026, 3, 6) }), makeCtx())
     ).toBe(false);
@@ -402,9 +447,71 @@ describe('evaluate — date filters', () => {
     const ast = parseQuery('due:<7d');
     expect(evaluate(ast, makeEntity({ dueAt: null }), makeCtx())).toBe(false);
   });
+
+  // NOW is 2026-05-06 12:00 local.
+  const dayAt = (offset: number, hour = 12) => new Date(2026, 4, 6 + offset, hour, 0, 0);
+
+  it('relative ranges look back for created: and count whole days', () => {
+    const recent = parseQuery('created:<7d');
+    const older = parseQuery('created:>7d');
+    const check = (createdAt: Date) => [
+      evaluate(recent, makeEntity({ createdAt }), makeCtx()),
+      evaluate(older, makeEntity({ createdAt }), makeCtx())
+    ];
+    expect(check(dayAt(0, 9))).toEqual([true, false]);
+    expect(check(dayAt(-6))).toEqual([true, false]);
+    // The day exactly 7 days back belongs to `<7d`, whatever the hour.
+    expect(check(dayAt(-7, 0))).toEqual([true, false]);
+    expect(check(dayAt(-7, 23))).toEqual([true, false]);
+    expect(check(dayAt(-8, 23))).toEqual([false, true]);
+    expect(check(dayAt(-400))).toEqual([false, true]);
+  });
+
+  it('created:<Nd and created:>Nd leave no day between them', () => {
+    const either = parseQuery('created:<7d OR created:>7d');
+    for (let offset = -20; offset <= 0; offset++) {
+      expect(evaluate(either, makeEntity({ createdAt: dayAt(offset) }), makeCtx())).toBe(true);
+    }
+  });
+
+  it('due:<Nd looks ahead: due today or in the next N days', () => {
+    const ast = parseQuery('due:<3d');
+    const due = (dueAt: Date) => evaluate(ast, makeEntity({ dueAt }), makeCtx());
+    // Earlier today still counts as "due today", like the task list shows it.
+    expect(due(dayAt(0, 1))).toBe(true);
+    expect(due(dayAt(1))).toBe(true);
+    expect(due(dayAt(3, 23))).toBe(true);
+    expect(due(dayAt(4, 0))).toBe(false);
+    expect(due(dayAt(30))).toBe(false);
+    // Past due dates are not "due soon" - that is `is:overdue`.
+    expect(due(dayAt(-1, 23))).toBe(false);
+    expect(due(dayAt(-10))).toBe(false);
+  });
+
+  it('due:>Nd is everything due later than that', () => {
+    const ast = parseQuery('due:>3d');
+    const due = (dueAt: Date) => evaluate(ast, makeEntity({ dueAt }), makeCtx());
+    expect(due(dayAt(4, 0))).toBe(true);
+    expect(due(dayAt(400))).toBe(true);
+    expect(due(dayAt(3, 23))).toBe(false);
+    expect(due(dayAt(0))).toBe(false);
+    expect(due(dayAt(-10))).toBe(false);
+  });
+
+  it('absolute and keyword due dates are unchanged', () => {
+    expect(evaluate(parseQuery('due:today'), makeEntity({ dueAt: dayAt(0, 8) }), makeCtx())).toBe(
+      true
+    );
+    expect(
+      evaluate(parseQuery('due:>2026-06-01'), makeEntity({ dueAt: new Date(2026, 5, 2) }), makeCtx())
+    ).toBe(true);
+    expect(
+      evaluate(parseQuery('due:<2026-06-01'), makeEntity({ dueAt: new Date(2026, 4, 1) }), makeCtx())
+    ).toBe(true);
+  });
 });
 
-describe('evaluate — is: flags', () => {
+describe('evaluate - is: flags', () => {
   it('is:starred', () => {
     expect(
       evaluate(
@@ -448,7 +555,7 @@ describe('evaluate — is: flags', () => {
   });
 });
 
-describe('evaluate — has:link', () => {
+describe('evaluate - has:link', () => {
   it('matches plain http URL in body', () => {
     expect(
       evaluate(
@@ -484,7 +591,7 @@ describe('evaluate — has:link', () => {
   });
 });
 
-describe('evaluate — combinations', () => {
+describe('evaluate - combinations', () => {
   it('all filters AND-combined', () => {
     const ctx = makeCtx({
       tagIdByName: new Map([['reading', 'tag-r']]),
@@ -526,7 +633,7 @@ describe('evaluate — combinations', () => {
   });
 });
 
-describe('evaluate — Tier 2 boolean OR', () => {
+describe('evaluate - Tier 2 boolean OR', () => {
   it('OR matches when either disjunct matches', () => {
     const ast = parseQuery('cat OR dog');
     expect(evaluate(ast, makeEntity({ title: 'My cat is fluffy' }), makeCtx())).toBe(true);
@@ -547,7 +654,7 @@ describe('evaluate — Tier 2 boolean OR', () => {
     expect(evaluate(ast, makeEntity({ tagIds: [] }), ctx)).toBe(false);
   });
 
-  it('AND binds tighter than OR — `cat dog OR mouse`', () => {
+  it('AND binds tighter than OR - `cat dog OR mouse`', () => {
     const ast = parseQuery('cat dog OR mouse');
     // Matches when (cat AND dog) OR mouse holds.
     expect(evaluate(ast, makeEntity({ title: 'cat and dog walk' }), makeCtx())).toBe(true);
@@ -556,7 +663,7 @@ describe('evaluate — Tier 2 boolean OR', () => {
   });
 });
 
-describe('evaluate — Tier 2 grouping', () => {
+describe('evaluate - Tier 2 grouping', () => {
   it('group changes precedence', () => {
     const ctx = makeCtx({
       tagIdByName: new Map([['work', 'tag-w']])
@@ -565,7 +672,7 @@ describe('evaluate — Tier 2 grouping', () => {
     // `AND` is not a real keyword (we only have implicit AND); Gmail-like
     // behaviour means literal lowercase "and" is plain text. So tokens here
     // are tag:work, AND (a literal word), and a grouped OR. The literal
-    // "and" must appear in title for the AND-arm to match — adjust title.
+    // "and" must appear in title for the AND-arm to match - adjust title.
     expect(
       evaluate(
         ast,
@@ -639,6 +746,29 @@ describe('evaluate — Tier 2 grouping', () => {
     expect(evaluate(ast, makeEntity({ title: 'inbox' }), makeCtx())).toBe(true);
     expect(evaluate(ast, makeEntity({ title: 'spam folder' }), makeCtx())).toBe(false);
     expect(evaluate(ast, makeEntity({ title: 'draft v2' }), makeCtx())).toBe(false);
+  });
+});
+
+describe('evaluate - empty groups and a lone minus', () => {
+  const cat = makeEntity({ title: 'cat' });
+  const dog = makeEntity({ title: 'dog' });
+
+  it('an empty group next to OR does not match everything', () => {
+    expect(evaluate(parseQuery('() OR cat'), cat, makeCtx())).toBe(true);
+    expect(evaluate(parseQuery('() OR cat'), dog, makeCtx())).toBe(false);
+    expect(evaluate(parseQuery('cat OR ()'), dog, makeCtx())).toBe(false);
+  });
+
+  it('a negated empty group does not match nothing', () => {
+    expect(evaluate(parseQuery('cat -()'), cat, makeCtx())).toBe(true);
+    expect(evaluate(parseQuery('cat -()'), dog, makeCtx())).toBe(false);
+    expect(evaluate(parseQuery('-()'), dog, makeCtx())).toBe(true);
+  });
+
+  it('a minus with a space before a group excludes nothing', () => {
+    const both = makeEntity({ title: 'cat - dog' });
+    expect(evaluate(parseQuery('cat -(dog)'), both, makeCtx())).toBe(false);
+    expect(evaluate(parseQuery('cat - (dog)'), both, makeCtx())).toBe(true);
   });
 });
 
