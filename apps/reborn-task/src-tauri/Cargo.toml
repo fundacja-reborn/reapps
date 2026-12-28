@@ -37,6 +37,7 @@ serde_json.workspace = true
 # this app name the HTTP plugin's (`http:default`). Versions and features come
 # from the workspace (Cargo.toml in the repository root).
 tauri-plugin-http.workspace = true
-# "Save as..." for exports (file_export in the shared crate).
+# "Save as..." for exports (file_export in the shared crate) and the folder
+# picker for the folder of the automated backup (folder_fs there).
 tauri-plugin-dialog.workspace = true
 tauri-plugin-window-state.workspace = true

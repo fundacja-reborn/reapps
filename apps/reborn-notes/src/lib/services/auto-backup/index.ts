@@ -1,36 +1,71 @@
 /**
- * Notes-side wiring of the shared automated-backup orchestrator
- * (`runAutoBackup` in `@reborn/backup`). This module is the only place that
- * knows how the abstract dependencies map onto reborn-notes: the encrypted
- * backup builder, the local stores, the OS vault and the native folder.
+ * Notes-side wiring of the shared automated backup (`@reborn/backup`: the
+ * orchestrator `runAutoBackup` and the controller around it). This module is
+ * the only place that knows how the abstract parts map onto reborn-notes: the
+ * encrypted backup builder, the local stores, the OS vault and the native
+ * folder.
  *
- * Trigger this on app open / resume once crypto is unlocked (see the root
- * layout). It is safe to call eagerly: it gates on platform, unlock state,
- * the enabled flag, a configured folder and the cadence, returning a structured
- * outcome and never throwing.
+ * Trigger `runNotesAutoBackupIfDue` on app open / resume once crypto is
+ * unlocked (see the root layout). It is safe to call eagerly: it gates on
+ * platform, unlock state, the enabled flag, a configured folder and the
+ * cadence, returning a structured outcome and never throwing.
  */
 
-import { runAutoBackup, type AutoBackupOutcome } from '@reborn/backup';
+import {
+  createAutoBackupController,
+  lazyFolderAccess,
+  type AutoBackupController,
+  type AutoBackupOutcome
+} from '@reborn/backup';
 import { cryptoManager } from '@reborn/crypto';
 import { createLogger } from '@reborn/utils';
 import { buildEncryptedBackup } from '$lib/services/export-import.service';
-import {
-  clearAutoBackupPrefs,
-  loadAutoBackupConfig,
-  loadAutoBackupState,
-  saveAutoBackupConfig,
-  saveAutoBackupState
-} from './prefs';
-import {
-  attentionAfterRun,
-  clearBackupAttention,
-  setBackupRunning,
-  showBackupAttention
-} from './attention';
+import { autoBackupPrefs } from './prefs';
+import { clearBackupAttention, setBackupRunning, showBackupAttention } from './attention';
 import { getLastDataChangeAt } from './watermark';
 import { verifyBackup } from './verify';
 
 const logger = createLogger('Notes-AutoBackup');
+
+/**
+ * Real silent auto-backup is native-only: web has no persistent unattended
+ * write target nor a secure vault for the phrase. Web export stays manual, so
+ * the web build has no controller at all (a constant ternary, so the bundler
+ * drops this function and the native bridges it reaches from the web bundle).
+ */
+const controller: AutoBackupController | null = __REBORN_NATIVE__ ? createController() : null;
+
+function createController(): AutoBackupController {
+  return createAutoBackupController({
+    app: 'reborn-notes',
+    prefs: autoBackupPrefs,
+    isUnlocked: () => cryptoManager.isInitialized(),
+    // The native-only adapters load lazily, so nothing of the secure-storage /
+    // FolderFs bridges runs before the first backup (they throw on web by
+    // construction).
+    folder: lazyFolderAccess(() => import('$lib/utils/native-folder-fs')),
+    vault: {
+      save: async (phrase) => (await import('./recovery-phrase-vault')).saveRecoveryPhrase(phrase),
+      load: async () => (await import('./recovery-phrase-vault')).loadRecoveryPhrase(),
+      migrateScope: async (from, to) =>
+        (await import('./recovery-phrase-vault')).migrateRecoveryPhraseScope(from, to),
+      clear: async () => (await import('./recovery-phrase-vault')).clearRecoveryPhrase()
+    },
+    reconcilePhrase: async () => (await import('./phrase-sync')).reconcileRecoveryPhrase(),
+    reminders: {
+      sync: async () => (await import('./reminder')).syncBackupReminders(),
+      cancel: async () => (await import('./reminder')).cancelBackupReminders()
+    },
+    getLastDataChangeAt,
+    buildBackup: async (phrase) => (await buildEncryptedBackup(phrase)).blob,
+    verifyBackup,
+    // The notes view tells the user when backups stop working, with the
+    // reason and a fix (attention.ts).
+    showAttention: showBackupAttention,
+    setRunning: setBackupRunning,
+    logger
+  });
+}
 
 /**
  * Run one "back up if due" cycle for reborn-notes.
@@ -41,69 +76,9 @@ const logger = createLogger('Notes-AutoBackup');
 export async function runNotesAutoBackupIfDue(
   opts: { force?: boolean; now?: number } = {}
 ): Promise<AutoBackupOutcome> {
-  // Real silent auto-backup is native-only: web has no persistent unattended
-  // write target nor a secure vault for the phrase. Web export stays manual.
-  if (!__REBORN_NATIVE__) return { status: 'skipped', reason: 'no-destination' };
-
-  // The backup decrypts account data to re-wrap it portably; needs the key.
-  if (!cryptoManager.isInitialized()) return { status: 'skipped', reason: 'locked' };
-
-  // Sync the vault with the account-scoped wrapped phrase BEFORE reading any
-  // config: this hydrates a fresh/wiped device after login (the settings pull
-  // at unlock runs earlier in the same runSync), picks up a rotation made on
-  // another device, and publishes the phrase of installs that predate account
-  // scoping. Runs even when auto-backup is disabled here, so the settings
-  // page later finds the phrase ready. Never throws.
-  try {
-    const { reconcileRecoveryPhrase } = await import('./phrase-sync');
-    await reconcileRecoveryPhrase();
-  } catch (err) {
-    logger.warn('Recovery phrase reconcile before backup failed:', err);
-  }
-
-  const config = loadAutoBackupConfig();
-  if (!config.enabled) {
-    // Backup was turned off outside the settings page's own reminder wiring
-    // (e.g. a config wipe) - make sure no stale "backup overdue" nudge fires.
-    const { cancelBackupReminders } = await import('./reminder');
-    void cancelBackupReminders();
-    showBackupAttention(null);
-    return { status: 'skipped', reason: 'disabled' };
-  }
-
-  // Import the native-only adapters lazily so the web bundle never pulls the
-  // secure-storage / FolderFs bridges (they throw on web by construction).
-  const { createNativeFolderDestination } = await import('./folder-destination');
-  const { loadRecoveryPhrase } = await import('./recovery-phrase-vault');
-
-  const outcome = await runAutoBackup({
-    app: 'reborn-notes',
-    config,
-    state: loadAutoBackupState(),
-    now: opts.now ?? Date.now(),
-    force: opts.force,
-    destination: createNativeFolderDestination(config.folderBookmark),
-    getLastDataChangeAt,
-    getRecoveryPhrase: loadRecoveryPhrase,
-    buildBackup: async (phrase) => (await buildEncryptedBackup(phrase)).blob,
-    saveState: async (next) => saveAutoBackupState(next),
-    verifyBackup
-  });
-
-  // The notes view tells the user when backups stop working, with the reason
-  // and a fix (attention.ts).
-  showBackupAttention(attentionAfterRun(outcome, config.enabled, loadAutoBackupState()));
-
-  // Re-plan the overdue reminders from the just-persisted state: a successful
-  // run pushes them ~a day out, so they only ever fire when the app stays
-  // closed past the cadence. Internally best-effort, never affects the outcome.
-  const { syncBackupReminders } = await import('./reminder');
-  void syncBackupReminders();
-
-  return outcome;
+  if (!controller) return { status: 'skipped', reason: 'no-destination' };
+  return controller.runIfDue(opts);
 }
-
-let manualRun: Promise<AutoBackupOutcome> | null = null;
 
 /**
  * "Back up now" from the notes view, the desktop menu or Settings: a forced
@@ -111,14 +86,8 @@ let manualRun: Promise<AutoBackupOutcome> | null = null;
  * in `backupRunning` (attention.ts). Never throws.
  */
 export function backUpNow(): Promise<AutoBackupOutcome> {
-  if (!manualRun) {
-    setBackupRunning(true);
-    manualRun = runNotesAutoBackupIfDue({ force: true }).finally(() => {
-      manualRun = null;
-      setBackupRunning(false);
-    });
-  }
-  return manualRun;
+  if (!controller) return Promise.resolve({ status: 'skipped', reason: 'no-destination' });
+  return controller.backUpNow();
 }
 
 /**
@@ -128,63 +97,31 @@ export function backUpNow(): Promise<AutoBackupOutcome> {
  * bookmark, SAF grant). Null when the user cancels the dialog.
  */
 export async function pickBackupFolderAndBackUp(): Promise<AutoBackupOutcome | null> {
-  if (!__REBORN_NATIVE__) return null;
-  const { getFolderFs } = await import('$lib/utils/native-folder-fs');
-  // Backups need a writable grant, as in Settings.
-  const picked = await getFolderFs().pickDirectory({ write: true });
-  if (picked.cancelled || !picked.bookmark) return null;
-  saveAutoBackupConfig({
-    ...loadAutoBackupConfig(),
-    folderBookmark: picked.bookmark,
-    folderName: picked.name ?? ''
-  });
-  return backUpNow();
+  if (!controller) return null;
+  return controller.pickFolderAndBackUp();
 }
 
 /**
  * Wipe the CURRENT user's auto-backup footprint on this device: config +
- * runtime state (localStorage), the OS-level folder grant (Android SAF) and
- * the recovery phrase (OS vault). Called on logout and on the local-only
- * wipe, BEFORE the session keys are removed - the entries are keyed by the
- * session's user id, so this is the last moment they are addressable.
- * Best-effort by design: a failed wipe is logged but must never block the
- * logout flow (per-user keying already prevents another account from reading
- * what might remain).
+ * runtime state (localStorage), the OS-level folder grant (Android SAF), the
+ * recovery phrase (OS vault) and the pending reminders. Called on logout and
+ * on the local-only wipe, BEFORE the session keys are removed - the entries
+ * are keyed by the session's user id, so this is the last moment they are
+ * addressable. Best-effort by design: a failed wipe is logged but must never
+ * block the logout flow (per-user keying already prevents another account
+ * from reading what might remain). The order of the wipe (the folder bookmark
+ * is read before the prefs go, the grant is released with the WRITE mode it
+ * was taken with) lives in the shared controller and its tests.
  */
 export async function clearAutoBackupState(): Promise<void> {
-  clearBackupAttention();
-  try {
-    // Capture the bookmark BEFORE the prefs wipe: releasing the persisted SAF
-    // grant needs the tree Uri, and once the config entry is gone the Uri is
-    // unrecoverable - the orphaned grant would dangle in the OS until uninstall.
-    const folderBookmark = __REBORN_NATIVE__
-      ? loadAutoBackupConfig().folderBookmark
-      : undefined;
-    clearAutoBackupPrefs();
-    if (!__REBORN_NATIVE__) return;
-    if (folderBookmark) {
-      try {
-        // Lazy import keeps the FolderFs bridge out of the web bundle. The
-        // backup folder was picked with { write: true }, so release the same
-        // READ|WRITE modes. iOS resolves this as a no-op (a plain bookmark
-        // holds no OS-level grant).
-        const { getFolderFs } = await import('$lib/utils/native-folder-fs');
-        await getFolderFs().releaseDirectory({ bookmark: folderBookmark, write: true });
-      } catch (err) {
-        // Own catch: a failed release must not block the vault wipe below.
-        logger.error('Failed to release auto-backup folder grant:', err);
-      }
-    }
-    // Lazy import keeps the native secure-storage bridge out of the web bundle.
-    const { clearRecoveryPhrase } = await import('./recovery-phrase-vault');
-    await clearRecoveryPhrase();
-    // No backup will run for the next user until they set it up themselves -
-    // drop the pending "backup overdue" nudges (own try/catch inside).
-    const { cancelBackupReminders } = await import('./reminder');
-    await cancelBackupReminders();
-  } catch (err) {
-    logger.error('Failed to clear auto-backup state:', err);
+  if (!controller) {
+    // Web: no folder grant, vault or reminders - only the prefs (always
+    // defaults there) and the notice.
+    clearBackupAttention();
+    autoBackupPrefs.clear();
+    return;
   }
+  await controller.clearState();
 }
 
 /**
@@ -202,17 +139,13 @@ export async function migrateAutoBackupScope(
   fromScopeId: string | null,
   toScopeId: string
 ): Promise<void> {
-  if (!fromScopeId || fromScopeId === toScopeId) return;
-  try {
-    const { migrateAutoBackupPrefsScope } = await import('./prefs');
-    migrateAutoBackupPrefsScope(fromScopeId, toScopeId);
-    if (__REBORN_NATIVE__) {
-      const { migrateRecoveryPhraseScope } = await import('./recovery-phrase-vault');
-      await migrateRecoveryPhraseScope(fromScopeId, toScopeId);
+  if (!controller) {
+    if (fromScopeId && fromScopeId !== toScopeId) {
+      autoBackupPrefs.migrateScope(fromScopeId, toScopeId);
     }
-  } catch (err) {
-    logger.error('Failed to migrate auto-backup scope on account upgrade:', err);
+    return;
   }
+  await controller.migrateScope(fromScopeId, toScopeId);
 }
 
 export {

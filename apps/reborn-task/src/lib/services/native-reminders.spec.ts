@@ -1,7 +1,10 @@
 import { beforeEach, describe, it, expect, vi } from 'vitest';
+import { BACKUP_REMINDER_IDS } from '@reborn/backup';
 import {
 	cancelNativeReminders,
+	cancelPendingReminders,
 	clearPhoneReminders,
+	isReservedReminderId,
 	MAX_PLANNED_REMINDERS,
 	planTaskReminders,
 	reminderIdForTask,
@@ -129,6 +132,66 @@ describe('reminderIdForTask', () => {
 		expect(reminderIdForTask('0d3b6c1e-8f7a-4f00-9d3c-5f1a2b3c4d5e')).toBe(id);
 		expect(reminderIdForTask('0d3b6c1e-8f7a-4f00-9d3c-5f1a2b3c4d5f')).not.toBe(id);
 	});
+
+	// Ids whose FNV-1a lands exactly on the two ids of the overdue-backup
+	// reminder (found by search). A task reminder under one of them would
+	// replace that reminder, and the backup's re-plan would cancel the task's.
+	const HASHES_TO_BACKUP_ID = ['task-fadn771', 'task-6vczwf1'];
+
+	it('never gives a task an id of the overdue-backup reminder', () => {
+		for (const taskId of HASHES_TO_BACKUP_ID) {
+			const id = reminderIdForTask(taskId);
+			expect(BACKUP_REMINDER_IDS).not.toContain(id);
+			expect(isReservedReminderId(id)).toBe(false);
+			expect(reminderIdForTask(taskId)).toBe(id);
+		}
+	});
+
+	it('keeps a whole plan off those ids, each task under its own', () => {
+		const plan = planTaskReminders(
+			HASHES_TO_BACKUP_ID.map((id, i) =>
+				task({ id, due_date: new Date(NOW + (i + 3) * HOUR).toISOString() })
+			),
+			opts,
+			NOW,
+			describeBody
+		);
+		expect(plan).toHaveLength(2);
+		expect(new Set(plan.map((r) => r.id)).size).toBe(2);
+		for (const r of plan) expect(isReservedReminderId(r.id)).toBe(false);
+	});
+
+	it('reserves 0, the test notification and the backup reminder, nothing else', () => {
+		expect(isReservedReminderId(0)).toBe(true);
+		expect(isReservedReminderId(1)).toBe(true);
+		expect(isReservedReminderId(BACKUP_REMINDER_IDS[0])).toBe(true);
+		expect(isReservedReminderId(BACKUP_REMINDER_IDS[1])).toBe(true);
+		expect(isReservedReminderId(2)).toBe(false);
+		expect(isReservedReminderId(BACKUP_REMINDER_IDS[1] + 1)).toBe(false);
+	});
+});
+
+describe('cancelPendingReminders (a re-plan of the task reminders)', () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+		notifications.cancel.mockResolvedValue(undefined);
+	});
+
+	it('leaves the pending overdue-backup reminder alone', async () => {
+		notifications.getPending.mockResolvedValue({
+			notifications: [{ id: 11 }, { id: BACKUP_REMINDER_IDS[0] }, { id: BACKUP_REMINDER_IDS[1] }]
+		});
+		await cancelPendingReminders();
+		expect(notifications.cancel).toHaveBeenCalledWith({ notifications: [{ id: 11 }] });
+	});
+
+	it('cancels nothing when only the backup reminder is pending', async () => {
+		notifications.getPending.mockResolvedValue({
+			notifications: [{ id: BACKUP_REMINDER_IDS[0] }, { id: BACKUP_REMINDER_IDS[1] }]
+		});
+		await cancelPendingReminders();
+		expect(notifications.cancel).not.toHaveBeenCalled();
+	});
 });
 
 describe('formatReminderBody with a reading day', () => {
@@ -160,6 +223,16 @@ describe('clearPhoneReminders (account leaves the device, audit 015 N3)', () => 
 		await clearPhoneReminders();
 		expect(notifications.cancel).toHaveBeenCalledWith({ notifications: [{ id: 11 }, { id: 12 }] });
 		expect(notifications.removeAllDeliveredNotifications).toHaveBeenCalledTimes(1);
+	});
+
+	it('takes the overdue-backup reminder along: no backup is set up for the next account', async () => {
+		notifications.getPending.mockResolvedValue({
+			notifications: [{ id: 11 }, { id: BACKUP_REMINDER_IDS[0] }]
+		});
+		await clearPhoneReminders();
+		expect(notifications.cancel).toHaveBeenCalledWith({
+			notifications: [{ id: 11 }, { id: BACKUP_REMINDER_IDS[0] }]
+		});
 	});
 
 	it('removes the shown ones when nothing is planned', async () => {

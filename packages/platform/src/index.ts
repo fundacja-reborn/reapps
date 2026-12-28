@@ -10,6 +10,7 @@ export type {
   PlatformNetwork,
   WebPlatformOptions
 } from './types';
+export type { FolderFsPlugin, NativeFsEntry } from './folder-fs';
 export { createWebPlatform } from './web';
 export { recheckWhenSyncIsSlow, SLOW_SYNC_RECHECK_MS, type SyncingSource } from './slow-sync';
 export { copyTextWeb } from './clipboard';

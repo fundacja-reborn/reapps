@@ -27,9 +27,9 @@ const LOCAL_MODE_KEY = 'reborn_local_mode';
  *  - `notes_delta_since_<userId>`: re/notes, `lib/services/notes-sync.service.ts`,
  *  - `notes_unreadable_<userId>`: re/notes, `lib/services/unreadable-notes.ts`.
  *
- * Not listed: the auto-backup entries of re/notes. They exist only in the
- * native apps, where each app has its own origin and there is no other app to
- * clean up after.
+ * Not listed: the auto-backup entries of either app
+ * (`<app>:autoBackup:*`). They exist only in the native apps, where each app
+ * has its own origin and there is no other app to clean up after.
  */
 export const ACCOUNT_LOCAL_STORAGE: Record<
   AppName,

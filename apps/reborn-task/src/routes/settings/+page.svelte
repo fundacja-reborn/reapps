@@ -8,6 +8,7 @@
 		Info,
 		Lock,
 		FileDown,
+		DatabaseBackup,
 		FileUp,
 		Monitor,
 		RefreshCw,
@@ -139,6 +140,12 @@
 						default: 'Przywróć dane z kopii zapasowej'
 					}),
 					href: '/settings/import-export#import'
+				},
+				{
+					icon: DatabaseBackup,
+					title: $t('backup.hub_title'),
+					description: $t('backup.hub_desc'),
+					href: '/settings/backup'
 				}
 			]
 		}

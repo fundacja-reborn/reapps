@@ -21,6 +21,7 @@ export {
   type BiometryKind,
   type BiometryStatus
 } from './biometric-auth';
+export { createCapacitorFolderFs } from './folder-fs';
 export { setCapacitorRecentsPreviewHidden } from './screen-privacy';
 export {
   createCapacitorSecureStorage,

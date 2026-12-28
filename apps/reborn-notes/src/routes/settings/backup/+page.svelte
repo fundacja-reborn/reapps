@@ -669,7 +669,7 @@
                   onclick={backupNow}
                   disabled={$backupRunning}
                   aria-busy={$backupRunning}
-                  class="rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
+                  class="shrink-0 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
                 >
                   {$backupRunning
                     ? $t('settings_page.backup.now_running')

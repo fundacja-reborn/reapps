@@ -1,7 +1,9 @@
 <!--
   @component
   Sync status footer for the task sidebar.
-  Shows last sync state, click to trigger manual sync.
+  Shows last sync state, click to trigger manual sync. Above it, in the native
+  apps, the automatic backup when it stopped working, with the reason and the
+  fix (BackupAttentionNotice); nothing while backups work.
 -->
 <script lang="ts">
 	import {
@@ -21,6 +23,10 @@
 	import { failedOperations } from '$lib/stores/offline-operations.store';
 	import { t } from '$lib/stores/i18n.store';
 	import { notifyChangesStillWaiting, notifySyncFailed } from '$lib/services/sync-error-notify';
+	import BackupAttentionNotice from './BackupAttentionNotice.svelte';
+
+	// Automatic backup exists in the native apps only (guideline 71).
+	const backupNotice = __REBORN_NATIVE__;
 
 	let isSyncing = $state(false);
 
@@ -145,6 +151,9 @@
 	class="border-t px-3 py-2"
 	style="padding-bottom: max(0.5rem, env(safe-area-inset-bottom, 0px));"
 >
+	{#if backupNotice}
+		<BackupAttentionNotice />
+	{/if}
 	<button
 		type="button"
 		onclick={handleSync}

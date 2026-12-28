@@ -1,22 +1,26 @@
 /**
  * FolderFs for the desktop (Tauri) shell: access to folders the user linked
  * through the system dialog, behind the shell's `folder_fs_*` commands
- * (`src-tauri/src/folder_fs.rs`).
+ * (`packages/desktop-shell/src/folder_fs.rs`).
  *
- * Same contract as the Capacitor plugin in `native-folder-fs.ts`, which hands
- * this implementation out on desktop builds - so folder sync
- * (`$lib/platform/folder-source/native.ts`) and the automated backup
- * (`$lib/services/auto-backup/`) work unchanged.
+ * Same contract as the Capacitor plugin (`FolderFsPlugin` in
+ * `../folder-fs.ts`); each app's `$lib/utils/native-folder-fs.ts` hands this
+ * implementation out on desktop builds - so the folder sync of re/notes and
+ * the automated backup of both apps work unchanged.
  *
  * The `bookmark` is a random token here, not a path: the shell keeps the
  * token -> folder mapping on its side and resolves every call against it, so
  * page code can only reach folders the user picked (see the trust model in
  * `folder_fs.rs`). A token never goes stale, so no `staleBookmark` is ever
  * returned.
+ *
+ * A shell registers only the commands its app uses (re/task has no folder
+ * sync, so no `folder_fs_is_same_directory`); calling one that is not
+ * registered rejects like any other shell failure.
  */
 
-import { invokeDesktop, invokeDesktopDialog } from '@reborn/platform/desktop';
-import type { FolderFsPlugin, NativeFsEntry } from './native-folder-fs';
+import type { FolderFsPlugin, NativeFsEntry } from '../folder-fs';
+import { invokeDesktop, invokeDesktopDialog } from './bridge';
 
 /** Error payload of a rejected `folder_fs_*` command. */
 interface ShellFolderError {
@@ -54,7 +58,7 @@ async function call<T>(
   }
 }
 
-export function getDesktopFolderFs(): FolderFsPlugin {
+export function createDesktopFolderFs(): FolderFsPlugin {
   return {
     pickDirectory(options) {
       // The folder picker is a system dialog (see invokeDesktopDialog).

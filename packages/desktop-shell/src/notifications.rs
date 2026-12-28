@@ -1,9 +1,10 @@
 //! Notifications the system delivers while the app is closed: the desktop
 //! counterpart of `@capacitor/local-notifications` on the phones.
 //!
-//! The core both apps build their reminders on (re/notes: the overdue-backup
-//! reminder, `backup_reminder.rs` of its shell; re/task: task reminders,
-//! `task_reminders.rs`). An app plans its own notifications under identifiers
+//! The core both apps build their reminders on (the overdue-backup reminder
+//! of both, [`crate::backup_reminder`]; re/task: task reminders,
+//! `task_reminders.rs` of its shell). An app plans its own notifications
+//! under identifiers
 //! of its own ([`replace_pending`], [`show_now`]); the page never names a whole
 //! identifier, so it can only replace or cancel the app's own reminders, never
 //! post or remove any other notification.
@@ -12,7 +13,9 @@
 //! learn which one the user clicked, installs the delegate with [`observe`]
 //! (re/task). Without it macOS silences a notification that arrives while the
 //! app is the active one, and a click only brings the app forward (re/notes:
-//! the backup reminder asks to open the app, so neither matters there).
+//! the backup reminder asks to open the app, so neither matters there; in
+//! re/task the backup reminder is shown in front as well, and its click is
+//! not one of a task reminder, so it only brings the app forward).
 //!
 //! Shared commands, for the permission only:
 //! - `notifications_status`: the current permission;
@@ -565,6 +568,8 @@ mod tests {
             "eu.reapps.notes.backup-reminder.1".to_owned(),
             "eu.reapps.task.reminder.b2".to_owned(),
             "eu.reapps.task.reminders".to_owned(),
+            // The backup reminder of the same app is not a task reminder.
+            "eu.reapps.task.backup-reminder.1".to_owned(),
         ];
         assert_eq!(
             with_prefix(all.clone(), "eu.reapps.task.reminder."),

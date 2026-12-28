@@ -3,9 +3,8 @@
 //! in one place for both apps.
 //!
 //! Each app keeps a thin shell in `apps/<app>/src-tauri`: its own commands
-//! (re/notes: linked folders, the overdue-backup reminder; re/task: task
-//! reminders), its menu items,
-//! its capabilities and config. The shell registers the commands it uses from
+//! (re/task: task reminders), its menu items, its capabilities and config.
+//! The shell registers the commands it uses from
 //! here in its own `generate_handler!` and grants each one in its own
 //! capability, as with its own commands: nothing in this crate is callable by
 //! a page unless the app's `build.rs`, `generate_handler!` and capability all
@@ -26,7 +25,12 @@
 //!   language (`desktop_menu_localize`);
 //! - [`notifications`]: the system notification center for reminders the
 //!   system delivers while the app is closed, its permission
-//!   (`notifications_*`) and clicks on a notification.
+//!   (`notifications_*`) and clicks on a notification;
+//! - [`folder_fs`]: access to folders the user linked through the system
+//!   dialog, for the automated backup and re/notes' folder sync
+//!   (`folder_fs_*`);
+//! - [`backup_reminder`]: the notification that asks the user to open the app
+//!   when the automated backup is overdue (`backup_reminder_*`).
 //!
 //! Zero Knowledge rules hold for every module: no user data in logs or error
 //! messages, nothing here talks to the network except the HTTP plugin the page
@@ -35,8 +39,10 @@
 pub mod app_info;
 pub mod app_lock;
 pub mod backup_exclusion;
+pub mod backup_reminder;
 pub mod external_links;
 pub mod file_export;
+pub mod folder_fs;
 pub mod menu;
 pub mod notifications;
 pub mod secure_storage;

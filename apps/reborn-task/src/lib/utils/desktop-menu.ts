@@ -28,7 +28,7 @@ export {
 
 /**
  * One key per translated menu text: re/task's own (`TEXTS` in `app_menu.rs`:
- * the items that carry the app's name, New Task) and the shared ones
+ * the items that carry the app's name, New Task, Back Up Now) and the shared ones
  * (`COMMON_TEXTS` in `menu.rs`), checked by `desktop-menu.spec.ts`.
  */
 export const DESKTOP_MENU_KEYS = [
@@ -36,6 +36,7 @@ export const DESKTOP_MENU_KEYS = [
 	'hide',
 	'quit',
 	'new_task',
+	'backup_now',
 	...COMMON_DESKTOP_MENU_KEYS
 ] as const;
 
@@ -43,6 +44,9 @@ export type DesktopMenuKey = (typeof DESKTOP_MENU_KEYS)[number];
 
 /** Event the shell emits for "New Task" (`NEW_TASK_EVENT` in `app_menu.rs`). */
 export const DESKTOP_MENU_NEW_TASK_EVENT = 'desktop-menu:new-task';
+
+/** Event the shell emits for "Back Up Now" (`BACKUP_NOW_EVENT` in `app_menu.rs`). */
+export const DESKTOP_MENU_BACKUP_NOW_EVENT = 'desktop-menu:backup-now';
 
 /**
  * The menu texts in the current language. A key without a translation comes
@@ -96,4 +100,9 @@ export function takeNewTaskPending(): boolean {
 /** Call `handler` when the user picks "New Task" (Cmd+N). Returns an unsubscribe. */
 export function onDesktopMenuNewTask(handler: () => void): () => void {
 	return onDesktopMenuEvent(DESKTOP_MENU_NEW_TASK_EVENT, handler);
+}
+
+/** Call `handler` when the user picks "Back Up Now". Returns an unsubscribe. */
+export function onDesktopMenuBackupNow(handler: () => void): () => void {
+	return onDesktopMenuEvent(DESKTOP_MENU_BACKUP_NOW_EVENT, handler);
 }

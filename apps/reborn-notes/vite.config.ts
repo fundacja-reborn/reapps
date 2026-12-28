@@ -50,6 +50,9 @@ export default defineConfig({
       '@reborn/types': resolve('../../packages/types/src/index.ts'),
       '@reborn/utils': resolve('../../packages/utils/src/index.ts'),
       '@reborn/storage': resolve('../../packages/storage/src/index.ts'),
+      // Source, like the packages above: a native / desktop build must never
+      // bundle a stale `dist` of the backup logic.
+      '@reborn/backup': resolve('../../packages/backup/src/index.ts'),
       // Subpaths first, or the alias below would capture them as
       // `index.ts/native` / `index.ts/desktop`.
       '@reborn/platform/native': resolve('../../packages/platform/src/native/index.ts'),

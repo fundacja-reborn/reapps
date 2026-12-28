@@ -2425,7 +2425,9 @@ dependencies = [
  "base64 0.23.1",
  "block2",
  "core-foundation 0.10.1",
+ "getrandom 0.4.3",
  "keyring",
+ "libc",
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",
@@ -2444,13 +2446,7 @@ dependencies = [
 name = "reborn-notes-desktop"
 version = "0.0.1"
 dependencies = [
- "base64 0.23.1",
- "getrandom 0.4.3",
- "libc",
- "objc2",
- "objc2-foundation",
  "reborn-desktop",
- "serde",
  "serde_json",
  "tauri",
  "tauri-build",

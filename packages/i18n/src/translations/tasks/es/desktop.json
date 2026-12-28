@@ -9,6 +9,7 @@
     "quit": "Salir de re/task",
     "file": "Archivo",
     "new_task": "Nueva tarea",
+    "backup_now": "Crear copia de seguridad ahora",
     "edit": "Edición",
     "undo": "Deshacer",
     "redo": "Rehacer",

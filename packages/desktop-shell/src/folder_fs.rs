@@ -1,11 +1,16 @@
 //! Persistent access to user-picked folders: the desktop counterpart of the
-//! app-local FolderFs Capacitor plugin (`ios/App/App/FolderFsPlugin.swift`).
+//! app-local FolderFs Capacitor plugin of the phone shells
+//! (`ios/App/App/FolderFsPlugin.swift` of each app).
 //!
-//! Two features sit on top of it: the one-way folder sync (disk -> app, read
-//! only) and the automated encrypted backup (writes and rotates files in one
-//! folder). Both only ever see ciphertext-free Markdown the user already keeps
-//! on disk, or backup envelopes that are encrypted before they reach this
-//! module; nothing here talks to the network.
+//! Two features sit on top of it: the automated encrypted backup of both apps
+//! (writes and rotates files in one folder) and, in re/notes, the one-way
+//! folder sync (disk -> app, read only). Both only ever see ciphertext-free
+//! Markdown the user already keeps on disk, or backup envelopes that are
+//! encrypted before they reach this module; nothing here talks to the network.
+//!
+//! A shell registers the `folder_fs_*` commands its page calls (re/task has no
+//! folder sync, so it leaves out `folder_fs_is_same_directory`) and manages
+//! [`FolderGrants`] in its `setup`.
 //!
 //! # Trust model
 //!
@@ -682,7 +687,8 @@ fn delete_file(root: &Path, relative: &str) -> Result<(), FolderFsError> {
 }
 
 // ---------------------------------------------------------------------------
-// Commands (the FolderFs contract of `native-folder-fs.ts`)
+// Commands (the FolderFs contract of the page, the same as the Capacitor
+// plugin's on the phones)
 // ---------------------------------------------------------------------------
 
 /// Result of the folder dialog: a token and display name, or `cancelled`.

@@ -1,15 +1,15 @@
 /**
  * Locks the desktop FolderFs facade to the shell's command contract
- * (`src-tauri/src/folder_fs.rs`): command names and argument keys are plain
+ * (`packages/desktop-shell/src/folder_fs.rs`): command names and argument keys are plain
  * strings on both sides, and the error mapping decides which state the
  * folder-sync runner shows. A drift on one side only would surface as a
  * silently dead feature, not as a build error.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { getDesktopFolderFs, toFolderError } from './desktop-folder-fs';
+import { createDesktopFolderFs, toFolderError } from './folder-fs';
 
-describe('desktop-folder-fs', () => {
+describe('desktop folder-fs', () => {
   const globals = globalThis as { __TAURI__?: unknown };
   let invoke: ReturnType<typeof vi.fn>;
 
@@ -25,7 +25,7 @@ describe('desktop-folder-fs', () => {
   it('picks a read-only folder by default', async () => {
     invoke.mockResolvedValueOnce({ bookmark: 'token-1', name: 'Vault' });
 
-    await expect(getDesktopFolderFs().pickDirectory()).resolves.toEqual({
+    await expect(createDesktopFolderFs().pickDirectory()).resolves.toEqual({
       bookmark: 'token-1',
       name: 'Vault'
     });
@@ -33,7 +33,7 @@ describe('desktop-folder-fs', () => {
   });
 
   it('asks for a writable folder only when the caller does', async () => {
-    await getDesktopFolderFs().pickDirectory({ write: true });
+    await createDesktopFolderFs().pickDirectory({ write: true });
 
     expect(invoke).toHaveBeenCalledWith('folder_fs_pick_directory', { write: true });
   });
@@ -41,11 +41,11 @@ describe('desktop-folder-fs', () => {
   it('passes a cancelled dialog through', async () => {
     invoke.mockResolvedValueOnce({ cancelled: true });
 
-    await expect(getDesktopFolderFs().pickDirectory()).resolves.toEqual({ cancelled: true });
+    await expect(createDesktopFolderFs().pickDirectory()).resolves.toEqual({ cancelled: true });
   });
 
   it('lists, reads, writes, deletes, compares and releases through the shell', async () => {
-    const fs = getDesktopFolderFs();
+    const fs = createDesktopFolderFs();
 
     await fs.listFiles({ bookmark: 't', extensions: ['md'] });
     await fs.readFile({ bookmark: 't', path: 'Vault/a.md', id: 'ignored-on-desktop' });
@@ -67,7 +67,7 @@ describe('desktop-folder-fs', () => {
   it('reports a vanished folder as NotFoundError, the runner cue for "folder gone"', async () => {
     invoke.mockRejectedValueOnce({ code: 'FOLDER_NOT_FOUND', message: 'gone' });
 
-    const error = await getDesktopFolderFs()
+    const error = await createDesktopFolderFs()
       .listFiles({ bookmark: 't' })
       .catch((e: unknown) => e);
 
@@ -78,7 +78,7 @@ describe('desktop-folder-fs', () => {
   it('keeps every other shell failure a plain Error with its code', async () => {
     invoke.mockRejectedValueOnce({ code: 'ACCESS_DENIED', message: 'No access to this folder' });
 
-    const error = await getDesktopFolderFs()
+    const error = await createDesktopFolderFs()
       .readFile({ bookmark: 't', path: 'a.md' })
       .catch((e: unknown) => e);
 
