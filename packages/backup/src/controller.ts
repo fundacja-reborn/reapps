@@ -35,6 +35,14 @@ export interface AutoBackupControllerDeps {
   isUnlocked: () => boolean;
   /** The shell's folder access (see `lazyFolderAccess`). */
   folder: BackupFolderAccess;
+  /**
+   * Another part of the app still reaches a folder through this bookmark, so
+   * its access must stay with the system when the backup moves elsewhere
+   * (re/notes on Android: a linked sync folder on the same tree shares one
+   * persisted grant with the backup folder). Absent: the backup folder is the
+   * only user of its bookmark.
+   */
+  isFolderInUse?: (bookmark: string) => Promise<boolean>;
   /** The recovery phrase in the OS vault. */
   vault: RecoveryPhraseVault;
   /**
@@ -71,6 +79,18 @@ export interface AutoBackupController {
    * goes to `setRunning`. Never throws.
    */
   backUpNow(): Promise<AutoBackupOutcome>;
+  /**
+   * Pick the backup folder in the system dialog and remember it. Null when
+   * the user cancels the dialog. Rejects when the system gave no access to
+   * the picked folder.
+   *
+   * The access to the folder used until now goes back to the system (the
+   * persisted SAF grant on Android, the shell's bookmark on desktop): the app
+   * no longer writes there, and without this every folder ever picked would
+   * stay reachable until sign-out. Picking the same folder again keeps its
+   * access.
+   */
+  pickFolder(): Promise<{ bookmark: string; name: string } | null>;
   /**
    * Pick the backup folder again (or another one) and back up into it right
    * away: the fix for a folder the app lost access to or that is gone.
@@ -173,15 +193,34 @@ export function createAutoBackupController(deps: AutoBackupControllerDeps): Auto
     return manualRun;
   }
 
-  async function pickFolderAndBackUp(): Promise<AutoBackupOutcome | null> {
-    // Backups need a writable grant, as in Settings.
+  async function pickFolder(): Promise<{ bookmark: string; name: string } | null> {
+    // Backups need a writable grant.
     const picked = await deps.folder.pickDirectory({ write: true });
     if (picked.cancelled || !picked.bookmark) return null;
-    prefs.saveConfig({
-      ...prefs.loadConfig(),
-      folderBookmark: picked.bookmark,
-      folderName: picked.name ?? ''
-    });
+    const config = prefs.loadConfig();
+    const previous = config.folderBookmark;
+    const name = picked.name ?? '';
+    // The new folder is stored first: a failed release below must never cost
+    // the user the folder they just picked.
+    prefs.saveConfig({ ...config, folderBookmark: picked.bookmark, folderName: name });
+    // The same bookmark again (Android returns the same tree Uri for the same
+    // folder) is the grant that was just renewed, not an old one.
+    if (previous && previous !== picked.bookmark) await releasePreviousFolder(previous);
+    return { bookmark: picked.bookmark, name };
+  }
+
+  async function releasePreviousFolder(bookmark: string): Promise<void> {
+    try {
+      if (await deps.isFolderInUse?.(bookmark)) return;
+      // Picked with { write: true }, so the same READ|WRITE modes go back.
+      await deps.folder.releaseDirectory({ bookmark, write: true });
+    } catch (err) {
+      logger.warn('Failed to release the previous backup folder:', err);
+    }
+  }
+
+  async function pickFolderAndBackUp(): Promise<AutoBackupOutcome | null> {
+    if (!(await pickFolder())) return null;
     return backUpNow();
   }
 
@@ -224,5 +263,5 @@ export function createAutoBackupController(deps: AutoBackupControllerDeps): Auto
     }
   }
 
-  return { runIfDue, backUpNow, pickFolderAndBackUp, clearState, migrateScope };
+  return { runIfDue, backUpNow, pickFolder, pickFolderAndBackUp, clearState, migrateScope };
 }

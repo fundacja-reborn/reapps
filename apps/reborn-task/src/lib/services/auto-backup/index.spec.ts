@@ -13,6 +13,7 @@ import {
 	backUpNow,
 	clearAutoBackupState,
 	migrateAutoBackupScope,
+	pickBackupFolder,
 	pickBackupFolderAndBackUp,
 	runTaskAutoBackupIfDue
 } from './index';
@@ -22,6 +23,7 @@ const src = read('./index.ts');
 const authOperations = read('../auth-operations.service.ts');
 const lockPage = read('../../../routes/auth/lock/+page.svelte');
 const layout = read('../../../routes/+layout.svelte');
+const settingsPage = read('../../../routes/settings/backup/+page.svelte');
 
 /** Each of `marks` must be in `text`, after the one before. */
 function expectInOrder(text: string, marks: string[]): void {
@@ -60,6 +62,19 @@ describe('auto-backup wiring of re/task (source-level)', () => {
 		expect(src).not.toMatch(/^import .*recovery-phrase-vault/m);
 		expect(src).not.toMatch(/^import .*data-export\.service/m);
 		expect(src).toContain("lazyFolderAccess(() => import('$lib/utils/native-folder-fs'))");
+	});
+});
+
+describe('picking the backup folder', () => {
+	// The controller stores the new folder and gives the access to the
+	// previous one back to the system (`controller.test.ts`, "pickFolder"). A
+	// page that asked the shell for a folder by itself would keep every folder
+	// ever picked reachable until sign-out.
+	it('goes through the shared controller, in Settings too', () => {
+		const pick = src.slice(src.indexOf('export async function pickBackupFolder('));
+		expect(pick.slice(0, 200)).toContain('return controller.pickFolder();');
+		expect(settingsPage).toContain('picked = await pickBackupFolder();');
+		expect(settingsPage).not.toContain('pickDirectory(');
 	});
 });
 
@@ -135,6 +150,7 @@ describe('auto-backup on the web build', () => {
 		});
 		await expect(backUpNow()).resolves.toEqual({ status: 'skipped', reason: 'no-destination' });
 		await expect(pickBackupFolderAndBackUp()).resolves.toBeNull();
+		await expect(pickBackupFolder()).resolves.toBeNull();
 	});
 
 	it('wipes and migrates without throwing', async () => {

@@ -204,13 +204,31 @@ async function readConfigs(): Promise<FolderSyncConfigRecord[]> {
   try {
     if (!isDatabaseInitialized()) await databaseManager.reconnect();
     const all = await folderSyncStore.getAll();
-    return all.sort(
-      (a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id)
-    );
+    return all.sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
   } catch (e: unknown) {
     logger.warn('Failed to read folder sync configs', e);
     return [];
   }
+}
+
+/**
+ * True when one of the linked folders is reached through this native bookmark.
+ * On Android the same folder is the same tree Uri and one persisted grant
+ * covers every use of it, so the automated backup asks before it gives the
+ * access to its previous folder back to the system.
+ *
+ * Unlike `readConfigs()` this rejects when the configs cannot be read: "no
+ * linked folder" must never be the answer to "could not look" (a closed
+ * database makes `getAll()` return an empty list), and the caller keeps the
+ * grant when it gets no answer.
+ */
+export async function isLinkedFolderBookmark(bookmark: string): Promise<boolean> {
+  if (!isDatabaseInitialized()) await databaseManager.reconnect();
+  if (!isDatabaseInitialized()) throw new Error('Folder sync configs are not readable');
+  const configs = await folderSyncStore.getAll();
+  return configs.some(
+    (cfg) => (cfg.handle as { bookmark?: unknown } | null | undefined)?.bookmark === bookmark
+  );
 }
 
 function patchStatus(id: string, patch: Partial<FolderSyncConfigStatus>): void {
@@ -458,8 +476,7 @@ export async function addLinkedFolder(
 }
 
 export type UpdateFolderSyncOutcome =
-  | { ok: true }
-  | { ok: false; error: 'name-empty' | 'name-invalid' | 'name-taken' | 'name-cycle' };
+  { ok: true } | { ok: false; error: 'name-empty' | 'name-invalid' | 'name-taken' | 'name-cycle' };
 
 /**
  * Edit a linked folder's two user-facing names.
