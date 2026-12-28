@@ -31,6 +31,7 @@
   import type { AutoBackupState } from '@reborn/backup';
   import {
     backUpNow,
+    pickBackupFolder,
     loadAutoBackupConfig,
     saveAutoBackupConfig,
     loadAutoBackupState,
@@ -244,20 +245,19 @@
   let folderPickFailed = $state(false);
 
   async function pickFolder() {
-    const { getFolderFs } = await import('$lib/utils/native-folder-fs');
     folderPickFailed = false;
-    let res: Awaited<ReturnType<ReturnType<typeof getFolderFs>['pickDirectory']>>;
+    let picked: Awaited<ReturnType<typeof pickBackupFolder>>;
     try {
-      // Backups need a writable grant; sync picks elsewhere stay read-only.
-      res = await getFolderFs().pickDirectory({ write: true });
+      // Stores the new folder and gives the access to the previous one back
+      // to the system (the shared controller).
+      picked = await pickBackupFolder();
     } catch {
       folderPickFailed = true;
       return;
     }
-    if (res.cancelled || !res.bookmark) return;
-    cfg.folderBookmark = res.bookmark;
-    cfg.folderName = res.name ?? '';
-    saveAutoBackupConfig(cfg);
+    if (!picked) return;
+    cfg.folderBookmark = picked.bookmark;
+    cfg.folderName = picked.name;
     void refreshFolderLocation();
     // The last backup failed (no access, folder gone): try the new pick right
     // away, so the status below says whether it works now.

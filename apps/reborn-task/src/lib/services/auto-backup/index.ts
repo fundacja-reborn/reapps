@@ -98,6 +98,17 @@ export function backUpNow(): Promise<AutoBackupOutcome> {
 }
 
 /**
+ * Pick the backup folder in the system dialog and remember it (Settings). The
+ * access to the folder used until now goes back to the system. Null when the
+ * user cancels the dialog; rejects when the system gave no access to the
+ * picked folder.
+ */
+export async function pickBackupFolder(): Promise<{ bookmark: string; name: string } | null> {
+	if (!controller) return null;
+	return controller.pickFolder();
+}
+
+/**
  * Pick the backup folder again (or another one) and back up into it right
  * away: the fix for a folder the app lost access to or that is gone. Picking
  * it again renews the access the system gives with the pick (sandbox
