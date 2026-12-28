@@ -9,8 +9,9 @@
  * represented by its last millisecond: every `due:` operator still sees the
  * same day, and `is:overdue` turns true when the Overdue view does.
  *
- * The day is the local day of the stored moment, the reading the Today,
- * Overdue and Upcoming views use, so search and the views agree.
+ * The day is the calendar day the user picked, kept in the UTC fields of the
+ * stored value. Read with the local clock the stored midnight is the evening
+ * before for everyone west of UTC, and `due:today` found tomorrow's tasks.
  */
 export function searchDueAt(
 	dueDate: string | null | undefined,
@@ -20,5 +21,5 @@ export function searchDueAt(
 	const due = new Date(dueDate);
 	if (Number.isNaN(due.getTime())) return null;
 	if (hasTime) return due;
-	return new Date(due.getFullYear(), due.getMonth(), due.getDate(), 23, 59, 59, 999);
+	return new Date(due.getUTCFullYear(), due.getUTCMonth(), due.getUTCDate(), 23, 59, 59, 999);
 }

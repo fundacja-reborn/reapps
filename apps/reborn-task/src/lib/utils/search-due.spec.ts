@@ -1,15 +1,21 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { emptySearchContext, evaluate, parseQuery, type SearchEntity } from '@reborn/utils';
 import { searchDueAt } from './search-due';
 
-/** A due date without a time, as the date picker stores it: midnight UTC. */
-const STORED_DAY = new Date(Date.UTC(2026, 5, 10)).toISOString();
+/** "10 June 2026, no time", as the date picker stores it: midnight UTC of that day. */
+const STORED_DAY = '2026-06-10T00:00:00.000Z';
 
-/** The local day the app shows that task on, at the given hour. */
+/** A moment on the due day (or `dayOffset` days from it) by the local clock. */
 function onDueDay(hour: number, dayOffset = 0): Date {
-	const stored = new Date(STORED_DAY);
-	return new Date(stored.getFullYear(), stored.getMonth(), stored.getDate() + dayOffset, hour);
+	return new Date(2026, 5, 10 + dayOffset, hour);
 }
+
+const SYSTEM_TZ = process.env.TZ;
+
+afterEach(() => {
+	if (SYSTEM_TZ === undefined) delete process.env.TZ;
+	else process.env.TZ = SYSTEM_TZ;
+});
 
 function taskDue(dueAt: Date | null, completed = false): SearchEntity {
 	return {
@@ -48,8 +54,19 @@ describe('searchDueAt', () => {
 	});
 });
 
-describe('search over a due date without a time', () => {
-	const due = searchDueAt(STORED_DAY, false);
+describe.each([
+	'America/Los_Angeles',
+	'America/New_York',
+	'UTC',
+	'Europe/Warsaw',
+	'Pacific/Kiritimati'
+])('search over a due date without a time in %s', (zone) => {
+	// Evaluated lazily: the zone has to be set before any date is built.
+	let due: Date | null = null;
+	beforeEach(() => {
+		process.env.TZ = zone;
+		due = searchDueAt(STORED_DAY, false);
+	});
 
 	it('is not overdue on its day, at any hour', () => {
 		expect(matches('is:overdue', due, onDueDay(0))).toBe(false);
