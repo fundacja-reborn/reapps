@@ -669,12 +669,6 @@
                   {$t('settings_page.backup.status_never')}
                 </p>
               {/if}
-              {#if bstate.lastError}
-                <p class="flex items-start gap-1.5 text-xs text-destructive">
-                  <AlertTriangle class="h-3.5 w-3.5 shrink-0 mt-0.5" />
-                  {$t('settings_page.backup.status_error', { values: { error: statusError } })}
-                </p>
-              {/if}
               <div class="flex items-center gap-3 pt-1">
                 <button
                   type="button"
@@ -695,12 +689,22 @@
                   <span class="text-xs text-muted-foreground">
                     {$t('settings_page.backup.now_nothing')}
                   </span>
-                {:else if nowResult === 'error'}
-                  <span class="text-xs text-destructive">
-                    {$t('settings_page.backup.now_failed', { values: { error: nowError } })}
-                  </span>
                 {/if}
               </div>
+              <!-- One line for a failure, under the button: the run that just failed,
+                   or the last one on record. The same reason used to stand twice,
+                   above the button and beside it, where it wrapped in a narrow
+                   column on a phone. -->
+              {#if nowResult === 'error' || bstate.lastError}
+                <p role="alert" class="flex items-start gap-1.5 text-xs text-destructive">
+                  <AlertTriangle class="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>
+                    {nowResult === 'error'
+                      ? $t('settings_page.backup.now_failed', { values: { error: nowError } })
+                      : $t('settings_page.backup.status_error', { values: { error: statusError } })}
+                  </span>
+                </p>
+              {/if}
               <p class="text-[0.6875rem] text-muted-foreground/70 pt-1">
                 {$t('settings_page.backup.cadence_note')}
               </p>
