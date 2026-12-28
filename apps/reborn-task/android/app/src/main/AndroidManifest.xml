@@ -9,8 +9,10 @@
          device-to-device transfer - dataExtractionRules excludes everything
          from that (and from cloud backup, belt and braces) too. Same posture as
          re/notes: restore = a fresh login and a re-sync of ciphertext; the
-         sanctioned local backup is the app's password-protected portable
-         export (Settings > Import / export). -->
+         sanctioned local backups are the app's own encrypted portable ones -
+         the password-protected export (Settings > Import / export) and the
+         phrase-encrypted automatic backup, written to a folder the user picks
+         (FolderFsPlugin). -->
     <application
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"

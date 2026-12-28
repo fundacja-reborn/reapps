@@ -17,7 +17,11 @@ tauri-plugin-dialog.workspace = true
 tauri-plugin-window-state.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+# Export payloads and the bookmarks of linked folders (folder_fs) as base64.
 base64.workspace = true
+# Folder grants (folder_fs): the random tokens the page gets instead of a
+# path, and the suffix of the temp file of an atomic write.
+getrandom = "0.4"
 
 # Refresh token and master key on Windows: Credential Manager (D5). Pinned to
 # 3.x: 4.x moved to a different crate layout. macOS uses its own keychain code
@@ -39,11 +43,14 @@ objc2-local-authentication = { version = "0.3", default-features = false, featur
 objc2.workspace = true
 # NSBundle: build number (app_info), bundle checks (notifications). NSFileManager,
 # NSURL and NSValue: the Time Machine exclusion of the webview's data
-# (backup_exclusion). NSArray and NSError: the notification center.
+# (backup_exclusion). NSArray and NSError: the notification center. NSData,
+# NSURL and the bookmark options (bitflags): security-scoped bookmarks of
+# linked folders (folder_fs).
 objc2-foundation = { workspace = true, features = [
   "bitflags",
   "NSArray",
   "NSBundle",
+  "NSData",
   "NSError",
   "NSFileManager",
   "NSPathUtilities",
@@ -52,6 +59,9 @@ objc2-foundation = { workspace = true, features = [
   "NSValue",
 ] }
 block2.workspace = true
+# The user's real home folder (folder_fs, getpwuid_r): in the App Sandbox
+# HOME points into the app's container. Already in the lockfile (Tauri, std).
+libc = "0.2"
 # External links (external_links.rs) and the notification settings page
 # (notifications.rs): NSWorkspace opens them in the default app.
 objc2-app-kit = { workspace = true, features = ["NSWorkspace"] }

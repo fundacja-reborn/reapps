@@ -37,7 +37,7 @@ use tauri::window::Color;
 use tauri::{AppHandle, Builder, Context, Manager, Runtime, Webview, WebviewWindowBuilder, Wry};
 use tauri_plugin_window_state::StateFlags;
 
-use crate::{backup_exclusion, external_links, menu};
+use crate::{backup_exclusion, backup_reminder, external_links, menu};
 
 /// Label of the only window, from the app's `tauri.conf.json`. Every
 /// capability of the app names this window.
@@ -50,10 +50,14 @@ pub struct ShellSpec {
     pub title_bar_color: Color,
     /// The app menu (macOS).
     pub menu: menu::MenuSpec,
+    /// The identifiers of the app's overdue-backup reminders in the
+    /// notification center (`backup_reminder_*` commands).
+    pub backup_reminders: backup_reminder::Identifiers,
 }
 
 /// The builder every shell starts from: the Time Machine exclusion of the
-/// webview's data, the plugins and, on macOS, the app menu.
+/// webview's data, the plugins, the identifiers of the app's backup reminders
+/// (state of the `backup_reminder_*` commands) and, on macOS, the app menu.
 ///
 /// The exclusion runs here, before the window (and with it WebKit) exists, so
 /// on a fresh install the flag is set before the first write to the webview's
@@ -62,6 +66,7 @@ pub fn builder(context: &Context<Wry>, spec: &'static ShellSpec) -> Builder<Wry>
     backup_exclusion::exclude_web_data(&context.config().identifier);
 
     let builder = tauri::Builder::default()
+        .manage(spec.backup_reminders)
         .plugin(tauri_plugin_http::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(

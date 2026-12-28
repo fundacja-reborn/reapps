@@ -567,6 +567,12 @@ export class AuthOperationsService {
 
 		const { user, accessToken, encryptedMasterKey, masterKeySalt } = params;
 
+		// The automatic backup of the local session (folder, on / off, recovery
+		// phrase) is keyed by the local pseudo user id. Read it BEFORE the account
+		// credentials land: they flip the scope to the account id.
+		const { autoBackupScopeId } = await import('$lib/services/auto-backup/prefs');
+		const localBackupScopeId = autoBackupScopeId();
+
 		// Persist account credentials in the same shape the normal login flow uses
 		// (AuthService.saveAuthCredentials) so the next cold start restores cleanly.
 		const storage = new AuthStorageAdapter();
@@ -577,6 +583,16 @@ export class AuthOperationsService {
 			user_profile: user
 		});
 		localStorage.setItem('access_token', accessToken);
+
+		// Re-key that backup setup to the account: same device, same owner, so
+		// the upgraded account keeps its working backup instead of a silent
+		// reset. Best-effort inside; must not block the upgrade.
+		try {
+			const { migrateAutoBackupScope } = await import('$lib/services/auto-backup');
+			await migrateAutoBackupScope(localBackupScopeId, user.id);
+		} catch (err: unknown) {
+			logger.warn('Could not carry the automatic backup over to the account:', err);
+		}
 
 		// Leave local-only mode: the account now owns this data.
 		const { clearLocalModeMarkers, localOnly } = await import('$lib/stores/local-mode.store');
@@ -677,6 +693,9 @@ export class AuthOperationsService {
 		// access token goes - the server half of it needs the token.
 		await this.cancelWebReminders();
 
+		// Before authLogout(): it removes the credentials that key the setup.
+		await this.clearAutoBackup();
+
 		try {
 			await authLogout();
 		} finally {
@@ -701,6 +720,9 @@ export class AuthOperationsService {
 
 		// Web: the reminders planned in this browser and its push subscription.
 		await this.cancelWebReminders();
+
+		// Before authLogout(): it removes the credentials that key the setup.
+		await this.clearAutoBackup();
 
 		// Auth state in memory and the stored credentials (master key, session).
 		try {
@@ -802,6 +824,9 @@ export class AuthOperationsService {
 			logger.warn('Server logout-all call failed:', error);
 			// Continue with local cleanup regardless
 		}
+
+		// Before authLogout(): it removes the credentials that key the setup.
+		await this.clearAutoBackup();
 
 		// Clear auth state in memory (master key, session manager)
 		try {
@@ -942,6 +967,26 @@ export class AuthOperationsService {
 			await pushNotificationService.cancelAllAndUnsubscribe();
 		} catch (error: unknown) {
 			logger.warn('Could not cancel web reminders:', error);
+		}
+	}
+
+	/**
+	 * Wipe this user's automatic backup setup from the device (logout paths):
+	 * the config, the folder grant, the recovery phrase in the OS vault and the
+	 * pending reminder. Left in place, the next account could keep backing up
+	 * into a folder the previous owner controls, sealed with a phrase the
+	 * previous owner knows. The wrapped copy of the phrase in the account's
+	 * synced settings stays: it is the account's, not the device's.
+	 *
+	 * Must run BEFORE `authLogout()`: the entries are keyed by the user id in
+	 * `reborn_auth_credentials`, which authLogout() removes. Never throws.
+	 */
+	private async clearAutoBackup(): Promise<void> {
+		try {
+			const { clearAutoBackupState } = await import('$lib/services/auto-backup');
+			await clearAutoBackupState();
+		} catch (error: unknown) {
+			logger.error('Failed to clear auto-backup state on sign-out:', error);
 		}
 	}
 

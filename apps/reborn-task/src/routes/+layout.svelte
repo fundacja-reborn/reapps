@@ -22,6 +22,8 @@
 	import { createLogger } from '@reborn/utils';
 	import { appSettings } from '$lib/stores/app-settings.store';
 	import { syncedSettings } from '$lib/services/synced-settings.service';
+	import { runTaskAutoBackupIfDue } from '$lib/services/auto-backup';
+	import { markSettingsPullSucceeded } from '$lib/services/auto-backup/phrase-sync';
 	import { taskTitleIndex } from '$lib/services/task-title-index.svelte';
 	import { taskCounts } from '$lib/stores/task-counts.store';
 	import { sharesStore } from '$lib/stores/shares.store';
@@ -38,6 +40,7 @@
 		canOpenSettingsFrom,
 		isTaskView,
 		localizeDesktopMenu,
+		onDesktopMenuBackupNow,
 		onDesktopMenuNewTask,
 		onDesktopMenuSettings,
 		setNewTaskPending
@@ -241,8 +244,12 @@
 				// Pull E2E synced settings now that the master key is available.
 				// Re-init appSettings so theme/locale reflect the server state.
 				try {
-					const { applied } = await syncedSettings.pullAndMerge();
+					const { applied, fetched } = await syncedSettings.pullAndMerge();
 					if (applied) await appSettings.refresh();
+					// A definitive server view: the automatic backup may now publish
+					// a recovery phrase this device alone holds. Never on "the field
+					// is absent locally", which a failed pull looks like too.
+					if (fetched) markSettingsPullSucceeded();
 				} catch (err: unknown) {
 					logger.warn('Synced settings pull on E2E unlock failed', err);
 				}
@@ -259,13 +266,19 @@
 				syncService.retractAnnouncement();
 			}
 		};
-		runSync().catch((err) => {
+		const unlockSync = runSync().catch((err) => {
 			logger.error('Sync-on-E2E-unlock failed:', err);
 			// A step before initialSync() failed, so the sync announced at the
 			// top never started. (After a sync that did start this does nothing:
 			// that one ended its own progress.)
 			syncService.retractAnnouncement();
 		});
+		// Automatic backup: an encrypted copy into the user's folder if one is
+		// due, once the unlock sync has settled (also offline, in local-only
+		// mode and after a failed sync: the copy is of what this device holds).
+		// Native-only and gated inside (on / folder / cadence / unchanged), so
+		// firing blind is safe and a no-op on web.
+		void unlockSync.then(() => runTaskAutoBackupIfDue());
 	});
 
 	// What's new: once the app is unlocked (the E2E key is available, so the user
@@ -350,6 +363,7 @@
 		let offReminderTap: (() => void) | undefined;
 		let offMenuSettings: (() => void) | undefined;
 		let offMenuNewTask: (() => void) | undefined;
+		let offMenuBackupNow: (() => void) | undefined;
 		let deferredBootTimer: ReturnType<typeof setTimeout> | undefined;
 		if (__REBORN_NATIVE__) {
 			// App Lock: track background time so a resume past the idle timeout
@@ -381,6 +395,10 @@
 				settleAppLockCurtain(false);
 				// Min-version gate re-check (throttled internally, fail-open).
 				void checkNativeUpdateGate();
+				// Automatic backup on return to the app: gated inside, safe to
+				// fire blind. Before the sync gate below - a backup needs neither
+				// an account nor the network.
+				void runTaskAutoBackupIfDue();
 				if (!$session?.isAuthenticated || !navigator.onLine) return;
 				// Desktop resumes each time the window gets the focus back, which
 				// can be dozens of times an hour, so the sync takes the 30s
@@ -442,6 +460,19 @@
 					if (!menuReady() || isTaskView(get(page).route.id)) return;
 					setNewTaskPending();
 					void goto('/all');
+				});
+				// "Back Up Now": a backup right away, answered with a toast (and,
+				// when it fails, by the notice above the sync status); without
+				// automatic backup set up, the backup settings.
+				offMenuBackupNow = onDesktopMenuBackupNow(() => {
+					if (!menuReady()) return;
+					void (async () => {
+						const [{ backUpNow }, { announceBackupNow }] = await Promise.all([
+							import('$lib/services/auto-backup'),
+							import('$lib/services/auto-backup/announce')
+						]);
+						announceBackupNow(await backUpNow());
+					})();
 				});
 			}
 		}
@@ -565,7 +596,9 @@
 			// rather than IDB defaults. Master key must already be unlocked.
 			if (cryptoManager.isInitialized()) {
 				try {
-					await syncedSettings.pullAndMerge();
+					const { fetched } = await syncedSettings.pullAndMerge();
+					// As in the unlock sync: the pull saw the server.
+					if (fetched) markSettingsPullSucceeded();
 				} catch (error: unknown) {
 					logger.warn('Synced settings pull failed - falling back to local IDB', error);
 				}
@@ -613,6 +646,7 @@
 			offReminderTap?.();
 			offMenuSettings?.();
 			offMenuNewTask?.();
+			offMenuBackupNow?.();
 			unsubscribe();
 		};
 	});

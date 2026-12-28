@@ -1,9 +1,9 @@
 /**
  * What the page may call in the desktop shell is spread over four places that
  * only meet when the shell is built: the commands registered in
- * `src-tauri/src/lib.rs` (`generate_handler!`: re/notes' own and those of the
- * shared crate in `packages/desktop-shell`), the same list declared to the
- * ACL in `src-tauri/build.rs`, the permissions granted in
+ * `src-tauri/src/lib.rs` (`generate_handler!`: all of them from the shared
+ * crate in `packages/desktop-shell`), the same list declared to the ACL in
+ * `src-tauri/build.rs`, the permissions granted in
  * `src-tauri/capabilities/default.json`, and the calls in this app's code and
  * in the shared desktop module it uses (`@reborn/platform/desktop`). A
  * command missing from one of them is refused at runtime (a broken feature
@@ -73,7 +73,7 @@ function allowPermission(command: string): string {
  */
 function invokedCommands(): string[] {
   // `invokeDesktop` / `invokeDesktopDialog` from the shared bridge, and `call`,
-  // the error-mapping wrapper of desktop-folder-fs.ts.
+  // the error-mapping wrapper of the shared `folder-fs.ts`.
   const callSite =
     /\b(?:invokeDesktop|invokeDesktopDialog|call)\s*(?:<[^()]*?>)?\(\s*'([a-z][a-z0-9_]*)'/g;
   const found = new Set<string>();

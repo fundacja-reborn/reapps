@@ -17,9 +17,12 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         // App-local plugins are registered here, BEFORE super.onCreate, so the
         // bridge wires them up during initialization - the Android counterpart
-        // of iOS MainViewController.capacitorDidLoad() (re/notes registers its
-        // FolderFs plugin this way). ScreenPrivacy: with App Lock on, no system
-        // picture of the window (recents card, the frame shown on the way back).
+        // of iOS MainViewController.capacitorDidLoad(). FolderFs: the folder the
+        // user picked for the automated encrypted backup (the same plugin as in
+        // re/notes).
+        registerPlugin(FolderFsPlugin.class);
+        // ScreenPrivacy: with App Lock on, no system picture of the window
+        // (recents card, the frame shown on the way back).
         registerPlugin(ScreenPrivacyPlugin.class);
         super.onCreate(savedInstanceState);
 

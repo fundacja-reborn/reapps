@@ -16,9 +16,13 @@
 	<!-- The API (HTTP transport in Rust) and the server probe. -->
 	<key>com.apple.security.network.client</key>
 	<true/>
-	<!-- "Save as..." for the data export and the recovery codes. re/task links
-	     no folders, so no security-scoped bookmarks. -->
+	<!-- The folder the user picks for the automated backup, and "Save as..."
+	     for the data export and the recovery codes. -->
 	<key>com.apple.security.files.user-selected.read-write</key>
+	<true/>
+	<!-- Security-scoped bookmarks: the backup folder stays reachable after a
+	     relaunch (folder_fs.rs in the shared crate). -->
+	<key>com.apple.security.files.bookmarks.app-scope</key>
 	<true/>
 
 	<!-- From the provisioning profile; codesign does not copy them itself. -->

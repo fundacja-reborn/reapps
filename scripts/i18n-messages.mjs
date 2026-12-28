@@ -620,6 +620,7 @@ export const CRITICAL_KEY_PREFIXES = [
   'common:profile.',
   'tasks/app_lock:',
   'tasks/auth:',
+  'tasks/backup:',
   'tasks/e2e:',
   'tasks/unlock_e2e:',
   'tasks/local_mode:',

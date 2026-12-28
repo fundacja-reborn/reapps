@@ -13,7 +13,8 @@
 
      Restore cost is nil by design: a new device gets a fresh login and
      re-syncs ciphertext from the server; local-only data is covered by the
-     app's encrypted portable export (Settings > Import / export). -->
+     app's encrypted portable backups (the export in Settings > Import /
+     export, and the phrase-encrypted automatic backup). -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="root" path="." />

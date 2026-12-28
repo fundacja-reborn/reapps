@@ -23,6 +23,13 @@ const PAGE_COMMANDS: &[&str] = &[
     "secure_storage_get",
     "secure_storage_set",
     "secure_storage_remove",
+    "folder_fs_pick_directory",
+    "folder_fs_list_files",
+    "folder_fs_read_file",
+    "folder_fs_describe_directory",
+    "folder_fs_write_file",
+    "folder_fs_delete_file",
+    "folder_fs_release_directory",
     "file_export_save",
     "app_lock_status",
     "app_lock_authenticate",
@@ -31,6 +38,8 @@ const PAGE_COMMANDS: &[&str] = &[
     "notifications_status",
     "notifications_request_permission",
     "notifications_open_settings",
+    "backup_reminder_schedule",
+    "backup_reminder_cancel",
     "task_reminders_schedule",
     "task_reminders_show_now",
     "task_reminders_cancel",
@@ -100,15 +109,9 @@ fn page_is_refused_an_undeclared_command() {
 fn page_is_refused_commands_this_app_does_not_register() {
     let app = mock_app();
     let window = main_window(&app);
-    // Folder access and the overdue-backup reminder are re/notes' own.
-    for command in [
-        "folder_fs_pick_directory",
-        "folder_fs_read_file",
-        "backup_reminder_schedule",
-        "backup_reminder_cancel",
-    ] {
-        assert!(refused(&window, command), "{command} allowed");
-    }
+    // Comparing two linked folders is for re/notes' folder sync; re/task
+    // links one folder, for the automated backup.
+    assert!(refused(&window, "folder_fs_is_same_directory"));
 }
 
 #[test]
@@ -184,6 +187,8 @@ fn remote_content_reaches_nothing() {
     for command in [
         "app_info",
         "secure_storage_get",
+        "folder_fs_write_file",
+        "backup_reminder_schedule",
         "task_reminders_schedule",
         "plugin:http|fetch",
     ] {

@@ -4,9 +4,10 @@
  *
  * The system delivers the app's reminders even when the app is closed (macOS:
  * `UNUserNotificationCenter`); each app plans its own through commands of its
- * shell (re/notes: the overdue-backup reminder). This module covers what they
- * share: the permission, the system prompt, and the way to the app's page in
- * System Settings when the user turned notifications off.
+ * shell (both apps: the overdue-backup reminder, `./backup-reminder.ts`;
+ * re/task: task reminders). This module covers what they share: the
+ * permission, the system prompt, and the way to the app's page in System
+ * Settings when the user turned notifications off.
  *
  * `unsupported`: no notification center for this build - the bare binary of
  * `cargo tauri dev` (not an app bundle), and Windows until its phase.

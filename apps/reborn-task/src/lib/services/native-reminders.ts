@@ -35,12 +35,16 @@
  *   nearest {@link MAX_PLANNED_REMINDERS} are planned (the same cap on
  *   Android, for one behaviour); every open, resume and change re-plans the
  *   window.
+ * - The overdue-backup reminder (`auto-backup/reminder.ts`) lives in the same
+ *   notification center under its own two ids (`BACKUP_REMINDER_IDS`): no task
+ *   reminder gets one of them and a re-plan here leaves them pending.
  * - Android 12+ may deliver up to an hour late unless the user allows exact
  *   alarms (`SCHEDULE_EXACT_ALARM`, off by default from Android 14); the
  *   plugin uses an exact alarm when allowed and falls back to an inexact one.
  *   Settings > Notifications offers the switch (decision 2026-11-28).
  */
 
+import { isBackupReminderId } from '@reborn/backup';
 import { createLogger } from '@reborn/utils';
 import {
 	computeReminderFireAt,
@@ -60,7 +64,10 @@ const logger = createLogger('NativeReminders');
 // not read from a module constant, so the bundler folds every one of them per
 // build (a block `if (FLAG) { ...; return }` would keep the code after it).
 
-/** iOS and macOS allow 64 pending local notifications per app; keep a margin. */
+/**
+ * iOS and macOS allow 64 pending local notifications per app; keep a margin
+ * (two of it go to the overdue-backup reminder).
+ */
 export const MAX_PLANNED_REMINDERS = 60;
 
 /** Android channel of task reminders (name localized at plan time). */
@@ -92,7 +99,7 @@ export interface PlannedReminder {
  * Stable 31-bit notification id for a task (FNV-1a of the UUID). The plugin
  * needs an int (a Java `int` on Android); a stable one means a re-plan
  * replaces the task's own notification instead of stacking a second one.
- * Never 0 or {@link TEST_NOTIFICATION_ID}.
+ * Never 0, {@link TEST_NOTIFICATION_ID} or an id of the backup reminder.
  */
 export function reminderIdForTask(taskId: string): number {
 	let hash = 0x811c9dc5;
@@ -100,8 +107,21 @@ export function reminderIdForTask(taskId: string): number {
 		hash ^= taskId.charCodeAt(i);
 		hash = Math.imul(hash, 0x01000193);
 	}
-	const id = hash & 0x7fffffff;
-	return id <= TEST_NOTIFICATION_ID ? id + 2 : id;
+	return unreservedId(hash & 0x7fffffff);
+}
+
+/**
+ * Ids a task reminder must not take: 0, the test notification and the two
+ * of the overdue-backup reminder (a task reminder under one of those would
+ * replace it, and the backup's re-plan would cancel the task's).
+ */
+export function isReservedReminderId(id: number): boolean {
+	return id <= TEST_NOTIFICATION_ID || isBackupReminderId(id);
+}
+
+/** `id`, or the next one up that is not reserved (the reserved ones come in pairs). */
+function unreservedId(id: number): number {
+	return isReservedReminderId(id) ? id + 2 : id;
 }
 
 /**
@@ -129,7 +149,7 @@ export function planTaskReminders(
 	return upcoming.slice(0, limit).map(({ task, at }) => {
 		// Hash collisions are rare at this size; probe to the next free id.
 		let id = reminderIdForTask(task.id);
-		while (used.has(id)) id = id >= 0x7fffffff ? 2 : id + 1;
+		while (used.has(id) || isReservedReminderId(id)) id = id >= 0x7fffffff ? 2 : id + 1;
 		used.add(id);
 		return { id, taskId: task.id, at, title: task.title, body: describe(task, at) };
 	});
@@ -225,25 +245,35 @@ async function ensureReminderChannel(name: string): Promise<void> {
 	).LocalNotifications.createChannel({ id: REMINDER_CHANNEL_ID, name, importance: 4 });
 }
 
-/** The planned reminders only; a re-plan leaves the shown ones alone. */
-async function cancelAllPending(): Promise<void> {
+/**
+ * The planned task reminders only: a re-plan leaves the shown ones alone, and
+ * the pending overdue-backup reminder too (it is not ours to re-plan; with
+ * `everything` the account is leaving the device and that one goes as well).
+ * Exported for the spec (no build flag inside).
+ */
+export async function cancelPendingReminders(everything = false): Promise<void> {
 	const { LocalNotifications } = await loadPlugin();
 	const { notifications } = await LocalNotifications.getPending();
-	if (notifications.length === 0) return;
-	await LocalNotifications.cancel({ notifications: notifications.map((n) => ({ id: n.id })) });
+	const doomed = everything
+		? notifications
+		: notifications.filter((n) => !isBackupReminderId(n.id));
+	if (doomed.length === 0) return;
+	await LocalNotifications.cancel({ notifications: doomed.map((n) => ({ id: n.id })) });
 }
 
 /**
- * The phones' part of {@link cancelNativeReminders}: the planned reminders
- * and the ones already shown in the notification center (audit 015 N3). The
- * app posts no other notifications, so removing all delivered ones is exact.
- * Both steps run even when the other fails; the first failure is rethrown
- * for the caller's log. Exported for the spec (no build flag inside).
+ * The phones' part of {@link cancelNativeReminders}: everything planned and
+ * everything already shown in the notification center (audit 015 N3). The
+ * app posts task reminders (they carry task titles) and the overdue-backup
+ * reminder (static text, and no backup is set up for the next account), so
+ * removing all of them is exact. Both steps run even when the other fails;
+ * the first failure is rethrown for the caller's log. Exported for the spec
+ * (no build flag inside).
  */
 export async function clearPhoneReminders(): Promise<void> {
 	const { LocalNotifications } = await loadPlugin();
 	const [pending, delivered] = await Promise.allSettled([
-		cancelAllPending(),
+		cancelPendingReminders(true),
 		LocalNotifications.removeAllDeliveredNotifications()
 	]);
 	if (pending.status === 'rejected') throw pending.reason;
@@ -264,7 +294,7 @@ export function syncNativeReminders(input: NativeReminderInput): Promise<void> {
 async function planOnPhone(input: NativeReminderInput): Promise<void> {
 	if (!input.enabled) {
 		if (appliedSignature === 'off') return;
-		await cancelAllPending();
+		await cancelPendingReminders();
 		appliedSignature = 'off';
 		return;
 	}
@@ -291,7 +321,7 @@ async function planOnPhone(input: NativeReminderInput): Promise<void> {
 	if (signature === appliedSignature) return;
 
 	if (android) await ensureReminderChannel(channelName);
-	await cancelAllPending();
+	await cancelPendingReminders();
 	if (plan.length > 0) {
 		await LocalNotifications.schedule({
 			notifications: plan.map((r) => ({

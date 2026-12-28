@@ -9,6 +9,7 @@
     "quit": "re/task beenden",
     "file": "Ablage",
     "new_task": "Neue Aufgabe",
+    "backup_now": "Jetzt sichern",
     "edit": "Bearbeiten",
     "undo": "Widerrufen",
     "redo": "Wiederholen",

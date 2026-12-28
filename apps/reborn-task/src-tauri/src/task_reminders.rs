@@ -45,8 +45,10 @@ use reborn_desktop::usable_text;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Runtime};
 
-/// The namespace of this app's reminders in the notification center.
-const PREFIX: &str = "eu.reapps.task.reminder.";
+/// The namespace of this app's task reminders in the notification center.
+/// The overdue-backup reminders (`BACKUP_REMINDERS` in lib.rs) are outside
+/// it.
+pub(crate) const PREFIX: &str = "eu.reapps.task.reminder.";
 
 /// Most reminders planned at once: `MAX_PLANNED_REMINDERS` of
 /// `native-reminders.ts` (the system keeps 64 per app).
@@ -475,6 +477,10 @@ mod tests {
     #[test]
     fn a_click_is_reported_once_and_only_for_reminders() {
         take_tapped();
+        // The overdue-backup reminder asks to open the app: its click brings
+        // the app forward and is no task's.
+        assert!(!remember_tap("eu.reapps.task.backup-reminder.1"));
+        assert!(!remember_tap("eu.reapps.task.backup-reminder.2"));
         assert!(!remember_tap("eu.reapps.notes.backup-reminder.1"));
         assert!(!remember_tap("eu.reapps.task.reminder.Bad"));
         assert_eq!(task_reminders_take_tap(), None);

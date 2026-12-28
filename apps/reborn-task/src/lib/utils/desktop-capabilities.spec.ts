@@ -1,8 +1,8 @@
 /**
  * What the page may call in the desktop shell is spread over four places that
  * only meet when the shell is built: the commands registered in
- * `src-tauri/src/lib.rs` (`generate_handler!`: all of them from the shared
- * crate in `packages/desktop-shell`), the same list declared to the ACL in
+ * `src-tauri/src/lib.rs` (`generate_handler!`: re/task's own and those of the
+ * shared crate in `packages/desktop-shell`), the same list declared to the ACL in
  * `src-tauri/build.rs`, the permissions granted in
  * `src-tauri/capabilities/default.json`, and the calls in this app's code and
  * in the parts of the shared desktop module it uses
@@ -29,8 +29,8 @@
  * `tauri.appstore.conf.json` and `tauri.dev-sandbox.conf.json`) and their
  * entitlements are pinned here too: the store build's sandbox, keychain group
  * and bundle identifier must agree, or the shipped app loses its keychain.
- * re/task links no folders, so unlike re/notes it has no security-scoped
- * bookmarks.
+ * The folder of the automated backup needs security-scoped bookmarks, as the
+ * linked folders of re/notes do.
  * So is the name macOS shows (Finder, Dock, menu bar), which comes from an
  * `InfoPlist.strings` in the folder of every app language.
  */
@@ -85,10 +85,29 @@ function sourceFiles(dir: string): string[] {
 const CALL_SITE =
 	/\b(?:invokeDesktop|invokeDesktopDialog)\s*(?:<[^()]*?>)?\(\s*'([a-z][a-z0-9_]*)'/g;
 
+/**
+ * The same in the shared desktop module, where `folder-fs.ts` sends its
+ * commands through `call`, its error-mapping wrapper around the bridge.
+ */
+const SHARED_CALL_SITE =
+	/\b(?:invokeDesktop|invokeDesktopDialog|call)\s*(?:<[^()]*?>)?\(\s*'([a-z][a-z0-9_]*)'/g;
+
 /** The command names `source` passes to the shell. */
-function commandsIn(source: string): string[] {
-	return [...source.matchAll(CALL_SITE)].map((match) => match[1]);
+function commandsIn(source: string, callSite: RegExp = CALL_SITE): string[] {
+	return [...source.matchAll(callSite)].map((match) => match[1]);
 }
+
+/**
+ * What the shared folder bridge (`createDesktopFolderFs`) can send and this
+ * app never does: re/task links one folder, for the automated backup, so
+ * nothing compares two linked folders (the folder sync of re/notes does). The
+ * shell does not register the command (least privilege; `capability_tests.rs`
+ * checks that the page is refused it), so the app's code must not call the
+ * bridge method behind it. Each command with the call that would send it.
+ */
+const NOT_CALLED_HERE: Record<string, RegExp> = {
+	folder_fs_is_same_directory: /\.isSameDirectory\s*\(/
+};
 
 /**
  * The names this app takes from `@reborn/platform/desktop`: static imports,
@@ -113,6 +132,21 @@ function importedFromSharedDesktop(): Set<string> {
 	return names;
 }
 
+/**
+ * True when the app takes `@reborn/platform/desktop` as a whole somewhere: a
+ * namespace import, or an `import()` whose result is not destructured (the
+ * module handed to shared code, e.g. the backup reminders of `@reborn/backup`).
+ * Which exports are used is then not visible here, so every file of the
+ * shared module counts.
+ */
+function takesWholeSharedDesktop(): boolean {
+	const whole =
+		/import\s*\*\s*as\s+\w+\s+from\s*'@reborn\/platform\/desktop'|(?<!\}\s*=\s*await\s+)import\(\s*'@reborn\/platform\/desktop'\s*\)/;
+	return sourceFiles(appSrc).some((file) =>
+		whole.test(readFileSync(resolve(appSrc, file), 'utf8'))
+	);
+}
+
 /** The value names a shared desktop file exports (functions, constants, classes). */
 function exportedNames(source: string): string[] {
 	return [...source.matchAll(/^export\s+(?:async\s+)?(?:function|const|class)\s+(\w+)/gm)].map(
@@ -122,9 +156,9 @@ function exportedNames(source: string): string[] {
 
 /**
  * Every command name the page passes to the shell: in this app's code and in
- * the files of the shared desktop module whose exports the app imports. The
- * shared files depend on nothing but the bridge, so an unused one adds no
- * command.
+ * the files of the shared desktop module whose exports the app imports (all
+ * of them when the app takes the module as a whole). The shared files depend
+ * on nothing but the bridge, so an unused one adds no command.
  */
 function invokedCommands(): string[] {
 	const found = new Set<string>();
@@ -134,11 +168,13 @@ function invokedCommands(): string[] {
 		}
 	}
 	const imported = importedFromSharedDesktop();
+	const whole = takesWholeSharedDesktop();
 	for (const file of sourceFiles(sharedDesktopSrc)) {
 		const source = readFileSync(resolve(sharedDesktopSrc, file), 'utf8');
-		if (!exportedNames(source).some((name) => imported.has(name))) continue;
-		for (const command of commandsIn(source)) found.add(command);
+		if (!whole && !exportedNames(source).some((name) => imported.has(name))) continue;
+		for (const command of commandsIn(source, SHARED_CALL_SITE)) found.add(command);
 	}
+	for (const command of Object.keys(NOT_CALLED_HERE)) found.delete(command);
 	return [...found];
 }
 
@@ -172,6 +208,16 @@ describe('desktop shell commands', () => {
 
 	it('registers exactly the commands the app calls', () => {
 		expect(sorted(invokedCommands())).toEqual(sorted(declared));
+	});
+
+	it('leaves out what the shared folder bridge offers and this app never calls', () => {
+		for (const [command, bridgeCall] of Object.entries(NOT_CALLED_HERE)) {
+			expect(declared).not.toContain(command);
+			expect(handlerCommands()).not.toContain(command);
+			for (const file of sourceFiles(appSrc)) {
+				expect(readFileSync(resolve(appSrc, file), 'utf8'), file).not.toMatch(bridgeCall);
+			}
+		}
 	});
 
 	it('counts the shared module only where the app uses it', () => {
@@ -316,6 +362,7 @@ function sandboxEntitlements(identifier: string) {
 		'com.apple.security.app-sandbox': true,
 		'com.apple.security.network.client': true,
 		'com.apple.security.files.user-selected.read-write': true,
+		'com.apple.security.files.bookmarks.app-scope': true,
 		'com.apple.application-identifier': `${team}.${identifier}`,
 		'com.apple.developer.team-identifier': team,
 		'keychain-access-groups': [`${team}.${identifier}`]

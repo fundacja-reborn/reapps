@@ -9,6 +9,7 @@
     "quit": "Quitter re/task",
     "file": "Fichier",
     "new_task": "Nouvelle tâche",
+    "backup_now": "Sauvegarder maintenant",
     "edit": "Édition",
     "undo": "Annuler",
     "redo": "Rétablir",

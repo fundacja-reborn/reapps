@@ -3,17 +3,17 @@
 //! A thin shell over the code both desktop apps share
 //! (`packages/desktop-shell`, crate `reborn_desktop`): the builder with the
 //! plugins and the menu, the main window, the Time Machine exclusion of the
-//! webview's data and most of the commands come from there. What is re/notes'
-//! own lives here:
-//! - `folder_fs_*`: access to folders the user linked through the system
-//!   dialog (folder sync, automated backup);
-//! - `backup_reminder_*`: the system notification that reminds the user to
-//!   open the app when the automated backup is overdue (macOS);
-//! - the menu items "New Note" and "Back Up Now" (`app_menu`).
+//! webview's data and every command come from there. What is re/notes' own
+//! lives here: its brand colour, the identifiers of its backup reminders and
+//! the menu items "New Note" and "Back Up Now" (`app_menu`).
 //!
 //! The native surface is deliberately small. Commands from the shared crate:
 //! - `secure_storage_*`: refresh token and master key in the OS credential
 //!   store;
+//! - `folder_fs_*`: access to folders the user linked through the system
+//!   dialog (folder sync, automated backup);
+//! - `backup_reminder_*`: the system notification that reminds the user to
+//!   open the app when the automated backup is overdue (macOS);
 //! - `file_export_save`: "Save as..." for exports;
 //! - `app_lock_*`: the system unlock prompt for App Lock (Touch ID or the
 //!   account password on macOS);
@@ -37,20 +37,29 @@
 //! (`scripts/build-desktop-mas.mjs`).
 
 mod app_menu;
-mod backup_reminder;
 #[cfg(test)]
 mod capability_tests;
-mod folder_fs;
 
 use reborn_desktop::shell::{self, ShellSpec};
+use reborn_desktop::{backup_reminder, folder_fs};
 use tauri::window::Color;
 use tauri::Manager;
 
+/// The overdue-backup reminders of re/notes in the notification center.
+/// Never change them: a reminder an installed version planned is replaced or
+/// cancelled only under the identifier it was planned with.
+const BACKUP_REMINDERS: backup_reminder::Identifiers = backup_reminder::Identifiers([
+    "eu.reapps.notes.backup-reminder.1",
+    "eu.reapps.notes.backup-reminder.2",
+]);
+
 /// What this shell puts into the shared parts: the brand yellow (#FFD43B)
-/// seen through the transparent title bar, and the menu.
+/// seen through the transparent title bar, the menu and the identifiers of
+/// its backup reminders.
 static SHELL: ShellSpec = ShellSpec {
     title_bar_color: Color(0xFF, 0xD4, 0x3B, 0xFF),
     menu: app_menu::MENU,
+    backup_reminders: BACKUP_REMINDERS,
 };
 
 pub fn run() {
@@ -88,4 +97,22 @@ pub fn run() {
         ])
         .run(context)
         .expect("error while running the re/notes desktop shell");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn backup_reminders_keep_the_identifiers_of_the_installed_versions() {
+        assert_eq!(BACKUP_REMINDERS.check(), Ok(()));
+        assert_eq!(
+            BACKUP_REMINDERS.0,
+            [
+                "eu.reapps.notes.backup-reminder.1",
+                "eu.reapps.notes.backup-reminder.2",
+            ]
+        );
+        assert_eq!(SHELL.backup_reminders, BACKUP_REMINDERS);
+    }
 }

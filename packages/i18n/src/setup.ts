@@ -58,6 +58,7 @@ export const TASKS_MODULE_FILES = [
   'app',
   'app_lock',
   'auth',
+  'backup',
   'common',
   'dashboard',
   'desktop',

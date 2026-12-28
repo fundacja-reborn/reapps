@@ -120,6 +120,14 @@
 		} catch (err: unknown) {
 			logger.error('Failed to wipe local data on passcode reset:', err);
 		}
+		// The automatic backup setup (folder, recovery phrase) is keyed by the
+		// local user id: wipe it while the markers below still resolve that id.
+		try {
+			const { clearAutoBackupState } = await import('$lib/services/auto-backup');
+			await clearAutoBackupState();
+		} catch (err: unknown) {
+			logger.error('Failed to clear auto-backup state on passcode reset:', err);
+		}
 		try {
 			const { clearLocalModeMarkers } = await import('$lib/stores/local-mode.store');
 			clearLocalModeMarkers();

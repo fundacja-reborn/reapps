@@ -3,11 +3,12 @@ import Capacitor
 import WebKit
 
 /**
- * Capacitor bridge view controller subclass (same as re/notes, minus its
- * app-local FolderFs plugin):
+ * Capacitor bridge view controller subclass with two jobs (same as re/notes):
  *
- *  1. App-local plugins that are not shipped as an npm/SPM package would be
- *     registered here, in `capacitorDidLoad()` - re/task has none yet.
+ *  1. Register the app-local FolderFsPlugin (access to the folder the user
+ *     picked for the automated encrypted backup). Local plugins that are not
+ *     shipped as an npm/SPM package must be registered manually here, in
+ *     `capacitorDidLoad()`, which Capacitor calls after the bridge is ready.
  *
  *  2. Paint the view + WKWebView in the app's real background surface for the
  *     current system scheme. Capacitor already defaults the WKWebView to
@@ -33,6 +34,10 @@ class MainViewController: CAPBridgeViewController {
     private static let backgroundDark = UIColor(
         red: 0x0a / 255.0, green: 0x0a / 255.0, blue: 0x0a / 255.0, alpha: 1
     )
+
+    override open func capacitorDidLoad() {
+        bridge?.registerPluginInstance(FolderFsPlugin())
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()

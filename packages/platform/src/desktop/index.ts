@@ -50,6 +50,8 @@ export {
   onDesktopMenuEvent,
   onDesktopMenuSettings
 } from './menu';
+export { createDesktopFolderFs, toFolderError } from './folder-fs';
+export { cancelDesktopBackupReminders, scheduleDesktopBackupReminders } from './backup-reminder';
 export {
   getDesktopNotificationPermission,
   openDesktopNotificationSettings,
