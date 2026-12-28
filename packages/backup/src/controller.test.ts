@@ -5,6 +5,7 @@
  * run for real: the wipe order at logout, the gates of a run, "back up now".
  */
 import { describe, expect, it, vi } from 'vitest';
+import { backupFilename } from './auto-backup';
 import { createAutoBackupController, type AutoBackupControllerDeps } from './controller';
 import type { BackupFolderAccess } from './folder-destination';
 import {
@@ -19,7 +20,9 @@ const ACCOUNT = '11111111-1111-4111-8111-111111111111';
 const LOCAL_ID = '33333333-3333-4333-8333-333333333333';
 const PHRASE = 'able baker charlie dog easy fox george how item jig king love';
 const NOW = Date.parse('2026-12-28T10:15:00.000Z');
-const FILENAME = 'reborn-task-backup-20261228-101500.json';
+// The name carries the clock of the machine the test runs on; its shape is
+// pinned in auto-backup.test.ts.
+const FILENAME = backupFilename('reborn-task', new Date(NOW));
 
 function memoryStore(seed: Record<string, string> = {}): KeyValueStore & {
   dump(): Record<string, string>;
