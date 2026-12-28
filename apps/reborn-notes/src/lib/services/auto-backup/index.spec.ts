@@ -22,11 +22,16 @@ import {
   backUpNow,
   clearAutoBackupState,
   migrateAutoBackupScope,
+  pickBackupFolder,
   pickBackupFolderAndBackUp,
   runNotesAutoBackupIfDue
 } from './index';
 
 const src = readFileSync(resolve(__dirname, './index.ts'), 'utf-8');
+const settingsPage = readFileSync(
+  resolve(__dirname, '../../../routes/settings/backup/+page.svelte'),
+  'utf-8'
+);
 
 describe('auto-backup wiring of re/notes (source-level)', () => {
   it('builds the shared controller on native builds only', () => {
@@ -46,6 +51,28 @@ describe('auto-backup wiring of re/notes (source-level)', () => {
   });
 });
 
+describe('picking the backup folder', () => {
+  // The controller stores the new folder and gives the access to the previous
+  // one back to the system (`controller.test.ts`, "pickFolder"). A page that
+  // asked the shell for a folder by itself would keep every folder ever
+  // picked reachable until sign-out.
+  it('goes through the shared controller, in Settings too', () => {
+    const pick = src.slice(src.indexOf('export async function pickBackupFolder('));
+    expect(pick.slice(0, 200)).toContain('return controller.pickFolder();');
+    expect(settingsPage).toContain('picked = await pickBackupFolder();');
+    expect(settingsPage).not.toContain('pickDirectory(');
+  });
+
+  it('keeps the access a linked sync folder still lives on', () => {
+    // Android: the same folder is the same tree Uri and one persisted grant.
+    expect(src).toContain('isFolderInUse: async (bookmark) =>');
+    expect(src).toContain(
+      "(await import('$lib/services/folder-sync.service')).isLinkedFolderBookmark(bookmark)"
+    );
+    expect(src).not.toMatch(/^import .*folder-sync\.service/m);
+  });
+});
+
 describe('auto-backup on the web build', () => {
   it('skips every run: there is no unattended write target', async () => {
     await expect(runNotesAutoBackupIfDue()).resolves.toEqual({
@@ -54,6 +81,7 @@ describe('auto-backup on the web build', () => {
     });
     await expect(backUpNow()).resolves.toEqual({ status: 'skipped', reason: 'no-destination' });
     await expect(pickBackupFolderAndBackUp()).resolves.toBeNull();
+    await expect(pickBackupFolder()).resolves.toBeNull();
   });
 
   it('wipes and migrates without throwing', async () => {

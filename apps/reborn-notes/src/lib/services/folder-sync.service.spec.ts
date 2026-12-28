@@ -1090,6 +1090,55 @@ describe('readConfigs (IndexedDB connection)', () => {
   });
 });
 
+describe('isLinkedFolderBookmark (asked before a folder grant is given back)', () => {
+  // The automated backup gives the access to its previous folder back to the
+  // system when the user picks another one. On Android a linked sync folder on
+  // the same tree lives on that very grant.
+  it('finds a linked folder reached through the same native bookmark', async () => {
+    seedConfig({ id: 'a', handle: { bookmark: 'content://tree/docs', name: 'Docs' } });
+    seedConfig({ id: 'b', handle: { bookmark: 'content://tree/other', name: 'Other' } });
+    const svc = await loadService();
+
+    await expect(svc.isLinkedFolderBookmark('content://tree/docs')).resolves.toBe(true);
+    await expect(svc.isLinkedFolderBookmark('content://tree/backups')).resolves.toBe(false);
+  });
+
+  it('is false with no linked folders and for web directory handles', async () => {
+    const svc = await loadService();
+    await expect(svc.isLinkedFolderBookmark('content://tree/docs')).resolves.toBe(false);
+
+    seedConfig({ id: 'a', handle: fakeDir('docs', []) });
+    await expect(svc.isLinkedFolderBookmark('content://tree/docs')).resolves.toBe(false);
+  });
+
+  it('reconnects a dropped connection before looking', async () => {
+    seedConfig({ id: 'a', handle: { bookmark: 'content://tree/docs', name: 'Docs' } });
+    dbInitialized = false;
+    const svc = await loadService();
+
+    await expect(svc.isLinkedFolderBookmark('content://tree/docs')).resolves.toBe(true);
+    expect(reconnectSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects when the configs cannot be read: "could not look" is not "not linked"', async () => {
+    getAllSpy.mockRejectedValueOnce(new Error('IDB closed'));
+    const svc = await loadService();
+
+    await expect(svc.isLinkedFolderBookmark('content://tree/docs')).rejects.toThrow('IDB closed');
+  });
+
+  it('rejects when the database stays closed (its store would answer with an empty list)', async () => {
+    seedConfig({ id: 'a', handle: { bookmark: 'content://tree/docs', name: 'Docs' } });
+    dbInitialized = false;
+    reconnectSpy.mockImplementationOnce(async () => ({}));
+    const svc = await loadService();
+    getAllSpy.mockClear();
+
+    await expect(svc.isLinkedFolderBookmark('content://tree/docs')).rejects.toThrow();
+    expect(getAllSpy).not.toHaveBeenCalled();
+  });
+});
+
 describe('initFolderSync', () => {
   it('wires the triggers without projecting the status store', async () => {
     // The root layout wires the triggers before IndexedDB is guaranteed open;

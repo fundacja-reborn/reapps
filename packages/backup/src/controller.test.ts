@@ -319,6 +319,77 @@ describe('backUpNow', () => {
   });
 });
 
+describe('pickFolder', () => {
+  it('asks for a writable folder and remembers it, keeping the rest of the config', async () => {
+    const t = setup();
+    await expect(t.controller.pickFolder()).resolves.toEqual({ bookmark: 'new-uri', name: 'New' });
+    expect(t.folder.pickDirectory).toHaveBeenCalledWith({ write: true });
+    expect(t.prefs.loadConfig()).toMatchObject({
+      enabled: true,
+      folderBookmark: 'new-uri',
+      folderName: 'New'
+    });
+    // Picking is not a backup.
+    expect(t.files.size).toBe(0);
+  });
+
+  it('gives the access to the previous folder back, after the new one is stored', async () => {
+    const t = setup();
+    let storedAtRelease: string | undefined;
+    t.folder.releaseDirectory.mockImplementationOnce(async () => {
+      storedAtRelease = t.prefs.loadConfig().folderBookmark;
+    });
+    await t.controller.pickFolder();
+    expect(t.folder.releaseDirectory).toHaveBeenCalledTimes(1);
+    expect(t.folder.releaseDirectory).toHaveBeenCalledWith({ bookmark: 'tree-uri', write: true });
+    expect(storedAtRelease).toBe('new-uri');
+  });
+
+  it('keeps the access when the same folder is picked again', async () => {
+    const t = setup();
+    // Android: the same folder comes back as the same tree Uri, and that is
+    // the grant the pick has just renewed.
+    t.folder.pickDirectory.mockResolvedValueOnce({ bookmark: 'tree-uri', name: 'Backups' });
+    await expect(t.controller.pickFolder()).resolves.toEqual({
+      bookmark: 'tree-uri',
+      name: 'Backups'
+    });
+    expect(t.folder.releaseDirectory).not.toHaveBeenCalled();
+  });
+
+  it('releases nothing on the first pick', async () => {
+    const t = setup({ folderBookmark: null });
+    await t.controller.pickFolder();
+    expect(t.folder.releaseDirectory).not.toHaveBeenCalled();
+    expect(t.prefs.loadConfig().folderBookmark).toBe('new-uri');
+  });
+
+  it('keeps the access to a folder another part of the app still uses', async () => {
+    const t = setup();
+    t.deps.isFolderInUse = vi.fn(async (bookmark: string) => bookmark === 'tree-uri');
+    await t.controller.pickFolder();
+    expect(t.deps.isFolderInUse).toHaveBeenCalledWith('tree-uri');
+    expect(t.folder.releaseDirectory).not.toHaveBeenCalled();
+    expect(t.prefs.loadConfig().folderBookmark).toBe('new-uri');
+  });
+
+  it('keeps the new folder when the release fails', async () => {
+    const t = setup();
+    t.folder.releaseDirectory.mockRejectedValueOnce(new Error('RELEASE_FAILED'));
+    await expect(t.controller.pickFolder()).resolves.toEqual({ bookmark: 'new-uri', name: 'New' });
+    expect(t.prefs.loadConfig().folderBookmark).toBe('new-uri');
+    expect(t.logger.warn).toHaveBeenCalled();
+  });
+
+  it('changes and releases nothing when the dialog is cancelled', async () => {
+    const t = setup();
+    t.folder.pickDirectory.mockResolvedValueOnce({ cancelled: true } as never);
+    await expect(t.controller.pickFolder()).resolves.toBeNull();
+    expect(t.prefs.loadConfig().folderBookmark).toBe('tree-uri');
+    expect(t.folder.releaseDirectory).not.toHaveBeenCalled();
+  });
+});
+
 describe('pickFolderAndBackUp', () => {
   it('asks for a writable folder, remembers it and backs up into it', async () => {
     const t = setup();
@@ -330,6 +401,8 @@ describe('pickFolderAndBackUp', () => {
     expect(t.folder.writeFile).toHaveBeenCalledWith(
       expect.objectContaining({ bookmark: 'new-uri' })
     );
+    // The folder that stopped working goes back to the system.
+    expect(t.folder.releaseDirectory).toHaveBeenCalledWith({ bookmark: 'tree-uri', write: true });
   });
 
   it('changes nothing when the dialog is cancelled', async () => {

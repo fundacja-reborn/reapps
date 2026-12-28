@@ -44,6 +44,10 @@ function createController(): AutoBackupController {
     // FolderFs bridges runs before the first backup (they throw on web by
     // construction).
     folder: lazyFolderAccess(() => import('$lib/utils/native-folder-fs')),
+    // Android: a linked sync folder on the same tree shares one persisted
+    // grant with the backup folder, so that grant must not be given back.
+    isFolderInUse: async (bookmark) =>
+      (await import('$lib/services/folder-sync.service')).isLinkedFolderBookmark(bookmark),
     vault: {
       save: async (phrase) => (await import('./recovery-phrase-vault')).saveRecoveryPhrase(phrase),
       load: async () => (await import('./recovery-phrase-vault')).loadRecoveryPhrase(),
@@ -88,6 +92,17 @@ export async function runNotesAutoBackupIfDue(
 export function backUpNow(): Promise<AutoBackupOutcome> {
   if (!controller) return Promise.resolve({ status: 'skipped', reason: 'no-destination' });
   return controller.backUpNow();
+}
+
+/**
+ * Pick the backup folder in the system dialog and remember it (Settings). The
+ * access to the folder used until now goes back to the system, unless a
+ * linked sync folder still needs it. Null when the user cancels the dialog;
+ * rejects when the system gave no access to the picked folder.
+ */
+export async function pickBackupFolder(): Promise<{ bookmark: string; name: string } | null> {
+  if (!controller) return null;
+  return controller.pickFolder();
 }
 
 /**
