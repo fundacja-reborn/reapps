@@ -24,6 +24,17 @@
     showThemeSwitcher?: boolean;
     themeStorageKey?: string;
   } = $props();
+
+  // Top and bottom padding of the page. With the switchers shown it is their
+  // top edge plus their height and a gap, so the content stays clear of them:
+  // in a viewport shorter than the content (soft keyboard open, a long form)
+  // the content starts at the top edge, where the logo ran into the switchers
+  // under py-8. The same value at the bottom keeps a short card centred.
+  const blockPadding = $derived(
+    showLocaleSwitcher || showThemeSwitcher
+      ? 'py-[calc(max(1rem,env(safe-area-inset-top,0px))+2.5rem)]'
+      : 'py-8'
+  );
 </script>
 
 <!-- height/min-height subtract --rn-keyboard-inset (set on :root by the app
@@ -33,7 +44,7 @@
      letting a tall form scroll its focused input into view. -->
 <div class="relative h-[calc(100dvh-var(--rn-keyboard-inset,0px))] overflow-y-auto">
   <div
-    class="min-h-[calc(100dvh-var(--rn-keyboard-inset,0px))] flex items-center justify-center px-4 sm:px-6 lg:px-8 py-8 relative"
+    class="min-h-[calc(100dvh-var(--rn-keyboard-inset,0px))] flex items-center justify-center px-4 sm:px-6 lg:px-8 relative {blockPadding}"
   >
     {#if showLocaleSwitcher || showThemeSwitcher}
       <!-- top: max() keeps the switchers below the iOS notch/Dynamic Island (env() is 0 elsewhere) -->
