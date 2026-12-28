@@ -92,7 +92,7 @@ tag:work (is:starred OR modified:<7d)         # work items, either starred OR re
 (tag:reading AND has:link) OR is:starred      # reading items with a link, or anything starred
 ```
 
-Empty groups `()` are ignored. Redundant nesting like `((cat))` collapses naturally.
+Empty groups `()` are ignored wherever they stand: `() OR cat` is the same as `cat`, and `cat -()` is the same as `cat`. Redundant nesting like `((cat))` collapses naturally.
 
 ### Negating a group with `-(...)`
 
@@ -105,6 +105,8 @@ list:Work -(is:completed AND -has:link)   # tasks on the Work list, except the
 ```
 
 This is distinct from leaf-level negation (`-tag:archived`, `-mouse`), which negates a single operator or word.
+
+The minus has to touch the parenthesis, just as it has to touch a word: `cat -(dog)` excludes, `cat - (dog)` does not (a minus on its own is searched for as a character).
 
 ### Quoted boolean tokens
 

@@ -41,7 +41,14 @@ const KNOWN_KEYS = new Set([
  * are preserved as plain characters.
  */
 type Token =
-  | { kind: 'WORD'; text: string; unquotedColonIdx: number; leadingDash: boolean }
+  | {
+      kind: 'WORD';
+      text: string;
+      unquotedColonIdx: number;
+      leadingDash: boolean;
+      /** The token is followed by `(` with nothing in between, as in `-(...)`. */
+      beforeGroup: boolean;
+    }
   | { kind: 'OR' }
   | { kind: 'AND' }
   | { kind: 'LPAREN' }
@@ -114,21 +121,30 @@ class Parser {
     return this.tokens[this.pos++] ?? null;
   }
 
-  /** expr := or_expr */
-  parseExpr(): Node {
+  /**
+   * expr := or_expr
+   *
+   * `null` means "nothing here": the expression was made of empty groups
+   * only. An empty group is ignored wherever it stands, so it drops out of
+   * its parent instead of becoming a constant - as a constant it made
+   * `() OR cat` match everything and `-()` match nothing.
+   */
+  parseExpr(): Node | null {
     return this.parseOr();
   }
 
   /** or_expr := and_expr ('OR' and_expr)* */
-  private parseOr(): Node {
+  private parseOr(): Node | null {
+    const operands: Node[] = [];
     const first = this.parseAnd();
-    const operands: Node[] = [first];
+    if (first) operands.push(first);
     while (this.peek()?.kind === 'OR') {
       this.advance();
       const next = this.parseAnd();
-      operands.push(next);
+      if (next) operands.push(next);
     }
-    if (operands.length === 1) return first;
+    if (operands.length === 0) return null;
+    if (operands.length === 1) return operands[0];
     return { kind: 'or', children: operands };
   }
 
@@ -142,27 +158,32 @@ class Parser {
    * behaves). Leading `AND` likewise throws because parseAnd starts with
    * parsePrimary, which doesn't accept an AND token.
    */
-  private parseAnd(): Node {
+  private parseAnd(): Node | null {
+    const operands: Node[] = [];
     const first = this.parsePrimary();
-    const operands: Node[] = [first];
+    if (first) operands.push(first);
     while (true) {
       const t = this.peek();
       if (t === null) break;
       if (t.kind === 'OR' || t.kind === 'RPAREN') break;
       if (t.kind === 'AND') this.advance(); // optional infix AND
-      operands.push(this.parsePrimary());
+      const next = this.parsePrimary();
+      if (next) operands.push(next);
     }
-    if (operands.length === 1) return first;
+    if (operands.length === 0) return null;
+    if (operands.length === 1) return operands[0];
     return { kind: 'and', children: operands };
   }
 
   /**
    * primary := '(' expr ')' | '-' '(' expr ')' | '-' atom | atom
    *
-   * A bare `-` followed by `(` becomes Not(group). A `-` followed by anything
+   * A bare `-` that touches `(` becomes Not(group). A `-` followed by anything
    * else is part of an atom (negation lives on the leaf), handled by parseAtom.
+   * A `-` separated from the group by a space is a word, as it is before any
+   * other term: `cat - (dog)` does not exclude dogs, `cat -(dog)` does.
    */
-  private parsePrimary(): Node {
+  private parsePrimary(): Node | null {
     const t = this.peek();
     if (t === null) throw new ParseError('expected primary, got end of input');
 
@@ -173,6 +194,7 @@ class Parser {
       t.kind === 'WORD' &&
       t.text === '-' &&
       t.leadingDash &&
+      t.beforeGroup &&
       this.tokens[this.pos + 1]?.kind === 'LPAREN'
     ) {
       this.advance(); // consume the `-`
@@ -188,22 +210,23 @@ class Parser {
   }
 
   /** Consume `(` expr `)` (or after `-` already consumed). */
-  private parseGroup(negated: boolean): Node {
+  private parseGroup(negated: boolean): Node | null {
     const open = this.advance();
     if (open?.kind !== 'LPAREN') throw new ParseError('expected `(`');
 
-    // Empty `()` would make parseAnd() throw; intercept it as a no-op group
-    // that drops out of its parent (handled by simplification at the caller).
+    // Empty `()` would make parseAnd() throw; intercept it. It is ignored,
+    // negated or not: there is nothing to exclude in `-()`.
     if (this.peek()?.kind === 'RPAREN') {
       this.advance();
-      const empty: Node = { kind: 'and', children: [] }; // TRUE sentinel
-      return negated ? { kind: 'not', child: empty } : empty;
+      return null;
     }
 
     const inner = this.parseExpr();
     const close = this.advance();
     if (close?.kind !== 'RPAREN') throw new ParseError('expected `)`');
 
+    // `(())` and `-(())`: a group of empty groups is empty too.
+    if (inner === null) return null;
     return negated ? { kind: 'not', child: inner } : inner;
   }
 }
@@ -387,7 +410,14 @@ function tokenize(input: string): Token[] {
       continue;
     }
 
-    tokens.push({ kind: 'WORD', text, unquotedColonIdx, leadingDash });
+    tokens.push({
+      kind: 'WORD',
+      text,
+      unquotedColonIdx,
+      leadingDash,
+      // The scan stopped on the character that ended the token.
+      beforeGroup: input[i] === '('
+    });
   }
   return tokens;
 }

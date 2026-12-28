@@ -361,24 +361,52 @@ describe('parseQuery - Tier 2 grouping', () => {
     expect(parseQuery('((cat))')).toEqual({ root: text('cat') });
   });
 
-  it('empty group `()` is dropped (TRUE) - only-empty-group becomes empty AST', () => {
-    // `()` → TRUE sentinel `{ kind: 'and', children: [] }` at root.
-    // Practically equivalent to empty input from the evaluator's perspective.
-    expect(parseQuery('()')).toEqual({ root: and() });
+  it('a query of empty groups only is an empty query', () => {
+    expect(parseQuery('()')).toEqual({ root: null });
+    expect(parseQuery('() ()')).toEqual({ root: null });
+    expect(parseQuery('(())')).toEqual({ root: null });
+    expect(parseQuery('() OR ()')).toEqual({ root: null });
   });
 
-  it('empty group inside an AND drops out of the parent', () => {
-    // `() cat` → AND(TRUE, cat). The lite-AST builder simplifies this; for
-    // the parser we just preserve the structure.
-    const ast = parseQuery('() cat');
-    if (ast.root?.kind !== 'and') throw new Error('expected and');
-    expect(ast.root.children).toHaveLength(2);
-    expect(ast.root.children[1]).toEqual(text('cat'));
+  it('an empty group drops out of an AND', () => {
+    expect(parseQuery('() cat')).toEqual({ root: text('cat') });
+    expect(parseQuery('cat () dog')).toEqual({ root: and(text('cat'), text('dog')) });
+  });
+
+  it('an empty group drops out of an OR instead of matching everything', () => {
+    // As a constant TRUE it turned `() OR cat` into "everything".
+    expect(parseQuery('() OR cat')).toEqual({ root: text('cat') });
+    expect(parseQuery('cat OR ()')).toEqual({ root: text('cat') });
+    expect(parseQuery('cat OR () OR dog')).toEqual({ root: or(text('cat'), text('dog')) });
+    expect(parseQuery('tag:work (() OR is:starred)')).toEqual({
+      root: and(tag('work'), is('starred'))
+    });
+  });
+
+  it('a negated empty group is ignored instead of matching nothing', () => {
+    // As NOT(TRUE) it turned `cat -()` into "nothing".
+    expect(parseQuery('-()')).toEqual({ root: null });
+    expect(parseQuery('cat -()')).toEqual({ root: text('cat') });
+    expect(parseQuery('cat -(())')).toEqual({ root: text('cat') });
   });
 
   it('parses negated group', () => {
     expect(parseQuery('-(tag:archived OR is:starred)')).toEqual({
       root: not(or(tag('archived'), is('starred')))
+    });
+  });
+
+  it('negates a group only when the minus touches the parenthesis', () => {
+    expect(parseQuery('cat -(dog)')).toEqual({ root: and(text('cat'), not(text('dog'))) });
+    // A lone minus is a word, before a group as before any other term.
+    expect(parseQuery('cat - (dog)')).toEqual({
+      root: and(text('cat'), text('-'), text('dog'))
+    });
+    expect(parseQuery('cat - dog')).toEqual({
+      root: and(text('cat'), text('-'), text('dog'))
+    });
+    expect(parseQuery('- (tag:archived OR is:starred)')).toEqual({
+      root: and(text('-'), or(tag('archived'), is('starred')))
     });
   });
 

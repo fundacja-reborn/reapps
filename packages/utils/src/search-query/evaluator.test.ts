@@ -749,6 +749,29 @@ describe('evaluate - Tier 2 grouping', () => {
   });
 });
 
+describe('evaluate - empty groups and a lone minus', () => {
+  const cat = makeEntity({ title: 'cat' });
+  const dog = makeEntity({ title: 'dog' });
+
+  it('an empty group next to OR does not match everything', () => {
+    expect(evaluate(parseQuery('() OR cat'), cat, makeCtx())).toBe(true);
+    expect(evaluate(parseQuery('() OR cat'), dog, makeCtx())).toBe(false);
+    expect(evaluate(parseQuery('cat OR ()'), dog, makeCtx())).toBe(false);
+  });
+
+  it('a negated empty group does not match nothing', () => {
+    expect(evaluate(parseQuery('cat -()'), cat, makeCtx())).toBe(true);
+    expect(evaluate(parseQuery('cat -()'), dog, makeCtx())).toBe(false);
+    expect(evaluate(parseQuery('-()'), dog, makeCtx())).toBe(true);
+  });
+
+  it('a minus with a space before a group excludes nothing', () => {
+    const both = makeEntity({ title: 'cat - dog' });
+    expect(evaluate(parseQuery('cat -(dog)'), both, makeCtx())).toBe(false);
+    expect(evaluate(parseQuery('cat - (dog)'), both, makeCtx())).toBe(true);
+  });
+});
+
 describe('AST helpers', () => {
   it('isEmpty detects empty AST', () => {
     expect(isEmpty(parseQuery(''))).toBe(true);
