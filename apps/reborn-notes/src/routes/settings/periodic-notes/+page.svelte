@@ -107,7 +107,7 @@
 </script>
 
 <svelte:head>
-  <title>{$t('notes.periodic.settings.title')} — re/notes</title>
+  <title>{$t('notes.periodic.settings.title')} - re/notes</title>
 </svelte:head>
 
 <SettingsLayout title={$t('notes.periodic.settings.title')} backHref="/settings">

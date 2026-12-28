@@ -405,7 +405,7 @@
 </script>
 
 <svelte:head>
-  <title>{$t('settings_page.export_import.title')} — re/notes</title>
+  <title>{$t('settings_page.export_import.title')} - re/notes</title>
 </svelte:head>
 
 <SettingsLayout title={$t('settings_page.export_import.title')} backHref="/settings">

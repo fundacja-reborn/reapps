@@ -119,7 +119,7 @@
 </script>
 
 <svelte:head>
-  <title>{$t('auth.login.title')} — re/notes</title>
+  <title>{$t('auth.login.title')} - re/notes</title>
 </svelte:head>
 
 {#snippet logoHeader()}
