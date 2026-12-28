@@ -204,7 +204,9 @@ async function readConfigs(): Promise<FolderSyncConfigRecord[]> {
   try {
     if (!isDatabaseInitialized()) await databaseManager.reconnect();
     const all = await folderSyncStore.getAll();
-    return all.sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
+    return all.sort(
+      (a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id)
+    );
   } catch (e: unknown) {
     logger.warn('Failed to read folder sync configs', e);
     return [];
@@ -476,7 +478,8 @@ export async function addLinkedFolder(
 }
 
 export type UpdateFolderSyncOutcome =
-  { ok: true } | { ok: false; error: 'name-empty' | 'name-invalid' | 'name-taken' | 'name-cycle' };
+  | { ok: true }
+  | { ok: false; error: 'name-empty' | 'name-invalid' | 'name-taken' | 'name-cycle' };
 
 /**
  * Edit a linked folder's two user-facing names.

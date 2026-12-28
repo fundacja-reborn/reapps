@@ -150,9 +150,7 @@ vi.mock('./export-import.service', () => ({
         errors: [],
         // Mirror the real importer: each input path resolves to a note id. A
         // deterministic id per path lets tests assert the persisted manifest.
-        pathToNoteId: Object.fromEntries(
-          entries.map((e) => [e.relativePath, `note:${e.relativePath}`])
-        )
+        pathToNoteId: Object.fromEntries(entries.map((e) => [e.relativePath, `note:${e.relativePath}`]))
       };
     }
   )
@@ -704,7 +702,10 @@ describe('addLinkedFolder', () => {
   it('rejects a destination containing a backslash (a forward slash now nests)', async () => {
     const svc = await loadService();
     expect(
-      await svc.addLinkedFolder(fakeDir('docs', []) as unknown as FileSystemDirectoryHandle, 'a\\b')
+      await svc.addLinkedFolder(
+        fakeDir('docs', []) as unknown as FileSystemDirectoryHandle,
+        'a\\b'
+      )
     ).toEqual({ ok: false, error: 'name-invalid' });
     expect(rows).toHaveLength(0);
   });
