@@ -481,6 +481,11 @@
 								{/if}
 							</button>
 						</div>
+						<!-- An automatic backup has no export password: its key is the
+						     recovery phrase, which the import accepts in this field. -->
+						<p class="text-xs text-muted-foreground">
+							{$t('settings.import_export.import_encrypted_phrase_hint')}
+						</p>
 						<div class="flex gap-2">
 							<Button type="submit" size="sm" disabled={isImporting || !importPassword}>
 								{isImporting

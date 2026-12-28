@@ -326,6 +326,7 @@
     "portable_encrypt_button": "Encrypt & download",
     "portable_encrypting": "Encrypting...",
     "import_encrypted_prompt": "This backup is password-protected. Enter the password used during export:",
+    "import_encrypted_phrase_hint": "If this is an automatic backup, enter your 12-word recovery phrase for re/task here.",
     "import_portable_additive_note": "This adds a fresh copy to your account. Importing the same backup again creates duplicates rather than updating a previous import.",
     "import_password_placeholder": "Backup password",
     "import_decrypt_button": "Decrypt & import",

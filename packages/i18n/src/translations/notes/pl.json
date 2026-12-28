@@ -1273,6 +1273,7 @@
       "import_backup_desc": "Przywróć z pliku kopii zapasowej JSON",
       "import_json": "Importuj JSON",
       "encrypted_prompt": "{name} jest zaszyfrowany. Wprowadź hasło użyte podczas eksportu:",
+      "encrypted_prompt_phrase_hint": "Jeśli to kopia automatyczna, wprowadź tutaj 12-wyrazową frazę odzyskiwania re/notes.",
       "import_portable_additive_note": "To doda nową kopię do Twojego konta. Ponowny import tego samego pliku utworzy duplikaty zamiast zaktualizować wcześniejszy import.",
       "import_cross_account_error": "Ten zaszyfrowany backup pochodzi z innego konta, więc nie można go tu odczytać. Aby przenieść notatki między kontami, użyj opcji „Przenośna kopia zaszyfrowana” (chronionej hasłem).",
       "import_file_too_large": "Plik backupu ({size} MB) przekracza limit {limit} MB.",
