@@ -17,6 +17,7 @@ import {
 	type TaskSortField
 } from '$lib/services/task-title-index.svelte';
 import { taskSortStore, type TaskSortOption } from '$lib/stores/task-sort.store';
+import { dueTimeLocal } from '$lib/utils/due-day';
 
 // ── Bridge: TaskIndex ($state) → Svelte stores (writable) ───────
 
@@ -67,8 +68,8 @@ export function sortTasks(
 				if (!a.due_date && !b.due_date) return a.position - b.position;
 				if (!a.due_date) return 1;
 				if (!b.due_date) return -1;
-				const dateA = new Date(a.due_date).getTime();
-				const dateB = new Date(b.due_date).getTime();
+				const dateA = dueTimeLocal(a.due_date, a.has_time);
+				const dateB = dueTimeLocal(b.due_date, b.has_time);
 				return direction === 'asc' ? dateA - dateB : dateB - dateA;
 			});
 			break;

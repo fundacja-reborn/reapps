@@ -1,5 +1,6 @@
 import { formatDateTime, formatTimeOfDay, intlLocale } from '@reborn/i18n/config';
 import { formatDateWithSetting } from '@reborn/utils';
+import { dueDateLocal } from '$lib/utils/due-day';
 
 export interface DueDateFormatResult {
 	text: string;
@@ -124,7 +125,8 @@ export function formatDueDate(
 ): DueDateFormatResult | null {
 	if (!dateString) return null;
 
-	const date = new Date(dateString);
+	// Without a time the due date is a calendar day (see `due-day.ts`), not the stored moment.
+	const date = dueDateLocal(dateString, hasTime);
 	const now = new Date();
 	const daysFromToday = getDaysFromToday(date);
 

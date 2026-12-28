@@ -20,6 +20,7 @@
 	import { dateFormat, timeFormat, currentLanguage, weekStartsOn } from '$lib/stores/app-settings.store';
 	import { formatSettingsDateTime } from '$lib/services/task-formatting.service';
 	import { suggestedTaskTime } from '$lib/utils/suggested-time';
+	import { dateOnlyDueDate, dueDateLocal } from '$lib/utils/due-day';
 	import { 
 		type DateValue, 
 		getLocalTimeZone,
@@ -96,7 +97,10 @@
 		
 		if (value) {
 			try {
-				const date = new Date(value);
+				// Without a time the value is a calendar day stored as midnight UTC:
+				// read with the local clock it is the day before west of UTC, and
+				// saving the picker again moved the task one more day back.
+				const date = dueDateLocal(value, hasTime);
 				calendarValue = new CalendarDate(
 					date.getFullYear(),
 					date.getMonth() + 1,
@@ -152,13 +156,7 @@
 				jsDate.setHours(timeValue.hour, timeValue.minute, 0, 0);
 				newValue = jsDate.toISOString();
 			} else {
-				const utcDate = new Date(Date.UTC(
-					jsDate.getFullYear(),
-					jsDate.getMonth(),
-					jsDate.getDate(),
-					0, 0, 0, 0
-				));
-				newValue = utcDate.toISOString();
+				newValue = dateOnlyDueDate(jsDate);
 			}
 
 			value = newValue;

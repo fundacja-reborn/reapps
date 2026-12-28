@@ -10,6 +10,7 @@
  *
  * Consumers: decrypted-tasks.store, decrypted-trash.store, SidebarTaskList, SearchService.
  */
+import { dueDayBounds, dueInSection, dueTimeLocal } from '$lib/utils/due-day';
 import { taskStore } from '@reborn/storage';
 import { cryptoManager } from '@reborn/crypto';
 import type { TaskEncryptedBooleans, TaskSensitiveMetadata } from '@reborn/types';
@@ -420,39 +421,15 @@ class TaskIndex {
 		}
 
 		// section-based date filters
-		if (section) {
-			/* eslint-disable svelte/prefer-svelte-reactivity -- local date calculations, not reactive state */
-			const now = new Date();
-			const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-			const tomorrowStart = new Date(todayStart);
-			tomorrowStart.setDate(tomorrowStart.getDate() + 1);
-			/* eslint-enable svelte/prefer-svelte-reactivity */
-
-			switch (section) {
-				case 'today':
-					entries = entries.filter(([, e]) => {
-						if (!e.dueDate || e.isCompleted) return false;
-						const d = new Date(e.dueDate);
-						return d >= todayStart && d < tomorrowStart;
-					});
-					break;
-				case 'overdue':
-					entries = entries.filter(([, e]) => {
-						if (!e.dueDate || e.isCompleted) return false;
-						return new Date(e.dueDate) < todayStart;
-					});
-					break;
-				case 'upcoming':
-					entries = entries.filter(([, e]) => {
-						if (!e.dueDate || e.isCompleted) return false;
-						return new Date(e.dueDate) >= todayStart;
-					});
-					break;
-				case 'no_date':
-					entries = entries.filter(([, e]) => !e.dueDate && !e.isCompleted);
-					break;
-				// 'all' - no additional filter
-			}
+		if (section === 'no_date') {
+			entries = entries.filter(([, e]) => !e.dueDate && !e.isCompleted);
+		} else if (section === 'today' || section === 'overdue' || section === 'upcoming') {
+			// A due date without a time is a calendar day: `dueInSection` reads it that way.
+			const bounds = dueDayBounds();
+			entries = entries.filter(
+				([, e]) =>
+					!!e.dueDate && !e.isCompleted && dueInSection(section, e.dueDate, e.hasTime, bounds)
+			);
 		}
 
 		// completed filter
@@ -489,8 +466,8 @@ class TaskIndex {
 					if (!a[1].dueDate && !b[1].dueDate) return a[1].position - b[1].position;
 					if (!a[1].dueDate) return 1;
 					if (!b[1].dueDate) return -1;
-					const dateA = new Date(a[1].dueDate).getTime();
-					const dateB = new Date(b[1].dueDate).getTime();
+					const dateA = dueTimeLocal(a[1].dueDate, a[1].hasTime);
+					const dateB = dueTimeLocal(b[1].dueDate, b[1].hasTime);
 					return dir * (dateA - dateB);
 				}
 
@@ -582,38 +559,15 @@ class TaskIndex {
 			entries = entries.filter(([, e]) => e.listId === listId);
 		}
 
-		if (section) {
-			/* eslint-disable svelte/prefer-svelte-reactivity -- local date calculations, not reactive state */
-			const now = new Date();
-			const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-			const tomorrowStart = new Date(todayStart);
-			tomorrowStart.setDate(tomorrowStart.getDate() + 1);
-			/* eslint-enable svelte/prefer-svelte-reactivity */
-
-			switch (section) {
-				case 'today':
-					entries = entries.filter(([, e]) => {
-						if (!e.dueDate || e.isCompleted) return false;
-						const d = new Date(e.dueDate);
-						return d >= todayStart && d < tomorrowStart;
-					});
-					break;
-				case 'overdue':
-					entries = entries.filter(([, e]) => {
-						if (!e.dueDate || e.isCompleted) return false;
-						return new Date(e.dueDate) < todayStart;
-					});
-					break;
-				case 'upcoming':
-					entries = entries.filter(([, e]) => {
-						if (!e.dueDate || e.isCompleted) return false;
-						return new Date(e.dueDate) >= todayStart;
-					});
-					break;
-				case 'no_date':
-					entries = entries.filter(([, e]) => !e.dueDate && !e.isCompleted);
-					break;
-			}
+		if (section === 'no_date') {
+			entries = entries.filter(([, e]) => !e.dueDate && !e.isCompleted);
+		} else if (section === 'today' || section === 'overdue' || section === 'upcoming') {
+			// A due date without a time is a calendar day: `dueInSection` reads it that way.
+			const bounds = dueDayBounds();
+			entries = entries.filter(
+				([, e]) =>
+					!!e.dueDate && !e.isCompleted && dueInSection(section, e.dueDate, e.hasTime, bounds)
+			);
 		}
 
 		if (completed !== undefined) {
@@ -642,8 +596,8 @@ class TaskIndex {
 					if (!a[1].dueDate && !b[1].dueDate) return a[1].position - b[1].position;
 					if (!a[1].dueDate) return 1;
 					if (!b[1].dueDate) return -1;
-					const dateA = new Date(a[1].dueDate).getTime();
-					const dateB = new Date(b[1].dueDate).getTime();
+					const dateA = dueTimeLocal(a[1].dueDate, a[1].hasTime);
+					const dateB = dueTimeLocal(b[1].dueDate, b[1].hasTime);
 					return dir * (dateA - dateB);
 				}
 

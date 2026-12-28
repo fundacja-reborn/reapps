@@ -12,6 +12,8 @@
 	import { goto } from '$lib/utils/navigation';
 	import { CheckCircle2, Circle, Clock } from '@lucide/svelte';
 	import { recurrenceService } from '$lib/services/recurrence.service';
+	import { taskIndex } from '$lib/services/task-title-index.svelte';
+	import { dueDateLocal } from '$lib/utils/due-day';
 	import { cn } from '@reborn/ui';
 
 	let {
@@ -51,9 +53,11 @@
 		}
 	}
 
-	function formatDate(dateString: string | null | undefined): string {
-		if (!dateString) return '-';
-		return formatDateWithSetting(new Date(dateString), $dateFormat);
+	function formatDate(item: InstanceItem): string {
+		if (!item.due_date) return '-';
+		// The day of an occurrence without a time is in the UTC fields (see `due-day.ts`).
+		const hasTime = taskIndex.get(item.id)?.hasTime ?? false;
+		return formatDateWithSetting(dueDateLocal(item.due_date, hasTime), $dateFormat);
 	}
 
 	async function handleNavigate(id: string) {
@@ -96,7 +100,7 @@
 								{:else}
 									<Circle class="h-4 w-4 shrink-0 text-muted-foreground" />
 								{/if}
-								<span class="flex-1 truncate">{formatDate(item.due_date)}</span>
+								<span class="flex-1 truncate">{formatDate(item)}</span>
 								{#if isCurrent}
 									<span class="text-xs text-muted-foreground shrink-0">
 										{$t('task.recurring_instance.history_current')}
