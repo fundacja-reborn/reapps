@@ -15,3 +15,5 @@ export { parseQuery } from './parser';
 export type { EvaluateOptions, SearchContext, SearchEntity } from './evaluator';
 export { emptySearchContext, evaluate } from './evaluator';
 export { buildLiteAst } from './lite-ast';
+export type { CaretToken } from './completion';
+export { quoteOperatorValue, replaceCaretToken, tokenAtCaret } from './completion';

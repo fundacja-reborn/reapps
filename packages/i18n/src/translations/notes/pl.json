@@ -645,6 +645,34 @@
       "tags": "Tagi"
     }
   },
+  "search_suggest": {
+    "options_title": "Opcje wyszukiwania",
+    "exclude_title": "Wyklucz",
+    "tip": "Wykluczaj minusem: {exclude}. Jedno z dwóch: {either}.",
+    "reference": "Wszystkie operatory",
+    "op": {
+      "tag": "Notatki z tagiem",
+      "folder": "Notatki w folderze i jego podfolderach",
+      "is_starred": "Notatki z gwiazdką",
+      "is_pinned": "Przypięte notatki",
+      "has_link": "Notatki z linkiem",
+      "no_tag": "Notatki bez tagów",
+      "no_folder": "Notatki poza folderami",
+      "created": "Według daty utworzenia",
+      "modified": "Według daty ostatniej zmiany"
+    },
+    "date": {
+      "today": "Dzisiaj",
+      "yesterday": "Wczoraj",
+      "last_7_days": "Ostatnie 7 dni",
+      "last_30_days": "Ostatnie 30 dni",
+      "older_30_days": "Starsze niż 30 dni",
+      "on_day": "Wybranego dnia",
+      "after_day": "Po wybranym dniu",
+      "before_day": "Przed wybranym dniem",
+      "between_days": "Między dwoma dniami"
+    }
+  },
   "saved_searches": {
     "title": "Zapisane wyszukiwania",
     "save_button": "Zapisz wyszukiwanie",

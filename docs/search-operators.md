@@ -215,6 +215,23 @@ Arabic text is matched on its base letters: tashkeel (short vowels, shadda, suku
 
 ---
 
+## Suggestions in the search box
+
+> **re/notes**
+
+You do not have to remember the syntax. The search box offers it:
+
+- **Search options.** Click into an empty search box, use the options button at its end, or press Arrow Down to see the operators, each with a line on what it finds. In the search view the same list sits under your saved searches. Picking a row puts the operator into the box.
+- **Your tags and folders.** After `tag:` the box lists your tags, after `folder:` your folders with their full path. Keep typing to narrow the list. A name with spaces is quoted for you. In a folder view only its subfolders are listed, because search there covers that folder.
+- **Values.** `is:`, `has:` and `no:` list what they accept. `created:` and `modified:` list `today`, `yesterday`, the usual ranges, and the date formats with today's date filled in as an example to edit.
+- **Excluding.** A minus in front (`-tag:`) gets the same suggestions and stays on the one you pick.
+
+Keyboard: Arrow Down and Arrow Up move through the list, Enter or Tab takes the highlighted row, Escape closes the list and leaves the query alone. Plain words never open the list, so an ordinary search is not interrupted.
+
+The suggestions are built on your device from the tags and folders already decrypted in memory. Nothing is sent to the server, and a suggestion is only text placed in the search box.
+
+---
+
 ## Saved searches (smart folders)
 
 > **re/notes** (re/task follow-up planned)
