@@ -16,6 +16,7 @@
 	import { Select, SelectTrigger, SelectContent, SelectItem } from '@reborn/ui';
 	import type { Section } from '$lib/components/layout/IconNav.svelte';
 	import { gentleScroll } from '$lib/utils/task-row-transition';
+	import { dateOnlyDueDate, startOfLocalDay } from '$lib/utils/due-day';
 
 	const logger = createLogger('QuickAddTask');
 
@@ -97,16 +98,15 @@
 		inputEl?.scrollIntoView({ behavior: gentleScroll(), block: 'nearest' });
 	}
 
+	// "Today" is the day on the user's clock, not the UTC day: west of UTC the
+	// UTC day is already tomorrow in the evening, east of UTC it is still
+	// yesterday just after midnight.
 	function getTodayISO(): string {
-		const now = Date.now();
-		const d = new Date(now - (now % 86400000)); // midnight UTC
-		return d.toISOString();
+		return dateOnlyDueDate(startOfLocalDay(new Date()));
 	}
 
 	function getTomorrowISO(): string {
-		const now = Date.now();
-		const d = new Date(now - (now % 86400000) + 86400000); // tomorrow midnight UTC
-		return d.toISOString();
+		return dateOnlyDueDate(startOfLocalDay(new Date(), 1));
 	}
 
 	function buildTaskData(trimmedTitle: string): Record<string, unknown> {

@@ -81,7 +81,8 @@
 				const year = rule.UNTIL.substring(0, 4);
 				const month = rule.UNTIL.substring(4, 6);
 				const day = rule.UNTIL.substring(6, 8);
-				const date = new Date(`${year}-${month}-${day}`);
+				// A local date: `new Date('YYYY-MM-DD')` is midnight UTC, the day before west of UTC.
+				const date = new Date(Number(year), Number(month) - 1, Number(day));
 				// The end date goes into a sentence built here, so it is isolated in the UI direction.
 				const until = isolateInDirection(formatDateWithSetting(date, $dateFormat), $textDirection);
 				text += ` · ${$t('task.recurrence.until')} ${until}`;
