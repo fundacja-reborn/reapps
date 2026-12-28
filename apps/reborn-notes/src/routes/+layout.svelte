@@ -11,7 +11,7 @@
   import { launchLinkFrom, openShareLink, shareLinkOpening } from '$lib/services/share-link';
   import { base } from '$app/paths';
   import { page } from '$app/stores';
-  import { afterNavigate } from '$app/navigation';
+  import { afterNavigate, onNavigate } from '$app/navigation';
   import { initializeStorage, isDatabaseInitialized } from '@reborn/storage';
   import { cryptoManager } from '@reborn/crypto';
   import { getSettings } from '$lib/utils/app-settings';
@@ -86,6 +86,8 @@
   // What's new dialog: platform drives release-notes filtering; the website
   // changelog (English + /pl only) backs the "Full changelog" link.
   const SITE_URL = (import.meta.env.PUBLIC_SITE_URL as string | undefined) ?? 'https://reapps.eu';
+  /** The document title of every page that does not set one of its own. */
+  const APP_TITLE = 're/notes';
   const changelogHref = $derived(`${SITE_URL}${$locale === 'pl' ? '/pl' : ''}/changelog`);
   let wnPlatform = $state<ReleasePlatform>('web');
   let wnPlatformReady = $state(false);
@@ -357,6 +359,18 @@
   afterNavigate((nav) => {
     if (nav.type === 'enter') return;
     activitySync();
+  });
+
+  // A page that names itself (<svelte:head><title>) leaves its name on the
+  // document when it goes: Svelte sets document.title and puts nothing back, so
+  // the next page without a title of its own kept it, in the tab and in what a
+  // screen reader hears after a navigation ("Automatic backup - re/notes" over the
+  // list). Before the next page is drawn the title goes back to the app's own;
+  // a page with a title sets it again as it mounts. The same page with other
+  // parameters is left alone: it is not mounted again, so nothing would set its
+  // title back.
+  onNavigate((nav) => {
+    if (nav.from?.route.id !== nav.to?.route.id) document.title = APP_TITLE;
   });
 
   onMount(() => {
