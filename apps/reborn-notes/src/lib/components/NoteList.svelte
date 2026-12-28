@@ -9,7 +9,6 @@
     FolderSync,
     RefreshCw,
     Trash2,
-    Search,
     Info,
     X,
     Pin,
@@ -57,6 +56,8 @@
   import NoteActionSheet from './notes/NoteActionSheet.svelte';
   import ShareNoteDialog from './notes/ShareNoteDialog.svelte';
   import NoteListSearchBar from './notes/NoteListSearchBar.svelte';
+  import SearchSuggestionList from './notes/SearchSuggestionList.svelte';
+  import { operatorSuggestions } from '$lib/utils/search-suggestions';
   import NoteListSortMenu from './notes/NoteListSortMenu.svelte';
   import MoveToFolderMenu from './notes/MoveToFolderMenu.svelte';
   import SaveSearchDialog from './notes/SaveSearchDialog.svelte';
@@ -253,6 +254,9 @@
     ]);
 
   let searchInputEl = $state<HTMLInputElement | null>(null);
+  // The search bar component, for putting an operator into the box from the
+  // "Search options" list of the empty search view.
+  let searchBar = $state<ReturnType<typeof NoteListSearchBar> | null>(null);
 
   // Reset search when Rail section changes
   $effect(() => {
@@ -1312,10 +1316,14 @@
   <!-- Search bar. No save affordance in trash or archive: neither bucket has a
        query operator, so a saved view could never reproduce such a result. -->
   <NoteListSearchBar
+    bind:this={searchBar}
     bind:searchInput
     bind:searchInContent
     bind:searchInputEl
     onsavesearch={isTrash || isArchive ? undefined : () => (saveSearchDialogOpen = true)}
+    scopeFolderId={isArchive ? null : (activeFolderId ?? null)}
+    archive={isArchive}
+    optionsInPanel={searchOnly}
   />
 
   <!-- Trash retention notice: trashed notes are auto-purged after 30 days
@@ -1386,11 +1394,19 @@
       {#if $savedSearchesStore.length > 0}
         <SavedSearchList onselect={applySavedSearch} highlightId={justSavedSearchId} />
       {:else}
-        <div class="px-4 py-12 text-center">
-          <Search class="mx-auto mb-3 h-8 w-8 text-muted-foreground/40" />
-          <p class="text-sm text-muted-foreground">{$t('notes.search_hint')}</p>
-        </div>
+        <p class="px-2 pt-3 text-sm text-muted-foreground">{$t('notes.search_hint')}</p>
       {/if}
+      <!-- What the box understands besides plain words. Listed here, not in a
+           menu over the saved searches: the box is focused the moment this
+           view opens. A row puts its operator into the box. -->
+      <div class="py-2">
+        <SearchSuggestionList
+          title={$t('search_suggest.options_title')}
+          items={operatorSuggestions($t)}
+          showGuide
+          onpick={(item) => searchBar?.insertSuggestion(item)}
+        />
+      </div>
     {:else if $notesStore.length === 0}
       {#if (subfolders.length === 0 && !(isArchive && archiveRoots.length > 0)) || searchInput}
         <div class="px-4 py-8 text-center">

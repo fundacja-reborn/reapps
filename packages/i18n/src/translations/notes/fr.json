@@ -645,6 +645,34 @@
       "tags": "Tags"
     }
   },
+  "search_suggest": {
+    "options_title": "Options de recherche",
+    "exclude_title": "Exclure",
+    "tip": "Exclure avec un moins : {exclude}. L'un ou l'autre : {either}.",
+    "reference": "Tous les opérateurs",
+    "op": {
+      "tag": "Notes avec un tag",
+      "folder": "Notes d'un dossier et de ses sous-dossiers",
+      "is_starred": "Notes favorites",
+      "is_pinned": "Notes épinglées",
+      "has_link": "Notes avec un lien",
+      "no_tag": "Notes sans tag",
+      "no_folder": "Notes hors dossier",
+      "created": "Par date de création",
+      "modified": "Par date de dernière modification"
+    },
+    "date": {
+      "today": "Aujourd'hui",
+      "yesterday": "Hier",
+      "last_7_days": "7 derniers jours",
+      "last_30_days": "30 derniers jours",
+      "older_30_days": "Plus de 30 jours",
+      "on_day": "Un jour précis",
+      "after_day": "Après un jour",
+      "before_day": "Avant un jour",
+      "between_days": "Entre deux jours"
+    }
+  },
   "saved_searches": {
     "title": "Recherches enregistrées",
     "save_button": "Enregistrer la recherche",

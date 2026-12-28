@@ -645,6 +645,34 @@
       "tags": "Tags"
     }
   },
+  "search_suggest": {
+    "options_title": "Suchoptionen",
+    "exclude_title": "Ausschließen",
+    "tip": "Mit einem Minus ausschließen: {exclude}. Eines von beiden: {either}.",
+    "reference": "Alle Operatoren",
+    "op": {
+      "tag": "Notizen mit einem Tag",
+      "folder": "Notizen in einem Ordner und seinen Unterordnern",
+      "is_starred": "Notizen mit Stern",
+      "is_pinned": "Angeheftete Notizen",
+      "has_link": "Notizen mit einem Link",
+      "no_tag": "Notizen ohne Tags",
+      "no_folder": "Notizen außerhalb von Ordnern",
+      "created": "Nach Erstellungsdatum",
+      "modified": "Nach Datum der letzten Änderung"
+    },
+    "date": {
+      "today": "Heute",
+      "yesterday": "Gestern",
+      "last_7_days": "Letzte 7 Tage",
+      "last_30_days": "Letzte 30 Tage",
+      "older_30_days": "Älter als 30 Tage",
+      "on_day": "An einem Tag",
+      "after_day": "Nach einem Tag",
+      "before_day": "Vor einem Tag",
+      "between_days": "Zwischen zwei Tagen"
+    }
+  },
   "saved_searches": {
     "title": "Gespeicherte Suchen",
     "save_button": "Suche speichern",
