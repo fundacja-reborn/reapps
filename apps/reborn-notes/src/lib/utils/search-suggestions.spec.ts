@@ -149,6 +149,12 @@ describe('tag names', () => {
     expect(menu?.emptyText).toBe('tags.no_matching');
   });
 
+  it('says there are no tags when there are none to list', () => {
+    const { menu } = menuFor('tag:|', { tags: [] });
+    expect(menu?.items).toEqual([]);
+    expect(menu?.emptyText).toBe('tags.no_tags_yet');
+  });
+
   it('matches while the value is still inside an open quote', () => {
     expect(codes(menuFor('tag:"side pro|').menu)).toEqual(['tag:"side projects"']);
   });
@@ -190,6 +196,16 @@ describe('folder paths', () => {
       'My Projects/Done'
     ]);
     expect(menuFor('folder:|', { scopeFolderId: 'f-inbox' }).menu?.items).toEqual([]);
+  });
+
+  it('says why the list is empty: no folders, no subfolders, or no match', () => {
+    expect(menuFor('folder:|', { folders: [] }).menu?.emptyText).toBe('folders.no_folders_short');
+    expect(menuFor('folder:|', { scopeFolderId: 'f-inbox' }).menu?.emptyText).toBe(
+      'notes.folder_no_subfolders'
+    );
+    expect(menuFor('folder:zzz|', { scopeFolderId: 'f-projects' }).menu?.emptyText).toBe(
+      'notes.folder_no_results'
+    );
   });
 
   it('says so when no folder matches', () => {

@@ -312,7 +312,7 @@
            is ignored until the click has been handled. -->
       <div
         role="presentation"
-        class="absolute inset-x-0 top-full z-40 mt-1 max-h-[min(22rem,45dvh)] overflow-y-auto overscroll-contain rounded-md border bg-popover p-1.5 pt-2 text-popover-foreground shadow-md"
+        class="absolute inset-x-0 top-full z-40 mt-1 max-h-[45dvh] md:max-h-[min(24rem,60dvh)] overflow-y-auto overscroll-contain rounded-md border bg-popover p-1.5 pt-2 text-popover-foreground shadow-md"
         onmousedown={(e) => e.preventDefault()}
         onpointerdown={() => (pressingMenu = true)}
         onpointerup={() => (pressingMenu = false)}

@@ -218,7 +218,8 @@ function tagMenu({ token, tags, t }: SuggestionInput): SuggestionMenu {
     kind: 'tags',
     title: t('tags.title'),
     items,
-    emptyText: t('tags.no_matching')
+    // Nothing typed and still nothing to list: there are no tags at all.
+    emptyText: t(token.typed === '' ? 'tags.no_tags_yet' : 'tags.no_matching')
   };
 }
 
@@ -283,11 +284,12 @@ function folderMenu({ token, folders, scopeFolderId, t }: SuggestionInput): Sugg
         name: row.path
       })
     );
+  const nothingToList = scope === null ? 'folders.no_folders_short' : 'notes.folder_no_subfolders';
   return {
     kind: 'folders',
     title: t('folders.title'),
     items,
-    emptyText: t('notes.folder_no_results')
+    emptyText: t(token.typed === '' ? nothingToList : 'notes.folder_no_results')
   };
 }
 
