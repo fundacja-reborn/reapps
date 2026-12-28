@@ -86,6 +86,12 @@ describe.each(['America/Los_Angeles', 'America/New_York', 'Europe/Warsaw', 'Paci
 			expect(idsOf('upcoming')).toEqual(['day', 'day-after', 'evening']);
 		});
 
+		it('list a task in Overdue once its time has passed, and keep it in Today', () => {
+			vi.setSystemTime(new Date(2026, 11, 30, 19, 0));
+			expect(idsOf('overdue')).toEqual(['day-before', 'evening', 'evening-before']);
+			expect(idsOf('today')).toEqual(['day', 'evening']);
+		});
+
 		it('sort a day without a time before the times of that day', () => {
 			const order = taskIndex
 				.getFiltered({ sortBy: 'due_date', sortDirection: 'asc' })

@@ -45,22 +45,29 @@ export function startOfLocalDay(now: Date, days = 0): Date {
 /** The dated views of the task list. */
 export type DueSection = 'today' | 'overdue' | 'upcoming';
 
-/** The local day boundaries the dated views compare against, taken once per pass. */
+/** The moment and the local day boundaries the dated views compare against, taken once per pass. */
 export interface DueDayBounds {
+	now: number;
 	todayStart: number;
 	tomorrowStart: number;
 }
 
 export function dueDayBounds(now: Date = new Date()): DueDayBounds {
 	return {
+		now: now.getTime(),
 		todayStart: startOfLocalDay(now).getTime(),
 		tomorrowStart: startOfLocalDay(now, 1).getTime()
 	};
 }
 
 /**
- * Whether a due date belongs to a dated view. Today is the whole local day,
- * Overdue is every day before it, Upcoming is today and everything after.
+ * Whether a due date belongs to a dated view. Today is the whole local day and
+ * Upcoming is today and everything after.
+ *
+ * Overdue is what the task row marks as overdue: a day that is over, or a time
+ * that has passed, today included. A task due today at 9:00 is therefore in
+ * Today and, from 9:00, in Overdue as well; a task due today without a time
+ * is overdue only from tomorrow.
  */
 export function dueInSection(
 	section: DueSection,
@@ -73,7 +80,7 @@ export function dueInSection(
 		case 'today':
 			return due >= bounds.todayStart && due < bounds.tomorrowStart;
 		case 'overdue':
-			return due < bounds.todayStart;
+			return hasTime ? due < bounds.now : due < bounds.todayStart;
 		case 'upcoming':
 			return due >= bounds.todayStart;
 	}

@@ -158,6 +158,35 @@ describe('a due date with a time', () => {
 		}
 	});
 
+	it('is overdue once the time has passed, as the row marks it', () => {
+		useTimeZone('Europe/Warsaw', () => new Date(2026, 11, 30, 14, 0));
+		const morning = new Date(2026, 11, 30, 9, 0).toISOString();
+		const evening = new Date(2026, 11, 30, 18, 0).toISOString();
+		const bounds = dueDayBounds();
+
+		// The row: red, with the "time overdue" mark.
+		expect(formatDueDate(morning, true, 'en', t)).toMatchObject({
+			status: 'today',
+			isTimeOverdue: true
+		});
+		// The view and the filter bar agree with the row, and the task stays in Today.
+		expect(dueInSection('overdue', morning, true, bounds)).toBe(true);
+		expect(dueInSection('today', morning, true, bounds)).toBe(true);
+		expect(
+			matchesFilters(listItem({ due_date: morning, has_time: true }), { option: 'overdue' })
+		).toBe(true);
+
+		expect(formatDueDate(evening, true, 'en', t)?.isTimeOverdue).toBe(false);
+		expect(dueInSection('overdue', evening, true, bounds)).toBe(false);
+	});
+
+	it('does not make a day without a time overdue before the day is over', () => {
+		useTimeZone('Europe/Warsaw', () => new Date(2026, 11, 30, 23, 59));
+		expect(dueInSection('overdue', DEC_30, false, dueDayBounds())).toBe(false);
+		useTimeZone('Europe/Warsaw', () => new Date(2026, 11, 31, 0, 0));
+		expect(dueInSection('overdue', DEC_30, false, dueDayBounds())).toBe(true);
+	});
+
 	it('leaves an unreadable value unreadable', () => {
 		expect(Number.isNaN(dueTimeLocal('not a date', false))).toBe(true);
 		expect(Number.isNaN(dueTimeLocal('not a date', true))).toBe(true);
