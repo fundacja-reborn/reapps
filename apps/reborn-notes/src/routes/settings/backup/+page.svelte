@@ -479,8 +479,11 @@
             <p class="text-xs text-muted-foreground">{$t('settings_page.backup.folder_intro')}</p>
             {#if cfg.folderName}
               <div class="flex flex-wrap items-center gap-3">
-                <!-- A path wraps rather than losing its end (the folder's own name). -->
-                <span class="min-w-0 text-sm [overflow-wrap:anywhere]">
+                <!-- The chosen folder reads like the "On-disk directory" line of a
+                     synced folder in re/notes: small and muted under the step's
+                     heading. A path wraps rather than losing its end (the folder's
+                     own name). -->
+                <span class="min-w-0 text-xs text-muted-foreground [overflow-wrap:anywhere]">
                   {$t('settings_page.backup.folder_current', { values: { name: folderShown } })}
                 </span>
                 <button
