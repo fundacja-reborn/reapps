@@ -33,7 +33,7 @@ const and = (...children: Node[]): Node => ({ kind: 'and', children });
 const or = (...children: Node[]): Node => ({ kind: 'or', children });
 const not = (child: Node): Node => ({ kind: 'not', child });
 
-describe('parseQuery — empty and freetext', () => {
+describe('parseQuery - empty and freetext', () => {
   it('returns empty AST for empty input', () => {
     expect(parseQuery('')).toEqual({ root: null });
     expect(parseQuery('   ')).toEqual({ root: null });
@@ -56,7 +56,7 @@ describe('parseQuery — empty and freetext', () => {
   });
 });
 
-describe('parseQuery — operators', () => {
+describe('parseQuery - operators', () => {
   it('parses tag operator', () => {
     expect(parseQuery('tag:work')).toEqual({ root: tag('work') });
   });
@@ -132,7 +132,7 @@ describe('parseQuery — operators', () => {
   });
 
   it('unknown is: flag falls back to plain text (graceful degradation)', () => {
-    // is:trashed was retired — confirm the parser hands it back as a literal
+    // is:trashed was retired - confirm the parser hands it back as a literal
     // substring instead of crashing or silently matching nothing.
     expect(parseQuery('is:trashed')).toEqual({ root: text('is:trashed') });
     expect(parseQuery('-is:trashed')).toEqual({
@@ -141,7 +141,7 @@ describe('parseQuery — operators', () => {
   });
 });
 
-describe('parseQuery — quoted operator values', () => {
+describe('parseQuery - quoted operator values', () => {
   it('allows whitespace inside quoted operator value', () => {
     expect(parseQuery('tag:"work in progress"')).toEqual({
       root: tag('work in progress')
@@ -153,7 +153,7 @@ describe('parseQuery — quoted operator values', () => {
   });
 });
 
-describe('parseQuery — Tier 1.5 freetext negation', () => {
+describe('parseQuery - Tier 1.5 freetext negation', () => {
   it('plain dashed token becomes an exclude', () => {
     expect(parseQuery('-broken')).toEqual({ root: text('broken', true) });
   });
@@ -176,11 +176,26 @@ describe('parseQuery — Tier 1.5 freetext negation', () => {
     });
   });
 
+  it('a dash inside quotes is text, not an exclude', () => {
+    expect(parseQuery('"-5 degrees"')).toEqual({ root: text('-5 degrees') });
+    expect(parseQuery('"-foo"')).toEqual({ root: text('-foo') });
+    expect(parseQuery('cat "-mouse"')).toEqual({ root: and(text('cat'), text('-mouse')) });
+  });
+
+  it('an unquoted dash in front of a quoted dash still excludes', () => {
+    expect(parseQuery('-"-foo"')).toEqual({ root: text('-foo', true) });
+  });
+
+  it('a quoted dash does not negate an operator or a group', () => {
+    expect(parseQuery('"-tag:work"')).toEqual({ root: text('-tag:work') });
+    expect(parseQuery('"-"(cat)')).toEqual({ root: and(text('-'), text('cat')) });
+  });
+
   it('lone dash stays as a freetext include leaf', () => {
     expect(parseQuery('-')).toEqual({ root: text('-') });
   });
 
-  it('only the leading dash is a negator — extra dashes stay literal', () => {
+  it('only the leading dash is a negator - extra dashes stay literal', () => {
     expect(parseQuery('--foo')).toEqual({ root: text('-foo', true) });
   });
 
@@ -193,7 +208,7 @@ describe('parseQuery — Tier 1.5 freetext negation', () => {
   });
 });
 
-describe('parseQuery — graceful degradation (Tier 1)', () => {
+describe('parseQuery - graceful degradation (Tier 1)', () => {
   it('treats unknown operator as freetext', () => {
     expect(parseQuery('foo:bar baz')).toEqual({
       root: and(text('foo:bar'), text('baz'))
@@ -227,7 +242,7 @@ describe('parseQuery — graceful degradation (Tier 1)', () => {
   });
 });
 
-describe('parseQuery — Tier 2 boolean OR', () => {
+describe('parseQuery - Tier 2 boolean OR', () => {
   it('parses uppercase OR between two leaves', () => {
     expect(parseQuery('cat OR mouse')).toEqual({
       root: or(text('cat'), text('mouse'))
@@ -240,7 +255,7 @@ describe('parseQuery — Tier 2 boolean OR', () => {
     });
   });
 
-  it('AND binds tighter than OR — `cat dog OR mouse` is `(cat AND dog) OR mouse`', () => {
+  it('AND binds tighter than OR - `cat dog OR mouse` is `(cat AND dog) OR mouse`', () => {
     expect(parseQuery('cat dog OR mouse')).toEqual({
       root: or(and(text('cat'), text('dog')), text('mouse'))
     });
@@ -261,7 +276,7 @@ describe('parseQuery — Tier 2 boolean OR', () => {
   it('quoted OR is a literal word, not the operator (lowercased like all freetext)', () => {
     // Quoted segments preserve whitespace and disable structural tokenization,
     // but per Tier 1.5 freetext is always lowercased for case-insensitive
-    // matching — so `"OR"` becomes the leaf-text `or`. The point of this case
+    // matching - so `"OR"` becomes the leaf-text `or`. The point of this case
     // is that `OR` does NOT promote to the boolean operator.
     expect(parseQuery('"OR"')).toEqual({ root: text('or') });
   });
@@ -271,13 +286,13 @@ describe('parseQuery — Tier 2 boolean OR', () => {
   });
 });
 
-describe('parseQuery — explicit AND (no-op infix)', () => {
+describe('parseQuery - explicit AND (no-op infix)', () => {
   it('explicit `cat AND dog` parses identically to implicit `cat dog`', () => {
     expect(parseQuery('cat AND dog')).toEqual(parseQuery('cat dog'));
     expect(parseQuery('cat AND dog')).toEqual({ root: and(text('cat'), text('dog')) });
   });
 
-  it('AND is consumed inside a group — `(ale AND jaki)` matches both words only', () => {
+  it('AND is consumed inside a group - `(ale AND jaki)` matches both words only', () => {
     // Regression: before AND was a token, this AST was AND(ale, "and", jaki)
     // which required the literal substring "and" in the searched fields.
     expect(parseQuery('(ale AND jaki)')).toEqual({
@@ -305,7 +320,7 @@ describe('parseQuery — explicit AND (no-op infix)', () => {
     expect(parseQuery('tag:AND')).toEqual({ root: tag('and') });
   });
 
-  it('mixes AND and OR — AND still binds tighter than OR', () => {
+  it('mixes AND and OR - AND still binds tighter than OR', () => {
     // `cat AND dog OR mouse` ≡ `(cat AND dog) OR mouse`
     expect(parseQuery('cat AND dog OR mouse')).toEqual({
       root: or(and(text('cat'), text('dog')), text('mouse'))
@@ -325,7 +340,7 @@ describe('parseQuery — explicit AND (no-op infix)', () => {
   });
 });
 
-describe('parseQuery — Tier 2 grouping', () => {
+describe('parseQuery - Tier 2 grouping', () => {
   it('parses simple parenthesized group', () => {
     expect(parseQuery('(cat dog) OR chicken')).toEqual({
       root: or(and(text('cat'), text('dog')), text('chicken'))
@@ -346,7 +361,7 @@ describe('parseQuery — Tier 2 grouping', () => {
     expect(parseQuery('((cat))')).toEqual({ root: text('cat') });
   });
 
-  it('empty group `()` is dropped (TRUE) — only-empty-group becomes empty AST', () => {
+  it('empty group `()` is dropped (TRUE) - only-empty-group becomes empty AST', () => {
     // `()` → TRUE sentinel `{ kind: 'and', children: [] }` at root.
     // Practically equivalent to empty input from the evaluator's perspective.
     expect(parseQuery('()')).toEqual({ root: and() });
@@ -372,9 +387,9 @@ describe('parseQuery — Tier 2 grouping', () => {
   });
 });
 
-describe('parseQuery — Tier 2 graceful fallback', () => {
+describe('parseQuery - Tier 2 graceful fallback', () => {
   it('unmatched opening paren falls back to flat parse', () => {
-    // `(cat OR` — unmatched `(`, dangling `OR`. Flat: tokens become
+    // `(cat OR` - unmatched `(`, dangling `OR`. Flat: tokens become
     // `(`, `cat`, `OR` (literals).
     expect(parseQuery('(cat OR')).toEqual({
       root: and(text('('), text('cat'), text('or'))
@@ -400,7 +415,7 @@ describe('parseQuery — Tier 2 graceful fallback', () => {
   });
 
   it('negated unmatched group falls back to flat parse', () => {
-    // `-(tag:work` — `-` followed by `(` would start Not(group), but the
+    // `-(tag:work` - `-` followed by `(` would start Not(group), but the
     // group never closes → ParseError → flat fallback. Tokens are
     // WORD `-`, LPAREN, WORD `tag:work`. In flat fallback the bare `-`
     // becomes a literal leaf, the `(` becomes the literal char `(`, and
@@ -411,7 +426,7 @@ describe('parseQuery — Tier 2 graceful fallback', () => {
   });
 });
 
-describe('parseQuery — multiple filters (regression)', () => {
+describe('parseQuery - multiple filters (regression)', () => {
   it('parses a complex Tier 1 query', () => {
     const ast = parseQuery(
       'tag:reading -tag:archived folder:inbox created:>2026-01-01 has:link foo bar'
@@ -422,7 +437,7 @@ describe('parseQuery — multiple filters (regression)', () => {
     expect(ast.root.children[0]).toEqual(tag('reading'));
     expect(ast.root.children[1]).toEqual(tag('archived', true));
     expect(ast.root.children[2]).toEqual(folder('inbox'));
-    // [3] is the date filter — checked by kind below.
+    // [3] is the date filter - checked by kind below.
     const dateNode = ast.root.children[3];
     expect(dateNode.kind === 'leaf-filter' && dateNode.filter.kind === 'date').toBe(true);
     expect(ast.root.children[4]).toEqual(has('link'));

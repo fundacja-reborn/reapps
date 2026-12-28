@@ -19,7 +19,7 @@ const not = (child: Node): Node => ({ kind: 'not', child });
 
 const TRUE_AST: QueryAST = { root: null };
 
-describe('buildLiteAst — pass-through and trivial cases', () => {
+describe('buildLiteAst - pass-through and trivial cases', () => {
   it('empty AST stays empty', () => {
     expect(buildLiteAst({ root: null })).toEqual(TRUE_AST);
   });
@@ -37,7 +37,58 @@ describe('buildLiteAst — pass-through and trivial cases', () => {
   });
 });
 
-describe('buildLiteAst — AND simplification', () => {
+describe('buildLiteAst - textInBody: false (words match titles only)', () => {
+  const text = (value: string, negated = false): Node => ({ kind: 'leaf-text', value, negated });
+
+  it('keeps the words and drops only has:*', () => {
+    expect(buildLiteAst(parseQuery('meeting has:link'), { textInBody: false })).toEqual({
+      root: text('meeting')
+    });
+    expect(buildLiteAst(parseQuery('meeting -draft tag:work has:link'), { textInBody: false })).toEqual({
+      root: and(text('meeting'), text('draft', true), tag('work'))
+    });
+  });
+
+  it('never under-matches the full evaluation', () => {
+    const queries = [
+      'meeting has:link',
+      '-meeting has:link',
+      '-(meeting has:link)',
+      'meeting OR has:link',
+      '-(meeting OR -has:link) tag:work'
+    ];
+    const ctx = { ...emptySearchContext(), tagIdByName: new Map([['work', 't-work']]) };
+    const base = {
+      id: 'e',
+      listId: null,
+      folderId: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      dueAt: null,
+      flags: {}
+    };
+    const entities: SearchEntity[] = [];
+    for (const title of ['Meeting notes', 'Plan']) {
+      for (const body of ['meeting https://example.org', 'nothing here']) {
+        for (const tagIds of [[], ['t-work']]) {
+          entities.push({ ...base, title, body, tagIds });
+        }
+      }
+    }
+    for (const q of queries) {
+      const full = parseQuery(q);
+      const lite = buildLiteAst(full, { textInBody: false });
+      for (const entity of entities) {
+        const matchesFull = evaluate(full, entity, ctx, { textInBody: false });
+        // The pre-filter runs on the index: no body there.
+        const matchesLite = evaluate(lite, { ...entity, body: undefined }, ctx);
+        if (matchesFull) expect(matchesLite, `${q} / ${entity.title} / ${entity.body}`).toBe(true);
+      }
+    }
+  });
+});
+
+describe('buildLiteAst - AND simplification', () => {
   it('drops leaf-text from AND, keeps structural', () => {
     expect(buildLiteAst(parseQuery('cat tag:work'))).toEqual({
       root: tag('work')
@@ -61,7 +112,7 @@ describe('buildLiteAst — AND simplification', () => {
   });
 });
 
-describe('buildLiteAst — OR simplification', () => {
+describe('buildLiteAst - OR simplification', () => {
   it('OR with TRUE arm collapses entire OR to empty AST', () => {
     // `tag:work OR has:link` → over-match: pre-filter returns full scope,
     // body-aware pass narrows down. This is the documented trade-off.
@@ -85,8 +136,8 @@ describe('buildLiteAst — OR simplification', () => {
   });
 });
 
-describe('buildLiteAst — NOT simplification (polarity-aware)', () => {
-  it('NOT(leaf-text) keeps structural AND arm — no under-match', () => {
+describe('buildLiteAst - NOT simplification (polarity-aware)', () => {
+  it('NOT(leaf-text) keeps structural AND arm - no under-match', () => {
     // `-(cat) tag:work` should NOT collapse to FALSE. With polarity-aware
     // strip: leaf-text under negative polarity → FALSE → NOT(FALSE) = TRUE
     // → AND(TRUE, tag) → tag:work.
@@ -102,7 +153,7 @@ describe('buildLiteAst — NOT simplification (polarity-aware)', () => {
   });
 
   it('NOT of OR(structural, leaf-text) keeps structural arm of NOT', () => {
-    // `-(tag:archived OR cat)` — under NOT we flip polarity. The 'cat' leaf
+    // `-(tag:archived OR cat)` - under NOT we flip polarity. The 'cat' leaf
     // becomes FALSE, the OR drops it, leaving NOT(tag:archived). The lite
     // pre-filter still excludes archived items, and the body-aware pass
     // applies the full -(… OR cat) check post-decryption.
@@ -120,10 +171,10 @@ describe('buildLiteAst — NOT simplification (polarity-aware)', () => {
   });
 });
 
-describe('buildLiteAst — soundness contract (lite ⊇ full)', () => {
+describe('buildLiteAst - soundness contract (lite ⊇ full)', () => {
   // Validate the contract by sampling: for a small entity set and a few
   // queries, every entity that matches the full AST must also match the
-  // lite AST. The body-aware pipeline relies on this — a violation means
+  // lite AST. The body-aware pipeline relies on this - a violation means
   // entries that should match get pre-filtered away.
 
   function makeEntity(overrides: Partial<SearchEntity> = {}): SearchEntity {

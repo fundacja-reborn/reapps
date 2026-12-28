@@ -25,7 +25,7 @@ const KNOWN_KEYS = new Set([
 /**
  * Token kinds produced by the tokenizer.
  *
- * `OR` and `AND` are structural tokens — recognized only when the input
+ * `OR` and `AND` are structural tokens - recognized only when the input
  * substring is exactly `OR`/`AND` between whitespace (uppercase, no quotes
  * around it). Any other casing (`or`, `And`) becomes a regular WORD, matching
  * Gmail/GitHub/Linear.
@@ -36,12 +36,12 @@ const KNOWN_KEYS = new Set([
  * after meeting `OR`) get the result they expect instead of searching for
  * the literal word "and".
  *
- * `(` and `)` always terminate the current token outside quotes — `foo(bar)`
+ * `(` and `)` always terminate the current token outside quotes - `foo(bar)`
  * tokenizes as WORD `foo`, LPAREN, WORD `bar`, RPAREN. Inside quotes they
  * are preserved as plain characters.
  */
 type Token =
-  | { kind: 'WORD'; text: string; unquotedColonIdx: number }
+  | { kind: 'WORD'; text: string; unquotedColonIdx: number; leadingDash: boolean }
   | { kind: 'OR' }
   | { kind: 'AND' }
   | { kind: 'LPAREN' }
@@ -57,12 +57,14 @@ type Token =
  *   - `(` / `)` outside quotes are structural tokens.
  *   - A standalone uppercase `OR` between whitespace is the boolean operator.
  *   - A standalone uppercase `AND` between whitespace is a no-op separator
- *     (same precedence as the implicit AND between primaries) — it lets users
+ *     (same precedence as the implicit AND between primaries) - it lets users
  *     write `cat AND dog` symmetrically to `cat OR dog`.
  *   - A token starting with `-` is tentatively negated (parser handles it):
  *       - `-(` opens a negated group.
  *       - `-key:value` (recognized operator) → negated filter leaf.
  *       - `-word` / `-"phrase"` → negated text leaf.
+ *     Only a dash typed outside quotes negates: `"-5 degrees"` is a phrase
+ *     that starts with a dash, like every other quoted character.
  *
  * Grammar (recursive descent, AND binds tighter than OR):
  *
@@ -133,7 +135,7 @@ class Parser {
   /**
    * and_expr := primary ('AND'? primary)*
    *
-   * `AND` between primaries is consumed and discarded — it has the same
+   * `AND` between primaries is consumed and discarded - it has the same
    * precedence as the implicit AND, so `cat AND dog` and `cat dog` produce
    * identical ASTs. A dangling `AND` (no following primary) is a structural
    * error: parsePrimary throws → flat fallback (mirrors how dangling `OR`
@@ -167,13 +169,18 @@ class Parser {
     if (t.kind === 'LPAREN') {
       return this.parseGroup(false);
     }
-    if (t.kind === 'WORD' && t.text === '-' && this.tokens[this.pos + 1]?.kind === 'LPAREN') {
+    if (
+      t.kind === 'WORD' &&
+      t.text === '-' &&
+      t.leadingDash &&
+      this.tokens[this.pos + 1]?.kind === 'LPAREN'
+    ) {
       this.advance(); // consume the `-`
       return this.parseGroup(true);
     }
     if (t.kind === 'WORD') {
       this.advance();
-      return parseAtom(t.text, t.unquotedColonIdx);
+      return parseAtom(t.text, t.unquotedColonIdx, t.leadingDash);
     }
     // OR / AND / RPAREN here are structural errors (dangling boolean,
     // unmatched paren).
@@ -207,10 +214,11 @@ class Parser {
  * Order: try operator first, otherwise fall through to leaf-text. A leading
  * `-` on a non-operator word becomes `leaf-text` with `negated: true`. The
  * single-character `-` is preserved as a literal `leaf-text` (so `cat - dog`
- * doesn't lose the dash).
+ * doesn't lose the dash). `leadingDash` is false when the first character sat
+ * inside quotes: that dash is text, not the negation prefix.
  */
-function parseAtom(text: string, unquotedColonIdx: number): Node {
-  const negated = text.startsWith('-') && text.length > 1;
+function parseAtom(text: string, unquotedColonIdx: number, leadingDash: boolean): Node {
+  const negated = leadingDash && text.length > 1;
   const keyStart = negated ? 1 : 0;
 
   if (unquotedColonIdx > keyStart) {
@@ -247,7 +255,9 @@ function parseOperator(key: string, value: string, negated: boolean): Filter | n
     case 'created':
     case 'modified':
     case 'due': {
-      const expr = parseDateExpression(value);
+      // A due date is a plan, so its relative ranges look ahead (`due:<7d` =
+      // due today or in the next 7 days); the other two look back.
+      const expr = parseDateExpression(value, key === 'due' ? 'future' : 'past');
       if (!expr) return null;
       return { kind: 'date', field: key as DateField, expr, negated };
     }
@@ -286,7 +296,7 @@ function normalizeFolderPath(path: string): string {
 
 /**
  * Reduce every token to a freetext leaf and AND-combine. Used when the
- * recursive-descent parser fails on a structurally invalid input — the user
+ * recursive-descent parser fails on a structurally invalid input - the user
  * sees a degraded but coherent search instead of an error state.
  *
  * Structural tokens (`(`, `)`, `OR`) become literal words so they can match
@@ -296,7 +306,7 @@ function flatFallback(tokens: Token[]): QueryAST {
   const children: Node[] = [];
   for (const t of tokens) {
     if (t.kind === 'WORD') {
-      children.push(parseAtom(t.text, t.unquotedColonIdx));
+      children.push(parseAtom(t.text, t.unquotedColonIdx, t.leadingDash));
     } else if (t.kind === 'OR') {
       children.push({ kind: 'leaf-text', value: 'or', negated: false });
     } else if (t.kind === 'AND') {
@@ -321,7 +331,7 @@ function tokenize(input: string): Token[] {
 
     const ch = input[i];
 
-    // Structural tokens — only outside quotes, which is the case here because
+    // Structural tokens - only outside quotes, which is the case here because
     // the inner loop below stops as soon as it sees `(`/`)` outside quotes.
     if (ch === '(') {
       tokens.push({ kind: 'LPAREN' });
@@ -339,6 +349,9 @@ function tokenize(input: string): Token[] {
     let unquotedColonIdx = -1;
     let inQuotes = false;
     let sawQuotes = false;
+    // True when the token opens with a `-` typed outside quotes - the only
+    // dash that means "exclude".
+    let leadingDash = false;
 
     while (i < input.length) {
       const c = input[i];
@@ -352,6 +365,7 @@ function tokenize(input: string): Token[] {
       if (c === ':' && !inQuotes && unquotedColonIdx === -1) {
         unquotedColonIdx = text.length;
       }
+      if (text.length === 0 && c === '-' && !inQuotes) leadingDash = true;
       text += c;
       i++;
     }
@@ -359,7 +373,7 @@ function tokenize(input: string): Token[] {
     if (text.length === 0) continue;
 
     // Standalone `OR`/`AND` (uppercase) are the boolean operators. Quotation
-    // around them makes them literals — `"OR"` renders as a phrase WORD with
+    // around them makes them literals - `"OR"` renders as a phrase WORD with
     // text `OR` but `sawQuotes === true`, so these branches correctly skip
     // it. AND is functionally a no-op (same precedence as implicit AND), the
     // token exists so the parser can swallow it cleanly instead of treating
@@ -373,7 +387,7 @@ function tokenize(input: string): Token[] {
       continue;
     }
 
-    tokens.push({ kind: 'WORD', text, unquotedColonIdx });
+    tokens.push({ kind: 'WORD', text, unquotedColonIdx, leadingDash });
   }
   return tokens;
 }

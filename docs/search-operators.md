@@ -11,11 +11,11 @@ All search runs **client-side** over already-decrypted data - the server never s
 | Operator | Where | Examples |
 |---|---|---|
 | `tag:NAME` | re/notes | `tag:work`, `tag:"side projects"` |
-| `folder:PATH` | re/notes | `folder:projects`, `folder:projects/active` - matches the folder **and all its subfolders** (same as searching inside a folder view) |
+| `folder:PATH` | re/notes | `folder:projects`, `folder:projects/active` - matches the folder **and all its subfolders** (same as searching inside a folder view). `PATH` is the full path from the top level: a folder *active* inside *projects* is `folder:projects/active`, not `folder:active` |
 | `list:NAME` | re/task | `list:Inbox`, `list:"this week"` |
 | `created:DATE` | both | `created:2026-01-01`, `created:>2026-01-01`, `created:<7d`, `created:today`, `created:2026-01-01..2026-02-01` |
 | `modified:DATE` | both | `modified:<14d`, `modified:yesterday` |
-| `due:DATE` | re/task | `due:<7d`, `due:today`, `due:>2026-06-01` |
+| `due:DATE` | re/task | `due:<7d` (due today or in the next 7 days), `due:today`, `due:>2026-06-01` |
 | `is:starred` | both | `is:starred` |
 | `is:pinned` | re/notes | `is:pinned` |
 | `is:completed` | re/task | `is:completed` |
@@ -28,18 +28,22 @@ All search runs **client-side** over already-decrypted data - the server never s
 
 - `-OPERATOR` - negate the operator. Example: `-tag:archived` (exclude tag), `-is:completed` (only incomplete).
 - `-WORD` - exclude items whose title (or body, in the description/content path) contains *WORD*. Example: `cat -mouse` matches items mentioning *cat* but never *mouse*.
-- `"quoted value"` - preserve whitespace and colons. Inside an operator: `tag:"in progress"`, `list:"Q2 planning"`. As plain text: `"meeting prep"` matches the literal phrase including whitespace, instead of *meeting* AND *prep* independently.
+- `"quoted value"` - preserve whitespace, colons and parentheses. Inside an operator: `tag:"in progress"`, `list:"Q2 planning"`. As plain text: `"meeting prep"` matches the literal phrase including whitespace, instead of *meeting* AND *prep* independently. A dash inside the quotes is text too: `"-5 degrees"` searches for that phrase and excludes nothing.
 - `-"quoted value"` - exclude a phrase. Example: `cat -"angry mouse"`.
+
+There is no way to write a double quote itself inside a value, so a tag, folder or list whose name contains `"` cannot be matched by an operator.
 
 **Combining**
 
 By default everything is AND-combined: operators with each other, operators with plain-text words, and excludes too - every clause must hold simultaneously. Example:
 
 ```
-meeting tag:work -is:completed modified:<14d -draft
+meeting tag:work -is:pinned modified:<14d -draft
 ```
 
-…matches items containing the word *meeting*, tagged `work`, not yet completed, modified within the last 14 days, and not containing *draft*.
+…matches notes containing the word *meeting*, tagged `work`, not pinned, modified within the last 14 days, and not containing *draft*. (In re/task the same shape reads `meeting list:Work -is:completed modified:<14d -draft`.)
+
+An operator that belongs to the other app never matches: `tag:`, `folder:` and `is:pinned` find nothing in re/task; `list:`, `due:`, `is:completed` and `is:overdue` find nothing in re/notes.
 
 To express "either / or" relationships, use the `OR` operator described below.
 
@@ -73,7 +77,7 @@ A space between two clauses already means AND, so `cat dog` and `cat AND dog` pr
 
 ```
 (cat AND dog) OR mouse          # equivalent to (cat dog) OR mouse
-tag:work AND -is:completed      # equivalent to tag:work -is:completed
+tag:work AND -tag:archived      # equivalent to tag:work -tag:archived
 ```
 
 `AND` must be **uppercase** with surrounding whitespace, exactly like `OR`. Lowercase `and` and the quoted form `"AND"` are treated as the plain text word `and`. AND has the same precedence as the implicit space - i.e. tighter than OR - so `cat AND dog OR mouse` parses as `(cat AND dog) OR mouse`.
@@ -95,9 +99,9 @@ Empty groups `()` are ignored. Redundant nesting like `((cat))` collapses natura
 A leading `-` before a group negates the entire group:
 
 ```
--(tag:archived OR tag:draft)    # neither archived nor draft
-tag:work -(is:completed AND -has:link)  # active work tasks that have either an
-                                        # incomplete state or a linked reference
+-(tag:archived OR tag:draft)              # neither archived nor draft
+list:Work -(is:completed AND -has:link)   # tasks on the Work list, except the
+                                          # completed ones that have no link
 ```
 
 This is distinct from leaf-level negation (`-tag:archived`, `-mouse`), which negates a single operator or word.
@@ -144,12 +148,18 @@ Format is always `YYYY-MM-DD`. Invalid dates (e.g. `2026-02-30`) silently fall b
 modified:<7d   # within the last 7 days
 created:<2w    # within the last 2 weeks
 modified:>1m   # older than 1 month
-due:<3d        # due within the next 3 days  ← note: `due:` is forward-looking
+due:<3d        # due today or in the next 3 days  ← note: `due:` looks ahead
+due:>3d        # due later than that
 ```
 
 Units: `d` (days), `w` (weeks = 7 days), `m` (months ≈ 30 days).
 
-> **Note on the `<`/`>` direction with relative ranges:** `<7d` means *recent* (within the last 7 days), `>7d` means *older than 7 days*. Mnemonic: `<` points toward "now," `>` points away from it.
+> **Note on the `<`/`>` direction with relative ranges:** `<7d` means *near* (within 7 days of now), `>7d` means *further away than 7 days*. Mnemonic: `<` points toward "now," `>` points away from it. `created:` and `modified:` look back from now; `due:` looks ahead, because a due date is a plan.
+
+Relative ranges count **whole calendar days**, and the two directions never leave a day out between them:
+
+- `created:<7d` - today and the 7 days before it; `created:>7d` - everything earlier.
+- `due:<7d` - today and the 7 days after it; `due:>7d` - everything later. A due date that has already passed matches neither: that is what `is:overdue` is for.
 
 ### Keywords
 
@@ -191,7 +201,7 @@ Plain-text words (anything that's not an operator) match by substring against:
 - **Titles** - always, instantly, no decryption.
 - **Descriptions** (re/task) / **content** (re/notes) - only when the *Search in description / content* toggle is on. Decryption happens in-memory; the server never sees the query.
 
-Operators that need note/task body - currently only `has:link` - automatically force the body-aware path even when the toggle is off.
+Operators that need note/task body - currently only `has:link` - read the body even when the toggle is off. The toggle still decides what your words match: with it off, `meeting has:link` finds items that have *meeting* in the **title** and a link in the body, so adding `has:link` to a query only ever narrows its results.
 
 Multiple plain-text words are AND-combined: `meeting prep` requires both *meeting* and *prep* to appear independently in the searched fields. To require the literal phrase including whitespace, wrap it in quotes: `"meeting prep"` matches only items where the two words appear next to each other in that order.
 
