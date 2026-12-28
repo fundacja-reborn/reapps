@@ -41,6 +41,7 @@ import {
 	type TaskFilterByAstOptions
 } from '$lib/services/task-title-index.svelte';
 import { buildTaskSearchContext } from '$lib/services/task-search-context';
+import { searchDueAt } from '$lib/utils/search-due';
 import { decryptedTrashTasks } from '$lib/stores/decrypted-trash.store';
 import { taskSortStore, type TaskSortOption } from '$lib/stores/task-sort.store';
 import type { TaskSortField } from '$lib/services/task-title-index.svelte';
@@ -338,7 +339,7 @@ function listItemToSearchEntity(task: TaskListItem, description: string): Search
 		listId: task.task_list_id ?? null,
 		createdAt: new Date(task.created_at),
 		updatedAt: new Date(task.updated_at),
-		dueAt: task.due_date ? new Date(task.due_date) : null,
+		dueAt: searchDueAt(task.due_date, task.has_time),
 		flags: {
 			starred: task.is_starred,
 			completed: task.is_completed,

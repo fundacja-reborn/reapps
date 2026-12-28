@@ -161,6 +161,8 @@ Relative ranges count **whole calendar days**, and the two directions never leav
 - `created:<7d` - today and the 7 days before it; `created:>7d` - everything earlier.
 - `due:<7d` - today and the 7 days after it; `due:>7d` - everything later. A due date that has already passed matches neither: that is what `is:overdue` is for.
 
+`is:overdue` finds unfinished tasks that are past due. A due date without a time counts as the whole day, so such a task is overdue from the next day, the same as in the Overdue view. A due date with a time is overdue as soon as that time has passed.
+
 ### Keywords
 
 ```
