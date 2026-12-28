@@ -31,9 +31,9 @@ describe('parseDateExpression', () => {
     });
   });
 
-  it('flips relative <Nd to after-(N-days-ago)', () => {
+  it('maps relative <Nd to since-(N-days-ago)', () => {
     expect(parseDateExpression('<7d')).toEqual({
-      op: 'after',
+      op: 'since',
       date: { kind: 'days-ago', n: 7 }
     });
   });
@@ -47,13 +47,35 @@ describe('parseDateExpression', () => {
 
   it('parses week and month units as days', () => {
     expect(parseDateExpression('<2w')).toEqual({
-      op: 'after',
+      op: 'since',
       date: { kind: 'days-ago', n: 14 }
     });
     expect(parseDateExpression('>1m')).toEqual({
       op: 'before',
       date: { kind: 'days-ago', n: 30 }
     });
+  });
+
+  it('looks ahead for relative ranges when asked to (due:)', () => {
+    expect(parseDateExpression('<7d', 'future')).toEqual({
+      op: 'between',
+      from: { kind: 'today' },
+      to: { kind: 'days-ahead', n: 7 }
+    });
+    expect(parseDateExpression('>2w', 'future')).toEqual({
+      op: 'after',
+      date: { kind: 'days-ahead', n: 14 }
+    });
+    expect(parseDateExpression('3d', 'future')).toEqual({
+      op: 'on',
+      date: { kind: 'days-ahead', n: 3 }
+    });
+  });
+
+  it('keeps absolute dates and keywords the same in both directions', () => {
+    for (const value of ['2026-05-06', '<2026-01-01', '>2026-01-01', 'today', '<today']) {
+      expect(parseDateExpression(value, 'future')).toEqual(parseDateExpression(value, 'past'));
+    }
   });
 
   it('parses today and yesterday', () => {
@@ -121,6 +143,18 @@ describe('resolveDateRef', () => {
   it('resolves days-ago by subtracting days', () => {
     const { startOfDay } = resolveDateRef({ kind: 'days-ago', n: 7 }, now);
     expect(startOfDay).toEqual(new Date(2026, 3, 29, 0, 0, 0, 0));
+  });
+
+  it('resolves days-ahead by adding days', () => {
+    const { startOfDay, endOfDay } = resolveDateRef({ kind: 'days-ahead', n: 7 }, now);
+    expect(startOfDay).toEqual(new Date(2026, 4, 13, 0, 0, 0, 0));
+    expect(endOfDay).toEqual(new Date(2026, 4, 13, 23, 59, 59, 999));
+  });
+
+  it('handles month boundary in days-ahead', () => {
+    const lateMay = new Date(2026, 4, 30, 12, 0, 0); // 2026-05-30
+    const { startOfDay } = resolveDateRef({ kind: 'days-ahead', n: 3 }, lateMay);
+    expect(startOfDay).toEqual(new Date(2026, 5, 2, 0, 0, 0, 0));
   });
 
   it('handles month boundary in days-ago', () => {

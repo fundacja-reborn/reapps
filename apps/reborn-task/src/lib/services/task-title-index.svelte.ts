@@ -21,6 +21,7 @@ import {
 	type SearchContext,
 	type SearchEntity
 } from '@reborn/utils';
+import { searchDueAt } from '$lib/utils/search-due';
 
 export interface TaskIndexEntry {
 	title: string;
@@ -518,10 +519,11 @@ class TaskIndex {
 	 *   - `is:starred`   → `entity.flags.starred   = entry.isStarred`
 	 *   - `is:completed` → `entity.flags.completed = entry.isCompleted`
 	 *   - `is:overdue`   → evaluator derives from `entity.dueAt < now && !completed && !trashed`
+	 *                      (a due date without a time counts from the end of its day, `searchDueAt`)
 	 *   - `is:pinned`    → undefined (tasks have no pin concept) → matches nothing
 	 *   - `tag:` / `folder:` → resolvers are empty → match nothing (graceful degradation)
 	 *   - `list:`        → `entity.listId === ctx.listIdByName.get(value)`
-	 *   - `due:`         → `entity.dueAt = entry.dueDate`
+	 *   - `due:`         → `entity.dueAt = searchDueAt(entry.dueDate, entry.hasTime)`
 	 *
 	 * `entity.flags.trashed = entry.isDeleted` is plumbed for the `is:overdue`
 	 * derivation only - there is no public `is:trashed` operator (the active/trash
@@ -648,7 +650,7 @@ function toSearchEntity(
 		listId: entry.listId ?? null,
 		createdAt: new Date(entry.createdAt),
 		updatedAt: new Date(entry.updatedAt),
-		dueAt: entry.dueDate ? new Date(entry.dueDate) : null,
+		dueAt: searchDueAt(entry.dueDate, entry.hasTime),
 		flags: {
 			starred: entry.isStarred,
 			completed: entry.isCompleted,

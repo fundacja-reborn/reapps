@@ -131,15 +131,17 @@ function createNotesStore() {
     try {
       const ast = combineAnd(parseQuery(get(baseQuery)), parseQuery(get(searchQuery)));
       const filterOpts = buildFilterOptions();
-      const wantsContent =
-        requiresContent(ast) ||
-        ((get(searchInContent) || get(baseSearchInContent)) && !isAstEmpty(ast));
+      // Words match note bodies only when the user asked for it. An operator
+      // that needs the body (`has:link`) forces the decrypting pass too, but
+      // must not widen what the words match.
+      const textInBody = get(searchInContent) || get(baseSearchInContent);
+      const wantsContent = requiresContent(ast) || (textInBody && !isAstEmpty(ast));
 
       if (wantsContent) {
         // Body-aware path takes over fully. Don't pre-populate `_raw` from the
         // title-only path - title-only would drop notes whose freetext only
         // appears in body (the original "Search in content" regression).
-        triggerContentSearch(ast, filterOpts);
+        triggerContentSearch(ast, filterOpts, textInBody);
         return;
       }
 
@@ -208,7 +210,9 @@ function createNotesStore() {
    * Pre-filter strategy:
    *   - Drop freetext from `liteAst` - we re-check it against title+body
    *     post-decryption. Keeping it would exclude notes whose freetext lives
-   *     only in body (the legacy "Search in content" regression).
+   *     only in body (the legacy "Search in content" regression). With
+   *     `textInBody` false (only `has:link` asked for the body) the words
+   *     stay: they match titles alone, which the index already has.
    *   - Drop `has:*` filters - they need decrypted body, can't pre-check.
    *   - Keep structural operators (tag/folder/list/dates/is:*) so they narrow
    *     the candidate set before we pay the decryption cost.
@@ -218,7 +222,8 @@ function createNotesStore() {
    */
   async function triggerContentSearch(
     ast: QueryAST,
-    filterOpts: ReturnType<typeof buildFilterOptions>
+    filterOpts: ReturnType<typeof buildFilterOptions>,
+    textInBody: boolean
   ) {
     if (isAstEmpty(ast)) return;
     const myVersion = ++contentSearchVersion;
@@ -228,7 +233,7 @@ function createNotesStore() {
       //    has:*) so the candidate set isn't pruned by predicates that need
       //    the decrypted body. Polarity-aware - `-(cat) tag:work` keeps
       //    tag:work, doesn't collapse to FALSE.
-      const liteAst = buildLiteAst(ast);
+      const liteAst = buildLiteAst(ast, { textInBody });
       const ctx = buildSearchContext();
       const candidates = isAstEmpty(liteAst)
         ? noteIndex.getFiltered({
@@ -256,7 +261,7 @@ function createNotesStore() {
         if (
           entry &&
           full &&
-          evaluate(ast, toSearchEntity(item.id, entry, full.content), ctx)
+          evaluate(ast, toSearchEntity(item.id, entry, full.content), ctx, { textInBody })
         ) {
           matchedItems.push(item);
         }

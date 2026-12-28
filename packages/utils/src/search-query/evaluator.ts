@@ -38,10 +38,11 @@ export interface SearchContext {
   tagIdByName: Map<string, string>;
   folderIdByPath: Map<string, string>;
   /**
-   * Inverse of `folderIdByPath` (folder id → lowercased full path). When
-   * provided, `folder:` matches the folder AND its whole subtree via path
-   * prefix - mirroring the folder view, which searches subfolders too.
-   * Optional for callers without folder hierarchies (e.g. the task app).
+   * Folder id → lowercased full path. When provided, `folder:` is decided by
+   * this map alone: it matches the folder AND its whole subtree via path
+   * prefix - mirroring the folder view, which searches subfolders too - and
+   * every folder that has the path, if two share it. Optional for callers
+   * without folder hierarchies (e.g. the task app).
    */
   folderPathById?: Map<string, string>;
   listIdByName: Map<string, string>;
@@ -68,19 +69,35 @@ function bodyContainsLink(body: string): boolean {
   return false;
 }
 
+export interface EvaluateOptions {
+  /**
+   * Whether plain words and phrases may match `entity.body` as well as the
+   * title. Default true. Pass false when the body was decrypted only for an
+   * operator that needs it (`has:link`) while the user's "search in content"
+   * switch is off: the words then keep matching titles alone, so adding
+   * `has:link` to a query can only narrow its result.
+   */
+  textInBody?: boolean;
+}
+
 /**
  * Walks the tree AST and returns true iff the entity satisfies the query.
  *
- * Empty AST (`root === null`) matches everything — consumers lean on this so
+ * Empty AST (`root === null`) matches everything - consumers lean on this so
  * they don't need a special `isEmpty` early-return at every call site.
  *
  * The haystack (folded title + optional body) is computed once per
  * `evaluate()` call and shared across every leaf-text node, so a query like
  * `cat OR dog OR mouse` doesn't rebuild the same string three times.
  */
-export function evaluate(ast: QueryAST, entity: SearchEntity, ctx: SearchContext): boolean {
+export function evaluate(
+  ast: QueryAST,
+  entity: SearchEntity,
+  ctx: SearchContext,
+  options: EvaluateOptions = {}
+): boolean {
   if (ast.root === null) return true;
-  const haystack = buildHaystack(entity);
+  const haystack = buildHaystack(entity, options.textInBody !== false);
   return evalNode(ast.root, entity, ctx, haystack);
 }
 
@@ -109,10 +126,10 @@ function evalNode(
   }
 }
 
-function buildHaystack(entity: SearchEntity): string {
+function buildHaystack(entity: SearchEntity, textInBody: boolean): string {
   return (
     foldSearchText(entity.title) +
-    (entity.body !== undefined ? '\n' + foldSearchText(entity.body) : '')
+    (textInBody && entity.body !== undefined ? '\n' + foldSearchText(entity.body) : '')
   );
 }
 
@@ -133,16 +150,20 @@ function matchFilterPositive(
     }
 
     case 'folder': {
+      if (ctx.folderPathById) {
+        // Compare paths: the folder itself or anything below it, mirroring the
+        // folder view (which searches the folder and all its subfolders).
+        // Going by the entity's own path, not by one id looked up from the
+        // path, also covers two folders that share a path - an archived
+        // "Inbox" next to a live one.
+        if (!entity.folderId) return false;
+        const entityPath = ctx.folderPathById.get(entity.folderId);
+        if (entityPath === undefined) return false;
+        return entityPath === filter.value || entityPath.startsWith(filter.value + '/');
+      }
+      // No reverse path map (callers without a folder hierarchy): exact folder.
       const folderId = ctx.folderIdByPath.get(filter.value);
-      if (!folderId) return false;
-      if (entity.folderId === folderId) return true;
-      // Subtree match: an entity inside a descendant folder matches too,
-      // mirroring the folder view (which searches the folder and all its
-      // subfolders). Requires the optional reverse path map; without it the
-      // operator keeps its legacy exact-folder behavior.
-      if (!ctx.folderPathById || !entity.folderId) return false;
-      const entityPath = ctx.folderPathById.get(entity.folderId);
-      return entityPath ? entityPath.startsWith(filter.value + '/') : false;
+      return folderId ? entity.folderId === folderId : false;
     }
 
     case 'list': {
@@ -205,6 +226,10 @@ function matchDateExpression(expr: DateExpression, ts: Date, now: Date): boolean
       const { endOfDay } = resolveDateRef(expr.date, now);
       return ts > endOfDay;
     }
+    case 'since': {
+      const { startOfDay } = resolveDateRef(expr.date, now);
+      return ts >= startOfDay;
+    }
     case 'on': {
       const { startOfDay, endOfDay } = resolveDateRef(expr.date, now);
       return ts >= startOfDay && ts <= endOfDay;
@@ -218,7 +243,7 @@ function matchDateExpression(expr: DateExpression, ts: Date, now: Date): boolean
 }
 
 /**
- * Convenience builder for a SearchContext with empty resolvers — useful in tests
+ * Convenience builder for a SearchContext with empty resolvers - useful in tests
  * and when an app's resolver isn't ready yet (operators against unbuilt resolvers
  * simply return no matches, which negation can flip to "all").
  */
