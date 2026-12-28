@@ -1273,6 +1273,7 @@
       "import_backup_desc": "Restaurer à partir d'un fichier de sauvegarde JSON",
       "import_json": "Importer JSON",
       "encrypted_prompt": "{name} est chiffré. Saisissez le mot de passe utilisé lors de l'exportation :",
+      "encrypted_prompt_phrase_hint": "S'il s'agit d'une sauvegarde automatique, saisissez ici votre phrase de récupération de 12 mots pour re/notes.",
       "import_portable_additive_note": "Cela ajoute une nouvelle copie à votre compte. Réimporter la même sauvegarde crée des doublons au lieu de mettre à jour un import précédent.",
       "import_cross_account_error": "Cette sauvegarde chiffrée a été créée sur un autre compte et ne peut donc pas être lue ici. Pour transférer des notes entre comptes, utilisez l'option « Sauvegarde chiffrée portable » (protégée par mot de passe).",
       "import_file_too_large": "Le fichier de sauvegarde ({size} Mo) dépasse la limite de {limit} Mo.",

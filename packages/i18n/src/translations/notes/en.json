@@ -1273,6 +1273,7 @@
       "import_backup_desc": "Restore from a JSON backup file",
       "import_json": "Import JSON",
       "encrypted_prompt": "{name} is encrypted. Enter the password used during export:",
+      "encrypted_prompt_phrase_hint": "If this is an automatic backup, enter your 12-word recovery phrase for re/notes here.",
       "import_portable_additive_note": "This adds a fresh copy to your account. Importing the same backup again creates duplicates rather than updating a previous import.",
       "import_cross_account_error": "This encrypted backup was created on a different account, so it can't be read here. To move notes between accounts, use the Portable encrypted backup option (password-protected).",
       "import_file_too_large": "The backup file ({size} MB) exceeds the {limit} MB limit.",

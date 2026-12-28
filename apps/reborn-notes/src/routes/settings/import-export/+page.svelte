@@ -874,6 +874,14 @@
                   {/if}
                 </button>
               </div>
+              <!-- An automatic backup has no export password: its key is the
+                   recovery phrase, which the import accepts in this field. Only
+                   a portable backup can be an automatic one. -->
+              {#if backupIsPortable}
+                <p class="text-xs text-muted-foreground">
+                  {$t('settings_page.export_import.encrypted_prompt_phrase_hint')}
+                </p>
+              {/if}
               {#if backupError}
                 <p class="text-xs text-destructive">{backupError}</p>
               {/if}
