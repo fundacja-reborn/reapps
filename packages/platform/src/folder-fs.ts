@@ -106,9 +106,18 @@ export interface FolderFsPlugin {
   releaseDirectory(options: { bookmark: string; write?: boolean }): Promise<void>;
   /**
    * Where the linked folder is now, for display ("~/Documents/Notes",
-   * "iCloud Drive/Projects"). Desktop shell only: iOS and Android give the app
-   * the folder's name, not its path, so the Capacitor plugin has no such
-   * method. The path follows a folder renamed or moved since it was picked.
+   * "iCloud Drive/Projects", "Documents/Backups" on Android).
+   *
+   * - Desktop shell: always a path, and it follows a folder renamed or moved
+   *   since it was picked.
+   * - Android: a path for a folder in the device's own storage or on a memory
+   *   card; no `path` for a folder of another provider (a cloud drive), whose
+   *   ids say nothing about a place. Rejects (`FOLDER_NOT_FOUND`) for a folder
+   *   deleted or moved since it was picked.
+   * - iOS: the plugin has no such method (the system gives the app no path a
+   *   person would recognize). The plugin proxy answers any method name, so
+   *   ask `capacitorFolderFsDescribesDirectories()` before calling it in a
+   *   phone shell.
    */
-  describeDirectory?(options: { bookmark: string }): Promise<{ path: string }>;
+  describeDirectory?(options: { bookmark: string }): Promise<{ path?: string }>;
 }

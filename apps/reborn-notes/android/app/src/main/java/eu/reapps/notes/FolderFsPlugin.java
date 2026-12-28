@@ -2,9 +2,12 @@ package eu.reapps.notes;
 
 import android.app.Activity;
 import android.content.ContentResolver;
+import android.content.Context;
 import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
+import android.os.storage.StorageManager;
+import android.os.storage.StorageVolume;
 import android.provider.DocumentsContract;
 import android.provider.DocumentsContract.Document;
 
@@ -47,6 +50,11 @@ import java.util.Set;
  *    (SecurityException), which the runner treats as a failed sync until the user
  *    re-links (a fresh pick). There is no silent "recreate", so staleBookmark is
  *    never returned (unlike iOS).
+ *  - A failed call on a folder deleted or moved since it was picked is rejected
+ *    with FOLDER_NOT_FOUND (as in the desktop shell), which the automated backup
+ *    reports in its own words.
+ *  - describeDirectory (Android only) gives the folder's path for display
+ *    where the system's storage provider names one ("Documents/Notes").
  *  - The "bookmark" is simply the tree Uri string (e.g.
  *    content://com.android.externalstorage.documents/tree/primary%3ANotes).
  *  - SAF document URIs are NOT path-addressable (only opaque documentIds are).
@@ -68,6 +76,9 @@ public class FolderFsPlugin extends Plugin {
         Document.COLUMN_LAST_MODIFIED,
         Document.COLUMN_SIZE
     };
+
+    /** The system's own storage provider: internal storage, memory cards, USB drives. */
+    private static final String EXTERNAL_STORAGE_AUTHORITY = "com.android.externalstorage.documents";
 
     // MARK: - pickDirectory
 
@@ -226,7 +237,7 @@ public class FolderFsPlugin extends Plugin {
         } catch (SecurityException e) {
             call.reject("Access denied to bookmarked folder", "ACCESS_DENIED");
         } catch (Exception e) {
-            call.reject("Failed to list folder: " + e.getMessage(), "RESOLVE_FAILED");
+            rejectFolderFailure(call, bookmark, "Failed to list folder", "RESOLVE_FAILED", e);
         }
     }
 
@@ -260,7 +271,7 @@ public class FolderFsPlugin extends Plugin {
         } catch (SecurityException e) {
             call.reject("Access denied to bookmarked folder", "ACCESS_DENIED");
         } catch (Exception e) {
-            call.reject("Failed to read file: " + e.getMessage(), "READ_FAILED");
+            rejectFolderFailure(call, bookmark, "Failed to read file", "READ_FAILED", e);
         }
     }
 
@@ -333,7 +344,7 @@ public class FolderFsPlugin extends Plugin {
         } catch (SecurityException e) {
             call.reject("Access denied to bookmarked folder", "ACCESS_DENIED");
         } catch (Exception e) {
-            call.reject("Failed to write file: " + e.getMessage(), "WRITE_FAILED");
+            rejectFolderFailure(call, bookmark, "Failed to write file", "WRITE_FAILED", e);
         }
     }
 
@@ -362,7 +373,7 @@ public class FolderFsPlugin extends Plugin {
         } catch (SecurityException e) {
             call.reject("Access denied to bookmarked folder", "ACCESS_DENIED");
         } catch (Exception e) {
-            call.reject("Failed to delete file: " + e.getMessage(), "DELETE_FAILED");
+            rejectFolderFailure(call, bookmark, "Failed to delete file", "DELETE_FAILED", e);
         }
     }
 
@@ -396,6 +407,44 @@ public class FolderFsPlugin extends Plugin {
             call.resolve(new JSObject());
         } catch (Exception e) {
             call.reject("Failed to release folder access: " + e.getMessage(), "RELEASE_FAILED");
+        }
+    }
+
+    // MARK: - describeDirectory
+
+    /**
+     * Where the bookmarked folder is, for display next to its name:
+     * "Documents/Backups" for a folder in the device's own storage,
+     * "SD card/Backups" for one on a memory card or a USB drive. Resolves
+     * without `path` when the provider's ids say nothing about a place (a cloud
+     * drive): the app then shows the folder's name alone. A folder deleted or
+     * moved since it was picked is rejected (FOLDER_NOT_FOUND), so a path that
+     * leads nowhere is never shown. Android only: the iOS plugin has no such
+     * method (iOS gives the app no path a person would recognize).
+     */
+    @PluginMethod
+    public void describeDirectory(PluginCall call) {
+        String bookmark = call.getString("bookmark");
+        if (bookmark == null) {
+            call.reject("Missing or invalid bookmark");
+            return;
+        }
+        try {
+            Uri treeUri = Uri.parse(bookmark);
+            if (!treeRootExists(treeUri)) {
+                call.reject("The linked folder no longer exists", "FOLDER_NOT_FOUND");
+                return;
+            }
+            JSObject ret = new JSObject();
+            String path = displayPathOfTree(treeUri);
+            if (path != null) {
+                ret.put("path", path);
+            }
+            call.resolve(ret);
+        } catch (SecurityException e) {
+            call.reject("Access denied to bookmarked folder", "ACCESS_DENIED");
+        } catch (Exception e) {
+            call.reject("Failed to describe folder: " + e.getMessage(), "RESOLVE_FAILED");
         }
     }
 
@@ -446,6 +495,114 @@ public class FolderFsPlugin extends Plugin {
 
     private static boolean stringsEqual(String a, String b) {
         return a == null ? b == null : a.equals(b);
+    }
+
+    /**
+     * Reject a failed folder operation. A folder deleted or moved since it was
+     * picked gets its own code (FOLDER_NOT_FOUND, as in the desktop shell), so
+     * the app can say so in its own words instead of quoting the provider's
+     * error ("Missing file for primary:... at /storage/...").
+     */
+    private void rejectFolderFailure(
+        PluginCall call,
+        String bookmark,
+        String what,
+        String code,
+        Exception e
+    ) {
+        if (isFolderGone(bookmark)) {
+            call.reject("The linked folder no longer exists", "FOLDER_NOT_FOUND");
+            return;
+        }
+        call.reject(what + ": " + e.getMessage(), code);
+    }
+
+    /**
+     * Whether the picked folder itself is known to be gone. Never throws: when
+     * that cannot be told (access revoked, provider not answering), the failure
+     * keeps its own code.
+     */
+    private boolean isFolderGone(String bookmark) {
+        try {
+            return !treeRootExists(Uri.parse(bookmark));
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /**
+     * Whether the picked folder still exists. A provider answers a query for a
+     * deleted or moved folder with no cursor (DocumentsProvider swallows its own
+     * FileNotFoundException) or with an empty one. Throws SecurityException when
+     * the grant is gone.
+     */
+    private boolean treeRootExists(Uri treeUri) {
+        String rootDocId = DocumentsContract.getTreeDocumentId(treeUri);
+        Uri rootDoc = DocumentsContract.buildDocumentUriUsingTree(treeUri, rootDocId);
+        Cursor cursor = getContext()
+            .getContentResolver()
+            .query(rootDoc, new String[] { Document.COLUMN_DOCUMENT_ID }, null, null, null);
+        if (cursor == null) {
+            return false;
+        }
+        try {
+            return cursor.moveToFirst();
+        } finally {
+            cursor.close();
+        }
+    }
+
+    /**
+     * Path of the tree root for display, or null when its document id says
+     * nothing about a place. Only ids of the system's storage provider are read:
+     * they are "<volume>:<path inside the volume>" ("primary:Documents/Backups",
+     * "1A2B-3C4D:Backups", "home:Backups" for the Documents folder of older
+     * pickers). Ids of other providers (cloud drives, the Downloads view) are
+     * opaque and stay unread.
+     */
+    private String displayPathOfTree(Uri treeUri) {
+        if (!EXTERNAL_STORAGE_AUTHORITY.equals(treeUri.getAuthority())) {
+            return null;
+        }
+        String docId = DocumentsContract.getTreeDocumentId(treeUri);
+        int colon = docId.indexOf(':');
+        if (colon <= 0) {
+            return null;
+        }
+        String volume = docId.substring(0, colon);
+        String inside = docId.substring(colon + 1);
+        if ("primary".equals(volume)) {
+            // The device's own storage needs no prefix: every such path starts there.
+            return inside.isEmpty() ? null : inside;
+        }
+        if ("home".equals(volume)) {
+            return inside.isEmpty() ? "Documents" : "Documents/" + inside;
+        }
+        String label = volumeLabel(volume);
+        if (label == null) {
+            label = volume;
+        }
+        return inside.isEmpty() ? label : label + "/" + inside;
+    }
+
+    /** What the system calls a removable volume ("SD card"), or null when unknown. */
+    private String volumeLabel(String volumeId) {
+        try {
+            StorageManager storage =
+                (StorageManager) getContext().getSystemService(Context.STORAGE_SERVICE);
+            if (storage == null) {
+                return null;
+            }
+            for (StorageVolume candidate : storage.getStorageVolumes()) {
+                if (volumeId.equalsIgnoreCase(candidate.getUuid())) {
+                    String label = candidate.getDescription(getContext());
+                    return (label == null || label.isEmpty()) ? null : label;
+                }
+            }
+        } catch (Exception ignored) {
+            // No label: the caller falls back to the volume id.
+        }
+        return null;
     }
 
     /** Display name (leaf) of the tree root; falls back to the doc-id tail. */

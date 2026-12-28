@@ -14,11 +14,15 @@ const fakePlugin = {
   pickDirectory: vi.fn(),
   listFiles: vi.fn(),
   readFile: vi.fn(),
-  isSameDirectory: vi.fn()
+  isSameDirectory: vi.fn(),
+  describeDirectory: vi.fn()
 };
+// Whether the shell of the test has `describeDirectory` (desktop, Android).
+let shellDescribesDirectories = true;
 
 vi.mock('$lib/utils/native-folder-fs', () => ({
-  getFolderFs: () => fakePlugin
+  getFolderFs: () => fakePlugin,
+  folderFsDescribesDirectories: () => shellDescribesDirectories
 }));
 
 import { createNativeFolderSource } from './native';
@@ -26,6 +30,7 @@ import { createNativeFolderSource } from './native';
 describe('native FolderSource', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    shellDescribesDirectories = true;
   });
 
   it('pick maps a picked bookmark to a ref', async () => {
@@ -101,6 +106,47 @@ describe('native FolderSource', () => {
 
   it('queryAccess is optimistically granted (native bookmarks resolve silently)', async () => {
     expect(await createNativeFolderSource().queryAccess({ bookmark: 'a' })).toBe('granted');
+  });
+
+  it('location is the path the shell gives (desktop, device storage on Android)', async () => {
+    fakePlugin.describeDirectory.mockResolvedValue({ path: 'Documents/Notes' });
+
+    const location = await createNativeFolderSource().location?.({
+      bookmark: 'content://tree/x',
+      name: 'Notes'
+    });
+
+    expect(location).toBe('Documents/Notes');
+    expect(fakePlugin.describeDirectory).toHaveBeenCalledWith({ bookmark: 'content://tree/x' });
+  });
+
+  it('location is null for a folder the shell has no path for (a cloud drive on Android)', async () => {
+    fakePlugin.describeDirectory.mockResolvedValue({});
+
+    expect(
+      await createNativeFolderSource().location?.({ bookmark: 'bm', name: 'Drive' })
+    ).toBeNull();
+  });
+
+  it('location is null for a folder that is gone (the name stays, the sync run reports it)', async () => {
+    fakePlugin.describeDirectory.mockRejectedValue(
+      Object.assign(new Error('The linked folder no longer exists'), { code: 'FOLDER_NOT_FOUND' })
+    );
+
+    expect(
+      await createNativeFolderSource().location?.({ bookmark: 'bm', name: 'Gone' })
+    ).toBeNull();
+  });
+
+  it('location never calls a shell without describeDirectory (iOS)', async () => {
+    // The Capacitor proxy answers any method name: the call would reach the
+    // bridge and fail there.
+    shellDescribesDirectories = false;
+
+    expect(
+      await createNativeFolderSource().location?.({ bookmark: 'bm', name: 'Notes' })
+    ).toBeNull();
+    expect(fakePlugin.describeDirectory).not.toHaveBeenCalled();
   });
 
   it('isSupported is always true on the native shell', () => {

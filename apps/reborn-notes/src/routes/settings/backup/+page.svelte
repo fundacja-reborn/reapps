@@ -132,9 +132,10 @@
   let missingFolderButton = $state<HTMLButtonElement | null>(null);
 
   // Where the backup folder is now ("~/Documents/Backups"): the desktop shell
-  // knows the path and follows a folder renamed or moved since it was picked.
-  // The phones give the name only, so there the name picked is shown. Read
-  // live, never stored.
+  // knows the path and follows a folder renamed or moved since it was picked;
+  // Android knows it for a folder in the device's own storage or on a memory
+  // card ("Documents/Backups"). Elsewhere (iOS, a cloud drive on Android) the
+  // name picked is shown. Read live, never stored.
   let folderLocation = $state<string | null>(null);
   const folderShown = $derived(
     folderLocation ? isolateLeftToRight(folderLocation, $textDirection) : cfg.folderName
@@ -142,11 +143,16 @@
 
   async function refreshFolderLocation() {
     const bookmark = cfg.folderBookmark;
-    if (!__REBORN_DESKTOP__ || !bookmark) {
+    if (!__REBORN_NATIVE__ || !bookmark) {
       folderLocation = null;
       return;
     }
-    const { getFolderFs } = await import('$lib/utils/native-folder-fs');
+    const { getFolderFs, folderFsDescribesDirectories } =
+      await import('$lib/utils/native-folder-fs');
+    if (!folderFsDescribesDirectories()) {
+      folderLocation = null;
+      return;
+    }
     try {
       folderLocation = (await getFolderFs().describeDirectory?.({ bookmark }))?.path ?? null;
     } catch {
@@ -304,6 +310,9 @@
     // Shared with the notes view and the desktop menu: one run at a time.
     const out = await backUpNow();
     bstate = loadAutoBackupState();
+    // A run is when a folder moved or deleted since it was picked is found
+    // out: show its name again, not a path that leads nowhere.
+    void refreshFolderLocation();
     if (out.status === 'backed-up') nowResult = 'done';
     else if (out.status === 'error') {
       nowResult = 'error';

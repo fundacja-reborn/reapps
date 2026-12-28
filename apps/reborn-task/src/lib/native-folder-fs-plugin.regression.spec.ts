@@ -47,6 +47,13 @@ const CONTRACT_METHODS = [
 ];
 
 /**
+ * What the Android plugin answers on top of the contract: the folder's path
+ * for display. iOS gives the app no such path, so the Swift plugin has no
+ * such method and the app never asks it (`folderFsDescribesDirectories`).
+ */
+const ANDROID_ONLY_METHODS = ['describeDirectory'];
+
+/**
  * `source` without the comment block that ends right above `classStart`.
  * Throws when there is no such block, so a moved or missing class comment
  * cannot turn the comparison below into a comparison of nothing.
@@ -131,12 +138,42 @@ describe('re/task FolderFs plugin: the native side of the JS contract', () => {
 			(m) => m[1]
 		);
 		const swiftMethods = [...swift.matchAll(/CAPPluginMethod\(name: "(\w+)"/g)].map((m) => m[1]);
-		expect([...javaMethods].sort()).toEqual([...CONTRACT_METHODS].sort());
+		expect([...javaMethods].sort()).toEqual([...CONTRACT_METHODS, ...ANDROID_ONLY_METHODS].sort());
 		expect(swiftMethods).toEqual(CONTRACT_METHODS);
 		// A method listed for the bridge but not implemented would reject at run time.
 		for (const method of CONTRACT_METHODS) {
 			expect(swift, method).toContain(`@objc func ${method}(_ call: CAPPluginCall)`);
 		}
+	});
+
+	it('Android names a folder that is gone instead of quoting the provider', () => {
+		// The automated backup words FOLDER_NOT_FOUND itself ("the folder is
+		// gone, choose it again"); any other code shows the raw native message.
+		// Every failure of a folder operation asks whether the folder still
+		// exists before it settles on its own code.
+		for (const [what, code] of [
+			['Failed to list folder', 'RESOLVE_FAILED'],
+			['Failed to read file', 'READ_FAILED'],
+			['Failed to write file', 'WRITE_FAILED'],
+			['Failed to delete file', 'DELETE_FAILED']
+		]) {
+			expect(java, what).toContain(`rejectFolderFailure(call, bookmark, "${what}", "${code}", e);`);
+		}
+		expect(java).toMatch(
+			/private void rejectFolderFailure\([\s\S]*?if \(isFolderGone\(bookmark\)\) \{\s+call\.reject\("The linked folder no longer exists", "FOLDER_NOT_FOUND"\);\s+return;/
+		);
+	});
+
+	it('Android reads a folder path only from ids of the system storage provider', () => {
+		// Ids of other providers (cloud drives) are opaque: no path, the name is shown.
+		expect(java).toMatch(
+			/private String displayPathOfTree\(Uri treeUri\) \{\s+if \(!EXTERNAL_STORAGE_AUTHORITY\.equals\(treeUri\.getAuthority\(\)\)\) \{\s+return null;/
+		);
+		expect(java).toContain('EXTERNAL_STORAGE_AUTHORITY = "com.android.externalstorage.documents";');
+		// A path that leads nowhere is never shown.
+		expect(java).toMatch(
+			/public void describeDirectory\(PluginCall call\) \{[\s\S]*?if \(!treeRootExists\(treeUri\)\) \{\s+call\.reject\("The linked folder no longer exists", "FOLDER_NOT_FOUND"\);/
+		);
 	});
 
 	it('Android keeps the WRITE grant to a folder picked with write: true', () => {

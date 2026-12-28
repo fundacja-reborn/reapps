@@ -45,8 +45,9 @@
   const controlsDisabled = $derived(busy || disabled);
   const actionsDisabled = $derived(controlsDisabled || editing);
   // Source line text: where the folder is now when the platform knows it (the
-  // desktop shell: a path that follows renames, kept in order in an RTL
-  // sentence), else the user's label, else the on-disk leaf name.
+  // desktop shell: a path that follows renames; Android: the path in the
+  // device's storage; kept in order in an RTL sentence), else the user's
+  // label, else the on-disk leaf name.
   const sourceText = $derived(
     status.location
       ? isolateLeftToRight(status.location, $textDirection)
@@ -231,7 +232,7 @@
         {$t('settings_page.export_import.folder_sync_edit_heading')}
       </p>
       <!-- The label stands in for a path the platform does not give; with the
-           path shown (desktop) it is not needed. -->
+           path shown (desktop, device storage on Android) it is not needed. -->
       {#if !status.location}
         <div class="space-y-1">
           <label class="text-xs font-medium" for="fs-src-{status.id}">

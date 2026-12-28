@@ -15,7 +15,7 @@
  * function makes the await hang forever). Call it where it is used.
  */
 
-import { registerPlugin } from '@capacitor/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import type { FolderFsPlugin } from '../folder-fs';
 
 let plugin: FolderFsPlugin | null = null;
@@ -24,4 +24,13 @@ let plugin: FolderFsPlugin | null = null;
 export function createCapacitorFolderFs(): FolderFsPlugin {
   plugin ??= registerPlugin<FolderFsPlugin>('FolderFs');
   return plugin;
+}
+
+/**
+ * Whether the plugin of this phone shell has `describeDirectory`: Android
+ * does, iOS does not. The proxy cannot be asked (it answers every method name
+ * and would make a bridge call that can only fail), so the platform decides.
+ */
+export function capacitorFolderFsDescribesDirectories(): boolean {
+  return Capacitor.getPlatform() === 'android';
 }

@@ -13,7 +13,7 @@
  * `__REBORN_NATIVE__` is true); on web this whole module - and the plugin behind
  * it - is dead-code-eliminated.
  */
-import { getFolderFs } from '$lib/utils/native-folder-fs';
+import { folderFsDescribesDirectories, getFolderFs } from '$lib/utils/native-folder-fs';
 import type { AccessState, DirectoryRef, FolderSource, LazyMarkdownEntry, PickOutcome } from './types';
 
 /** The native ref shape (opaque to the folder-sync service). */
@@ -36,15 +36,17 @@ export function createNativeFolderSource(): FolderSource {
     },
 
     async location(ref: DirectoryRef): Promise<string | null> {
-      // Desktop shell only (see FolderFsPlugin.describeDirectory). Gated on the
-      // build flag, not on the method: the Capacitor plugin proxy answers any
-      // method name and would make a bridge call that can only fail. A folder
-      // that is gone shows its name; the sync run reports the error.
-      if (!__REBORN_DESKTOP__) return null;
+      // The desktop shell and Android (see FolderFsPlugin.describeDirectory).
+      // Asked of the shell, not of the method: the Capacitor plugin proxy
+      // answers any method name and on iOS would make a bridge call that can
+      // only fail. Android has no path for a folder of a cloud provider; such a
+      // folder, like one that is gone, shows its name (the sync run reports
+      // the error).
+      if (!folderFsDescribesDirectories()) return null;
       const fs = getFolderFs();
       if (!fs.describeDirectory) return null;
       try {
-        return (await fs.describeDirectory({ bookmark: asRef(ref).bookmark })).path;
+        return (await fs.describeDirectory({ bookmark: asRef(ref).bookmark })).path ?? null;
       } catch {
         return null;
       }
