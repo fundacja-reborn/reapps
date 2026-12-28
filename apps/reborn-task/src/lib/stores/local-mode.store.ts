@@ -18,12 +18,6 @@ import { browser } from '$app/environment';
 export const LOCAL_MODE_KEY = 'reborn_local_mode';
 export const LOCAL_USER_ID_KEY = 'reborn_local_user_id';
 
-/**
- * True in local-only / no-account mode. Read synchronously by the sync service
- * (`get(localOnly)`) to no-op every server round-trip - there is no session.
- */
-export const localOnly = writable(false);
-
 /** v4-shaped UUID matcher - mirrors the shape idb-cleanup's repairUserId expects. */
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -51,6 +45,49 @@ export function readLocalModeFromStorage(): { active: boolean; userId: string | 
 	const userId = localStorage.getItem(LOCAL_USER_ID_KEY);
 	return { active: active && !!userId && UUID_RE.test(userId), userId };
 }
+
+/** localStorage keys of an account session (`initializeAuth()` reads the same two). */
+const ACCESS_TOKEN_KEY = 'access_token';
+const CREDENTIALS_KEY = 'reborn_auth_credentials';
+
+/**
+ * What storage says before the session is restored: local-only mode is on and
+ * no account session is stored. An account always wins over the marker, as in
+ * `initializeAuth()`. False when storage cannot be read.
+ */
+export function startsInLocalMode(): boolean {
+	if (!browser) return false;
+	try {
+		return readLocalModeFromStorage().active && !hasStoredAccount();
+	} catch {
+		return false;
+	}
+}
+
+/** An access token, or a credentials entry with a user profile. */
+function hasStoredAccount(): boolean {
+	if (localStorage.getItem(ACCESS_TOKEN_KEY)) return true;
+	const raw = localStorage.getItem(CREDENTIALS_KEY);
+	if (!raw) return false;
+	try {
+		return !!(JSON.parse(raw) as { user_profile?: unknown } | null)?.user_profile;
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * True in local-only / no-account mode. Read synchronously by the sync service
+ * (`get(localOnly)`) to no-op every server round-trip - there is no session.
+ *
+ * It starts from storage, not from `false`: `initializeAuth()` restores the
+ * mode only after an await, and the connectivity probe can answer before that
+ * and start a push (`network.store.ts`). With `false` in that window the push
+ * sent the operations of a user who has no account, the server answered 401
+ * and the app showed "Session expired". `authOperationsService` still sets the
+ * store on every change of mode (enter, boot restore, upgrade, sign-in).
+ */
+export const localOnly = writable(startsInLocalMode());
 
 /** Clear the local-mode markers (called when upgrading to / logging into an account). */
 export function clearLocalModeMarkers(): void {
