@@ -25,15 +25,15 @@
     themeStorageKey?: string;
   } = $props();
 
-  // Top and bottom padding of the page. With the switchers shown it is their
-  // top edge plus their height and a gap, so the content stays clear of them:
-  // in a viewport shorter than the content (soft keyboard open, a long form)
-  // the content starts at the top edge, where the logo ran into the switchers
-  // under py-8. The same value at the bottom keeps a short card centred.
-  const blockPadding = $derived(
+  // Smallest gap above the content. With the switchers shown it is their top
+  // edge plus their height and a gap, so the content stays clear of them: in a
+  // viewport shorter than the content (soft keyboard open, a long form) the
+  // content starts at the top edge, where the logo ran into the switchers
+  // under the former py-8.
+  const topGap = $derived(
     showLocaleSwitcher || showThemeSwitcher
-      ? 'py-[calc(max(1rem,env(safe-area-inset-top,0px))+2.5rem)]'
-      : 'py-8'
+      ? 'min-h-[calc(max(1rem,env(safe-area-inset-top,0px))+2.5rem)]'
+      : 'min-h-8'
   );
 </script>
 
@@ -43,8 +43,15 @@
      shrinks to the area above the keyboard, re-centering a short card there and
      letting a tall form scroll its focused input into view. -->
 <div class="relative h-[calc(100dvh-var(--rn-keyboard-inset,0px))] overflow-y-auto">
+  <!-- A column with a growing spacer above and below the content. The two
+       share the free height equally, so the content sits in the middle of the
+       viewport; when half of the free height is less than a spacer's minimum,
+       that spacer keeps its minimum and the other takes what is left. Padding
+       of the same size on both sides did the first part too, but made the page
+       scroll as soon as the content came within twice the top gap of the
+       viewport height (the sign-up form on a phone, with no keyboard open). -->
   <div
-    class="min-h-[calc(100dvh-var(--rn-keyboard-inset,0px))] flex items-center justify-center px-4 sm:px-6 lg:px-8 relative {blockPadding}"
+    class="min-h-[calc(100dvh-var(--rn-keyboard-inset,0px))] flex flex-col items-center px-4 sm:px-6 lg:px-8 relative"
   >
     {#if showLocaleSwitcher || showThemeSwitcher}
       <!-- top: max() keeps the switchers below the iOS notch/Dynamic Island (env() is 0 elsewhere) -->
@@ -59,6 +66,8 @@
         {/if}
       </div>
     {/if}
+
+    <div class="flex-1 {topGap}" aria-hidden="true"></div>
 
     <div class="max-w-md w-full space-y-8">
       {#if header || title || subtitle}
@@ -92,5 +101,7 @@
         </div>
       {/if}
     </div>
+
+    <div class="flex-1 min-h-8" aria-hidden="true"></div>
   </div>
 </div>
