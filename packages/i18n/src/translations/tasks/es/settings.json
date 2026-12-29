@@ -251,8 +251,8 @@
     },
     "backup_codes": {
       "title": "Códigos de respaldo",
-      "description": "Códigos de acceso de emergencia de un solo uso",
-      "info": "Los códigos de respaldo son contraseñas de un solo uso que le permiten acceder a su cuenta cuando otros métodos de autenticación no están disponibles. En la arquitectura de conocimiento cero, son la única forma de recuperar su cuenta.",
+      "description": "Códigos de un solo uso para la autenticación en dos pasos",
+      "info": "Cada código de respaldo sustituye una vez al código de su aplicación de autenticación, por ejemplo cuando no tiene su teléfono a mano. Los códigos solo funcionan con la autenticación en dos pasos activada y no sustituyen a su contraseña.",
       "generate_button": "Generar códigos de respaldo",
       "regenerate_button": "Generar nuevos códigos",
       "regenerate_warning": "Generar nuevos códigos invalidará todos los códigos existentes. ¿Está seguro de que desea continuar?",

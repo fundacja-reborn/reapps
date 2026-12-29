@@ -1156,7 +1156,7 @@
       "security_keys": "Klucze bezpieczeństwa",
       "security_keys_desc": "Logowanie biometryczne lub kluczem fizycznym",
       "recovery_codes": "Kody odzyskiwania",
-      "recovery_codes_desc": "Jednorazowe kody odzyskiwania konta",
+      "recovery_codes_desc": "Jednorazowe kody do uwierzytelniania dwuskładnikowego",
       "active_sessions": "Aktywne sesje",
       "active_sessions_desc": "Zarządzaj zalogowanymi urządzeniami",
       "delete_account": "Usuń konto",

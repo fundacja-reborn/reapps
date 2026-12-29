@@ -39,7 +39,7 @@ Serwer widzi **graf strukturalny** (które zadania należą do której listy, kt
 | Derywacja klucza | **PBKDF2** (Web Crypto API) | 600 000 iteracji, SHA-256 |
 | Szyfrowanie danych | **AES-GCM** | Klucze 256-bit, unikalny IV na każdą operację |
 | Owijanie klucza głównego | **AES-GCM** przez klucz PBKDF2 | Klucz główny generowany lokalnie, nigdy transmitowany jawnie |
-| Kody odzyskiwania | **SHA-256** | 8 jednorazowych kodów (`XXXXX-XXXXX`), haszowane przed zapisem |
+| Kody zapasowe | **SHA-256** | 8 jednorazowych kodów (`XXXXX-XXXXX`), haszowane przed zapisem |
 | Podpisywanie tokenów | **HMAC-SHA256** (JWT) | Ze wsparciem rotacji sekretu przez podwójną weryfikację |
 
 ### Cykl życia klucza
@@ -55,7 +55,7 @@ Serwer widzi **graf strukturalny** (które zadania należą do której listy, kt
 
 - Uwierzytelnianie nazwą użytkownika i hasłem z weryfikacją Argon2id po stronie serwera
 - Opcjonalne **uwierzytelnianie dwuskładnikowe** (TOTP)
-- **Odzyskiwanie konta** przez jednorazowe kody odzyskiwania (celowy brak odzyskiwania przez e-mail/telefon)
+- **Kody zapasowe** dla kont z uwierzytelnianiem dwuskładnikowym: jednorazowy kod zastępuje kod z aplikacji uwierzytelniającej. Hasła nie da się odzyskać, a odzyskiwania przez e-mail lub telefon celowo nie ma
 
 ### Zarządzanie tokenami
 
@@ -156,7 +156,7 @@ W duchu transparentności - oto świadome kompromisy w obecnej architekturze:
 | `img-src: 'https:'` w Notatkach | Zaakceptowany | Wymagany dla zewnętrznych obrazów osadzonych w notatkach Markdown. Aplikacja zadań ogranicza do `'self' data:`. |
 | Algorytm JWT | HMAC-SHA256 | Podpisywanie asymetryczne (ES256) planowane, ale jeszcze nie wdrożone. Akceptowalne dla wdrożenia na jednym serwerze. |
 | Blacklista tokenów | W pamięci | Blacklista tokenów dostępu nie jest trwała między restartami serwera. Ryzyko niskie dzięki krótkiemu czasowi życia tokenu (15 minut). Trwałość oparta na Redis planowana dla wdrożeń wieloinstancyjnych. |
-| Brak odzyskiwania przez e-mail | Celowy | To funkcja, nie ograniczenie - zapewnia, że serwer nie przechowuje żadnych danych PII poza nazwą użytkownika. Użytkownicy są odpowiedzialni za bezpieczne przechowywanie kodów odzyskiwania. |
+| Brak odzyskiwania hasła i odzyskiwania przez e-mail | Celowy | Serwer nie przechowuje żadnych danych PII poza nazwą użytkownika i nie może odpakować klucza głównego, więc zapomnianego hasła nie da się zresetować, a dane na serwerze pozostają nieczytelne. Kody zapasowe zastępują tylko aplikację uwierzytelniającą konta z 2FA. Użytkownik odpowiada za swoje hasło, kopię swoich danych i, przy 2FA, za kody zapasowe. |
 
 ## Zgłaszanie problemów bezpieczeństwa
 

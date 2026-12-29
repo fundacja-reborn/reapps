@@ -231,6 +231,7 @@
     "second_factor": {
       "code_label": "Verification code",
       "code_hint": "Enter the 6-digit code from your authenticator app or one of your recovery codes.",
+      "recovery_hint": "Enter one of your unused recovery codes. Each code works once.",
       "code_invalid": "This code is not correct. Use the current code from your authenticator app or a recovery code you have not used yet."
     }
   },

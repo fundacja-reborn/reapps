@@ -251,8 +251,8 @@
     },
     "backup_codes": {
       "title": "Sicherungscodes",
-      "description": "Einmalige Notfallzugangscodes",
-      "info": "Sicherungscodes sind Einmalpassw\u00f6rter, mit denen Sie auf Ihr Konto zugreifen k\u00f6nnen, wenn andere Authentifizierungsmethoden nicht verf\u00fcgbar sind. In der Zero-Knowledge-Architektur sind sie die einzige M\u00f6glichkeit, Ihr Konto wiederherzustellen.",
+      "description": "Einmalcodes für die Zwei-Faktor-Authentifizierung",
+      "info": "Jeder Sicherungscode ersetzt einmal den Code aus Ihrer Authenticator-App, zum Beispiel wenn Sie Ihr Telefon nicht zur Hand haben. Die Codes funktionieren nur bei aktivierter Zwei-Faktor-Authentifizierung und ersetzen nicht Ihr Passwort.",
       "generate_button": "Sicherungscodes generieren",
       "regenerate_button": "Neue Codes generieren",
       "regenerate_warning": "Das Generieren neuer Codes macht alle bestehenden Codes ung\u00fcltig. Sind Sie sicher, dass Sie fortfahren m\u00f6chten?",

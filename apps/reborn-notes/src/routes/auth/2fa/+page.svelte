@@ -270,15 +270,23 @@
 					>
 						<div class="space-y-2">
 							<Label for="recovery-code">{$t('auth.two_factor.recovery_label')}</Label>
+							<!-- A code is typed by hand from paper or a file: the keyboard
+							     must not correct it, and it is no SMS one-time code. -->
 							<Input
 								id="recovery-code"
 								type="text"
+								autocomplete="off"
+								autocapitalize="characters"
+								autocorrect="off"
+								spellcheck={false}
+								maxlength={20}
 								placeholder="XXXXX-XXXXX"
 								bind:value={recoveryCode}
 								disabled={isLoading}
+								aria-describedby="recovery-code-hint"
 								class="font-mono text-center text-lg tracking-wider h-12"
 							/>
-							<p class="text-xs text-muted-foreground">
+							<p id="recovery-code-hint" class="text-xs text-muted-foreground">
 								{$t('auth.two_factor.recovery_note')}
 							</p>
 						</div>

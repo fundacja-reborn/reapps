@@ -60,8 +60,8 @@
     },
     "backup_codes": {
       "title": "Kody zapasowe",
-      "description": "Jednorazowe kody dostępu awaryjnego",
-      "info": "Kody zapasowe to jednorazowe hasła umożliwiające dostęp do konta gdy inne metody są niedostępne. W architekturze Zero-Knowledge są jedynym sposobem odzyskania konta.",
+      "description": "Jednorazowe kody do uwierzytelniania dwuskładnikowego",
+      "info": "Każdy kod zapasowy zastępuje jeden raz kod z aplikacji uwierzytelniającej, na przykład gdy nie masz przy sobie telefonu. Kody działają tylko przy włączonym uwierzytelnianiu dwuskładnikowym i nie zastępują hasła.",
       "generate_button": "Wygeneruj kody zapasowe",
       "regenerate_button": "Wygeneruj nowe kody",
       "regenerate_warning": "Wygenerowanie nowych kodów unieważni wszystkie dotychczasowe. Czy na pewno chcesz kontynuować?",

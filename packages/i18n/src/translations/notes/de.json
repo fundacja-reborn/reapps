@@ -1156,7 +1156,7 @@
       "security_keys": "Sicherheitsschlüssel",
       "security_keys_desc": "Biometrische oder physische Schlüssel-Anmeldung",
       "recovery_codes": "Wiederherstellungscodes",
-      "recovery_codes_desc": "Einmalige Codes zur Kontowiederherstellung",
+      "recovery_codes_desc": "Einmalcodes für die Zwei-Faktor-Authentifizierung",
       "active_sessions": "Aktive Sitzungen",
       "active_sessions_desc": "Angemeldete Geräte verwalten",
       "delete_account": "Konto löschen",

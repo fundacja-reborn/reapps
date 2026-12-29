@@ -3,6 +3,7 @@
   import { onMount, tick } from 'svelte';
   import { authFetch } from '$lib/utils/auth-fetch';
   import { copyText } from '$lib/utils/clipboard';
+  import { downloadBlob } from '$lib/utils/download';
   import {
     ShieldCheck,
     ShieldAlert,
@@ -179,13 +180,9 @@
       ...newCodes.map((code, i) => `${i + 1}. ${code}`)
     ].join('\n');
 
-    const blob = new Blob([content], { type: 'text/plain' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'reborn-notes-backup-codes.txt';
-    a.click();
-    URL.revokeObjectURL(url);
+    // Through the shared helper: the apps save by share sheet or "Save as...",
+    // where an anchor click on a blob URL does nothing.
+    void downloadBlob(new Blob([content], { type: 'text/plain' }), 'reborn-notes-backup-codes.txt');
   }
 
   async function copyCode(code: string, index: number) {

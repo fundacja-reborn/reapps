@@ -1156,7 +1156,7 @@
       "security_keys": "Security keys",
       "security_keys_desc": "Biometric or physical key login",
       "recovery_codes": "Recovery codes",
-      "recovery_codes_desc": "One-time account recovery codes",
+      "recovery_codes_desc": "One-time codes for two-factor authentication",
       "active_sessions": "Active sessions",
       "active_sessions_desc": "Manage logged-in devices",
       "delete_account": "Delete account",

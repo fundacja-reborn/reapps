@@ -1156,7 +1156,7 @@
       "security_keys": "Clés de sécurité",
       "security_keys_desc": "Connexion biométrique ou par clé physique",
       "recovery_codes": "Codes de récupération",
-      "recovery_codes_desc": "Codes à usage unique pour la récupération du compte",
+      "recovery_codes_desc": "Codes à usage unique pour l'authentification à deux facteurs",
       "active_sessions": "Sessions actives",
       "active_sessions_desc": "Gérer les appareils connectés",
       "delete_account": "Supprimer le compte",

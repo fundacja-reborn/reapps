@@ -231,6 +231,7 @@
     "second_factor": {
       "code_label": "Bestätigungscode",
       "code_hint": "Geben Sie den 6-stelligen Code aus Ihrer Authenticator-App oder einen Ihrer Wiederherstellungscodes ein.",
+      "recovery_hint": "Geben Sie einen Ihrer unbenutzten Wiederherstellungscodes ein. Jeder Code funktioniert einmal.",
       "code_invalid": "Dieser Code ist nicht korrekt. Verwenden Sie den aktuellen Code aus Ihrer Authenticator-App oder einen noch nicht verwendeten Wiederherstellungscode."
     }
   },

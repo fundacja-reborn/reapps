@@ -251,8 +251,8 @@
     },
     "backup_codes": {
       "title": "Backup Codes",
-      "description": "One-time emergency access codes",
-      "info": "Backup codes are one-time passwords that allow you to access your account when other authentication methods are unavailable. In Zero-Knowledge architecture, they are the only way to recover your account.",
+      "description": "One-time codes for two-factor authentication",
+      "info": "Each backup code replaces the code from your authenticator app once, for example when you do not have your phone. The codes work only while two-factor authentication is on and do not replace your password.",
       "generate_button": "Generate Backup Codes",
       "regenerate_button": "Generate New Codes",
       "regenerate_warning": "Generating new codes will invalidate all existing codes. Are you sure you want to continue?",

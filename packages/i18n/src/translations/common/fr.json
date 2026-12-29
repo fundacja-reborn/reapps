@@ -231,6 +231,7 @@
     "second_factor": {
       "code_label": "Code de vérification",
       "code_hint": "Saisissez le code à 6 chiffres de votre application d'authentification ou l'un de vos codes de récupération.",
+      "recovery_hint": "Saisissez l'un de vos codes de récupération non utilisés. Chaque code fonctionne une seule fois.",
       "code_invalid": "Ce code est incorrect. Utilisez le code actuel de votre application d'authentification ou un code de récupération pas encore utilisé."
     }
   },

@@ -251,8 +251,8 @@
     },
     "backup_codes": {
       "title": "Codes de sauvegarde",
-      "description": "Codes d'acc\u00e8s d'urgence \u00e0 usage unique",
-      "info": "Les codes de sauvegarde sont des mots de passe \u00e0 usage unique qui vous permettent d'acc\u00e9der \u00e0 votre compte lorsque les autres m\u00e9thodes d'authentification ne sont pas disponibles. Dans l'architecture Zero Knowledge, ils constituent le seul moyen de r\u00e9cup\u00e9rer votre compte.",
+      "description": "Codes à usage unique pour l'authentification à deux facteurs",
+      "info": "Chaque code de sauvegarde remplace une fois le code de votre application d'authentification, par exemple lorsque vous n'avez pas votre téléphone sous la main. Les codes ne fonctionnent que lorsque l'authentification à deux facteurs est activée et ne remplacent pas votre mot de passe.",
       "generate_button": "G\u00e9n\u00e9rer des codes de sauvegarde",
       "regenerate_button": "G\u00e9n\u00e9rer de nouveaux codes",
       "regenerate_warning": "La g\u00e9n\u00e9ration de nouveaux codes invalidera tous les codes existants. \u00cates-vous s\u00fbr de vouloir continuer ?",
