@@ -50,7 +50,18 @@ const TYPE_ORDER: Record<string, number> = { create: 0, update: 1, delete: 2 };
  *   server does not have counts as done;
  * - a delete makes the updates before it pointless;
  * - of several updates only the newest goes out (each carries the whole
- *   entity).
+ *   entity);
+ * - what comes after a delete is the entity's next life: a backup restored in
+ *   place brings a deleted list or task back under its own id, so its create
+ *   (and what follows it) goes out after the delete. Until 2026-12 a delete
+ *   ended the entity for the queue, and a create queued after it was dropped:
+ *   the restored task stayed on this device only. Without an account the queue
+ *   is never sent, so there every delete is still in it when a backup is
+ *   imported;
+ * - of several creates in one life the newest goes out, and it stands for the
+ *   updates queued before it. A restored backup sends the subtasks of a task
+ *   it brings back once more (the server removed them with the task); taking
+ *   the newest keeps them behind their task in the run.
  */
 export function prepareQueueRun(operations: StorageOfflineOperation[]): QueueRun {
 	const queued = operations.filter(isQueued);
@@ -65,21 +76,43 @@ export function prepareQueueRun(operations: StorageOfflineOperation[]): QueueRun
 	const toSend: StorageOfflineOperation[] = [];
 	for (const ops of byEntity.values()) {
 		ops.sort((a, b) => a.timestamp - b.timestamp);
-		const create = ops.find((op) => op.type === 'create');
-		const remove = ops.find((op) => op.type === 'delete');
 
-		if (create && remove) {
-			if (wasAttempted(create)) toSend.push(remove);
-			continue;
+		let lastDelete = -1;
+		for (let i = ops.length - 1; i >= 0; i--) {
+			if (ops[i].type === 'delete') {
+				lastDelete = i;
+				break;
+			}
 		}
+
+		if (lastDelete >= 0) {
+			// The lives that ended. The server may hold the entity if it was
+			// there before the queue began (the queue does not start with its
+			// create) or if a create of it was sent at least once.
+			const ended = ops.slice(0, lastDelete + 1);
+			const onServer =
+				ended[0].type !== 'create' || ended.some((op) => op.type === 'create' && wasAttempted(op));
+			if (onServer) toSend.push(ops[lastDelete]);
+		}
+
+		// The life that goes on. Of several creates the newest goes out: it
+		// carries the whole entity as it is now, and it was queued after the
+		// create of its parent (a restored task, then its subtasks).
+		const current = ops.slice(lastDelete + 1);
+		const creates = current.filter((op) => op.type === 'create');
+		const create = creates[creates.length - 1];
 		if (create) toSend.push(create);
-		if (remove) {
-			toSend.push(remove);
-			continue;
-		}
-		const updates = ops.filter((op) => op.type === 'update');
+		const updates = current.filter((op) => op.type === 'update');
 		const newestUpdate = updates[updates.length - 1];
-		if (newestUpdate) toSend.push(newestUpdate);
+		// An update older than that create is already in it - unless an earlier
+		// create may have reached the server: then the server answers the create
+		// with the row it has, and the update is what brings that row up to date.
+		if (
+			newestUpdate &&
+			(!create || newestUpdate.timestamp >= create.timestamp || creates.some(wasAttempted))
+		) {
+			toSend.push(newestUpdate);
+		}
 	}
 
 	toSend.sort(

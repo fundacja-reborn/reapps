@@ -33,8 +33,10 @@ describe('reborn-task import summary - i18n interpolation (regression)', () => {
 		expect(calls.length).toBe(2);
 	});
 
-	it('localizes the skipped-count and error-list lines', () => {
-		expect(page).toMatch(/import_export\.import_skipped_note'/);
+	it('localizes the outcome lines and the error list', () => {
+		expect(page).toMatch(/import_export\.import_unchanged'/);
+		expect(page).toMatch(/import_export\.import_restored_from_trash'/);
+		expect(page).toMatch(/import_export\.import_relinked'/);
 		expect(page).toMatch(/import_export\.import_errors_title'/);
 		expect(page).toMatch(/import_export\.import_errors_more'/);
 	});
