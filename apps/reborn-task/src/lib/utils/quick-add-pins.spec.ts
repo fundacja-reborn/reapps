@@ -100,56 +100,45 @@ describe('arrangeQuickAddRows', () => {
 	const sorted = rows(['a', 'b', 'c', 'new1', 'new2']);
 
 	it('keeps sort order without pins', () => {
-		const result = arrangeQuickAddRows(sorted, [], 'above', 50);
+		const result = arrangeQuickAddRows(sorted, [], 50);
 		expect(ids(result.rows)).toEqual(['a', 'b', 'c', 'new1', 'new2']);
 		expect(result.pinned.size).toBe(0);
 		expect(result.hasMore).toBe(false);
 	});
 
-	it('field above: pinned rows first, newest on top', () => {
-		const result = arrangeQuickAddRows(sorted, ['new1', 'new2'], 'above', 50);
+	it('puts pinned rows first, newest on top', () => {
+		const result = arrangeQuickAddRows(sorted, ['new1', 'new2'], 50);
 		expect(ids(result.rows)).toEqual(['new2', 'new1', 'a', 'b', 'c']);
 		expect([...result.pinned].sort()).toEqual(['new1', 'new2']);
-	});
-
-	it('field below: pinned rows last, in the order they were added', () => {
-		// "Newest first" sort puts new tasks on top, far from a field at the bottom.
-		const newestFirst = rows(['new2', 'new1', 'a', 'b', 'c']);
-		const result = arrangeQuickAddRows(newestFirst, ['new1', 'new2'], 'below', 50);
-		expect(ids(result.rows)).toEqual(['a', 'b', 'c', 'new1', 'new2']);
 	});
 
 	it('only reorders: a pinned task the filter hides stays hidden', () => {
 		// new1 got a date and left "No date"; new2 was completed.
 		const visible = rows(['a', 'b']);
-		const result = arrangeQuickAddRows(visible, ['new1', 'new2'], 'above', 50);
+		const result = arrangeQuickAddRows(visible, ['new1', 'new2'], 50);
 		expect(ids(result.rows)).toEqual(['a', 'b']);
 		expect(result.pinned.size).toBe(0);
 	});
 
 	it('holds pinned rows in place when a sync re-sorts the rest', () => {
-		const before = arrangeQuickAddRows(rows(['a', 'b', 'new1']), ['new1'], 'above', 50);
-		const afterSync = arrangeQuickAddRows(rows(['b', 'new1', 'x', 'a']), ['new1'], 'above', 50);
+		const before = arrangeQuickAddRows(rows(['a', 'b', 'new1']), ['new1'], 50);
+		const afterSync = arrangeQuickAddRows(rows(['b', 'new1', 'x', 'a']), ['new1'], 50);
 		expect(ids(before.rows)[0]).toBe('new1');
 		expect(ids(afterSync.rows)).toEqual(['new1', 'b', 'x', 'a']);
 	});
 
 	it('renders pinned rows at once in a long, paged list', () => {
 		const long = rows([...Array.from({ length: 120 }, (_, i) => `t${i}`), 'new1']);
-		const below = arrangeQuickAddRows(long, ['new1'], 'below', 50);
-		expect(below.rows).toHaveLength(51);
-		expect(ids(below.rows).at(-1)).toBe('new1');
-		expect(ids(below.rows).at(-2)).toBe('t49');
-		expect(below.hasMore).toBe(true);
-
-		const above = arrangeQuickAddRows(long, ['new1'], 'above', 50);
-		expect(ids(above.rows).slice(0, 2)).toEqual(['new1', 't0']);
-		expect(above.rows).toHaveLength(51);
+		const result = arrangeQuickAddRows(long, ['new1'], 50);
+		expect(ids(result.rows).slice(0, 2)).toEqual(['new1', 't0']);
+		expect(result.rows).toHaveLength(51);
+		expect(ids(result.rows).at(-1)).toBe('t49');
+		expect(result.hasMore).toBe(true);
 	});
 
 	it('pages only the unpinned rows', () => {
-		const result = arrangeQuickAddRows(rows(['a', 'b', 'new1']), ['new1'], 'below', 2);
-		expect(ids(result.rows)).toEqual(['a', 'b', 'new1']);
+		const result = arrangeQuickAddRows(rows(['a', 'b', 'new1']), ['new1'], 2);
+		expect(ids(result.rows)).toEqual(['new1', 'a', 'b']);
 		expect(result.hasMore).toBe(false);
 	});
 });

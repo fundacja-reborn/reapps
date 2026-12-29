@@ -75,6 +75,7 @@
     "starred": "Aufgabe markiert",
     "unstarred": "Markierung entfernt",
     "completed": "Aufgabe als erledigt markiert",
+    "completed_next": "Aufgabe als erledigt markiert. Nächstes Vorkommen: {date}",
     "uncompleted": "Aufgabe als unerledigt markiert",
     "moved": "Aufgabe erfolgreich verschoben"
   },

@@ -15,6 +15,12 @@ const logger = createLogger('RecurrenceService');
  */
 const MIGRATION_KEY = 'recurrence_single_instance_migrated';
 
+/** When the next instance of a recurring task is due. */
+export interface NextOccurrence {
+	due_date: string;
+	has_time: boolean;
+}
+
 export class RecurrenceService {
 	/**
 	 * Check interval in milliseconds (5 minutes)
@@ -161,15 +167,17 @@ export class RecurrenceService {
 
 	/**
 	 * Public entry-point to generate the next instance for a single template
-	 * (called after completion / skip / rule change).
+	 * (called after completion / skip / rule change). Returns when the instance
+	 * it created is due, `null` when it created none.
 	 */
-	async generateNextInstanceForTemplate(templateId: string) {
+	async generateNextInstanceForTemplate(templateId: string): Promise<NextOccurrence | null> {
 		const template = await taskStore.get(templateId);
-		if (!template || !template.recurrence_rule_encrypted || template.deleted_at) return;
-		await this.generateNextInstanceIfNeeded(template);
+		if (!template || !template.recurrence_rule_encrypted || template.deleted_at) return null;
+		const next = await this.generateNextInstanceIfNeeded(template);
 
 		const { taskCounts } = await import('$lib/stores/task-counts.store');
 		await taskCounts.refresh();
+		return next;
 	}
 
 	// ---------------------------------------------------------------------------
@@ -180,8 +188,12 @@ export class RecurrenceService {
 	 * Ensure exactly one active instance exists for a template.
 	 * - If an active (non-completed, non-deleted) instance exists → do nothing.
 	 * - Otherwise compute the next occurrence date and create one instance.
+	 *
+	 * Returns when the created instance is due, `null` when none was created.
 	 */
-	private async generateNextInstanceIfNeeded(template: TaskEncryptedBooleans) {
+	private async generateNextInstanceIfNeeded(
+		template: TaskEncryptedBooleans
+	): Promise<NextOccurrence | null> {
 		const instances = await taskQueries.instancesOfTemplate(template.id);
 		const hasActiveInstance = instances.some((i) => !i.is_completed && !i.deleted_at);
 
@@ -189,7 +201,7 @@ export class RecurrenceService {
 			logger.debug('Template already has an active instance, skipping', {
 				templateId: template.id
 			});
-			return;
+			return null;
 		}
 
 		// Decrypt RRULE
@@ -206,7 +218,7 @@ export class RecurrenceService {
 				completed: meta.completed_occurrences_count,
 				limit: countLimit
 			});
-			return;
+			return null;
 		}
 
 		// Compute next occurrence date
@@ -215,7 +227,7 @@ export class RecurrenceService {
 			logger.info('No more occurrences for template (UNTIL/end of rule)', {
 				templateId: template.id
 			});
-			return;
+			return null;
 		}
 
 		// Create one instance
@@ -225,18 +237,20 @@ export class RecurrenceService {
 			: undefined;
 
 		const instanceDueDate = this.normalizeDueDate(nextDate, !!meta.has_time);
+		const hasTime = meta.has_time || false;
 
 		await this.createInstance(template, {
 			title: decryptedTitle,
 			description: decryptedDescription,
 			due_date: instanceDueDate,
-			has_time: meta.has_time || false
+			has_time: hasTime
 		});
 
 		logger.info('Generated next single instance', {
 			templateId: template.id,
 			dueDate: instanceDueDate
 		});
+		return { due_date: instanceDueDate, has_time: hasTime };
 	}
 
 	/**
@@ -341,15 +355,16 @@ export class RecurrenceService {
 	/**
 	 * Handle completion of a recurring task instance.
 	 * Increments completed count on template, then immediately generates the
-	 * next single instance.
+	 * next single instance. Returns when that instance is due, `null` when the
+	 * rule has ended or the instance could not be created. Never rejects.
 	 */
-	async handleInstanceCompletion(taskId: string) {
+	async handleInstanceCompletion(taskId: string): Promise<NextOccurrence | null> {
 		try {
 			const task = await taskStore.get(taskId);
-			if (!task || !task.parent_task_id) return;
+			if (!task || !task.parent_task_id) return null;
 
 			const template = await taskStore.get(task.parent_task_id);
-			if (!template || !template.is_template) return;
+			if (!template || !template.is_template) return null;
 
 			// Decrypt metadata to get current completed count
 			const meta = await this.decryptMeta(template);
@@ -360,9 +375,10 @@ export class RecurrenceService {
 			});
 
 			// Generate next single instance for this template only
-			await this.generateNextInstanceForTemplate(template.id);
+			return await this.generateNextInstanceForTemplate(template.id);
 		} catch (error: unknown) {
 			logger.error('Failed to handle instance completion', { taskId, error });
+			return null;
 		}
 	}
 

@@ -23,6 +23,14 @@
   "show_completed_tasks": "إظهار المهام المكتملة",
   "show_completed_section": "إظهار المهام المكتملة ({count})",
   "completed_count": "المكتملة ({count})",
+  "due_groups": {
+    "overdue": "المتأخرة ({count})",
+    "today": "اليوم ({count})",
+    "next_7_days": "خلال 7 أيام ({count})",
+    "next_30_days": "خلال 30 يومًا ({count})",
+    "no_date": "بلا تاريخ ({count})",
+    "later": "لاحقًا ({count})"
+  },
   "completed_tasks": "المهام المكتملة",
   "no_starred_tasks": "لا توجد مهام مميّزة بنجمة",
   "star_tasks_info": "ميّز المهام المهمة بنجمة للعثور عليها بسرعة",

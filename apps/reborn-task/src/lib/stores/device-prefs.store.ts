@@ -17,8 +17,8 @@ export interface DevicePrefs {
 	 * Phone layout only: show the floating "New task" button in the bottom
 	 * corner of the task list. On by default - adding a task is the app's main
 	 * action, the rail's button sits in the corner the thumb reaches last and
-	 * the quick-add field of a long list is below the fold. A matter of how this
-	 * device is held, so it stays per device.
+	 * the quick-add field at the top of a long list scrolls out of view. A
+	 * matter of how this device is held, so it stays per device.
 	 */
 	newTaskFab: boolean;
 }

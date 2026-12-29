@@ -3,6 +3,8 @@
   Full-featured task list for sidebar display (24rem wide).
   Used when icon rail section is a filter (all, starred, overdue, today, upcoming, no_date, trash).
   Displays filtered tasks using TaskItem with checkbox, star, due date, list name.
+  Sorted by due date, the views that span several horizons (all, starred,
+  upcoming) show their tasks in due groups, the far ones folded (due-horizon.ts).
   Completed tasks hidden in collapsible accordion.
   Click on task → opens task detail in main area.
   Keyboard navigation: Arrow Up/Down to move between tasks.
@@ -21,13 +23,14 @@
 	import { Accordion as AccordionPrimitive } from 'bits-ui';
 	import { activeLists } from '$lib/stores/decrypted-lists.store';
 	import { taskOperationsService } from '$lib/services/task-operations.service';
+	import { announceCompletion } from '$lib/services/completion-toast';
 	import { trashManagementService } from '$lib/services/trash-management.service';
 	import { t } from '$lib/stores/i18n.store';
 	import { accountDeleted, sessionExpired } from '$lib/stores/session-expired.store';
 	import { isInitialSync, isInitialSyncFailed } from '$lib/stores/sync-status.store';
 	import FirstSyncFailedState from '$lib/components/sync/FirstSyncFailedState.svelte';
 	import { createLogger } from '@reborn/utils';
-	import { TaskItem, TaskSortButton } from '$lib/components/tasks';
+	import { DueGroupHeader, TaskItem, TaskSortButton } from '$lib/components/tasks';
 	import { DeleteTaskDialog } from '$lib/components/tasks/dialogs';
 	import { ConfirmDialog } from '$lib/components/shared/dialogs';
 	import SwipeableItem from '$lib/components/ui/SwipeableItem.svelte';
@@ -35,8 +38,9 @@
 	import type { Section } from '../IconNav.svelte';
 	import { taskListView, type ListViewSection } from '$lib/stores/task-list-view.store';
 	import { taskSortStore } from '$lib/stores/task-sort.store';
+	import { laterGroupOpen } from '$lib/stores/later-group.store';
+	import { arrangeTaskRows, dueGroupsApply, dueHorizonBounds } from '$lib/utils/due-horizon';
 	import {
-		arrangeQuickAddRows,
 		NO_QUICK_ADD_PINS,
 		pinQuickAddTask,
 		pinsInScope,
@@ -164,10 +168,28 @@
 		});
 	});
 
+	// ── Due groups ──────────────────────────────────────────────────
+	// Sorted by due date, the view names how far each task is and folds the
+	// far ones away (due-horizon.ts). Any other sort, a search and the views
+	// of a single horizon stay flat.
+	const dueGroups = $derived.by(() => {
+		void $taskSortStore; // a new sort decides again
+		return dueGroupsApply({
+			sort: taskSortStore.getListSort(section),
+			section,
+			searching: !!searchInput
+		});
+	});
+
 	const arrangedActive = $derived(
-		arrangeQuickAddRows(activeTasks, pinsInScope(quickAddPins, pinScope).ids, 'above', visibleCount)
+		arrangeTaskRows(activeTasks, {
+			pinnedIds: pinsInScope(quickAddPins, pinScope).ids,
+			limit: visibleCount,
+			groups: dueGroups
+				? { bounds: dueHorizonBounds(), laterOpen: $laterGroupOpen[section] === true }
+				: null
+		})
 	);
-	const visibleActiveTasks = $derived(arrangedActive.rows);
 	const hasMore = $derived(arrangedActive.hasMore);
 
 	function handleQuickAddCreating(taskId: string) {
@@ -270,10 +292,9 @@
 	let moveCompletedToTrashOpen = $state(false);
 
 	// ── Task actions ────────────────────────────────────────────────
-	async function handleTaskComplete(task: TaskListItem, completed: boolean) {
+	async function handleTaskComplete(task: TaskListItem) {
 		try {
-			await taskOperationsService.toggleCompleted(task.id);
-			toastStore.success(completed ? $t('task.success.completed') : $t('task.success.uncompleted'));
+			announceCompletion(await taskOperationsService.toggleCompleted(task.id));
 		} catch {
 			toastStore.error($t('task.errors.update_failed'));
 		}
@@ -392,6 +413,21 @@
 	}
 </script>
 
+{#snippet activeRow(task: TaskListItem)}
+	<div in:taskRowIn={{ pinned: arrangedActive.pinned.has(task.id) }}>
+		<SwipeableItem onDelete={() => handleSwipeDelete(task)} deleteButtonWidth={64}>
+			<TaskItem
+				{task}
+				listName={showListName ? getListName(task.task_list_id) : null}
+				{showListName}
+				onClick={() => onTaskSelect(task.id)}
+				onComplete={() => handleTaskComplete(task)}
+				onToggleStar={() => handleToggleStar(task)}
+			/>
+		</SwipeableItem>
+	</div>
+{/snippet}
+
 <div class="flex h-full flex-col">
 	<!-- Header -->
 	<div class="flex h-10 shrink-0 items-center gap-1 px-5">
@@ -494,23 +530,40 @@
 				{/each}
 			</div>
 		{:else}
-			<!-- Active tasks -->
-			<div class="flex flex-col gap-2 py-1" role="listitem">
-				{#each visibleActiveTasks as task (task.id)}
-					<div in:taskRowIn={{ pinned: arrangedActive.pinned.has(task.id) }}>
-						<SwipeableItem onDelete={() => handleSwipeDelete(task)} deleteButtonWidth={64}>
-							<TaskItem
-								{task}
-								listName={showListName ? getListName(task.task_list_id) : null}
-								{showListName}
-								onClick={() => onTaskSelect(task.id)}
-								onComplete={(completed) => handleTaskComplete(task, completed)}
-								onToggleStar={() => handleToggleStar(task)}
-							/>
-						</SwipeableItem>
-					</div>
-				{/each}
-			</div>
+			<!-- Active tasks. One keyed list of rows and group headers: when a
+			     pin ends or a task changes group, its row moves instead of being
+			     drawn again. -->
+			{#if arrangedActive.rows.length > 0}
+				<div class="flex flex-col gap-2 py-1" role="listitem">
+					{#each arrangedActive.rows as row (row.key)}
+						{#if row.kind === 'header'}
+							<DueGroupHeader horizon={row.horizon} count={row.count} />
+						{:else}
+							{@render activeRow(row.task)}
+						{/if}
+					{/each}
+				</div>
+			{/if}
+
+			<!-- Far-away tasks: folded until asked for, the choice kept per view. -->
+			{#if arrangedActive.later}
+				{@const later = arrangedActive.later}
+				<div class="pt-1">
+					<DueGroupHeader
+						horizon="later"
+						count={later.count}
+						open={later.open}
+						onToggle={() => laterGroupOpen.toggle(section)}
+					/>
+					{#if later.open}
+						<div class="flex flex-col gap-2 py-1" role="listitem">
+							{#each later.tasks as task (task.id)}
+								{@render activeRow(task)}
+							{/each}
+						</div>
+					{/if}
+				</div>
+			{/if}
 
 			{#if hasMore}
 				<div bind:this={sentinelEl} class="h-8 w-full" aria-hidden="true"></div>
@@ -550,7 +603,7 @@
 											listName={showListName ? getListName(task.task_list_id) : null}
 											{showListName}
 											onClick={() => onTaskSelect(task.id)}
-											onComplete={(completed) => handleTaskComplete(task, completed)}
+											onComplete={() => handleTaskComplete(task)}
 											onToggleStar={() => handleToggleStar(task)}
 										/>
 									{/each}

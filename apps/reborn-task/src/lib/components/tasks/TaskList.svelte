@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { TaskItem } from './index';
+	import { DueGroupHeader, TaskItem } from './index';
 	import SwipeableItem from '../ui/SwipeableItem.svelte';
 	import {
 		toastStore,
@@ -23,20 +23,22 @@
 	import { decryptedTasksByList } from '$lib/stores/decrypted-tasks.store';
 	import { listById } from '$lib/stores/decrypted-lists.store';
 	import { taskOperationsService } from '$lib/services/task-operations.service';
+	import { announceCompletion } from '$lib/services/completion-toast';
 	import { matchesFilters, type TaskFilters } from '$lib/services/task-filtering.service';
 	import { DeleteTaskDialog } from '../tasks/dialogs';
 	import { ConfirmDialog } from '$lib/components/shared/dialogs';
 	import QuickAddTask from './QuickAddTask.svelte';
 	import { taskSortStore } from '$lib/stores/task-sort.store';
+	import { laterGroupOpen } from '$lib/stores/later-group.store';
+	import { arrangeTaskRows, dueGroupsApply, dueHorizonBounds } from '$lib/utils/due-horizon';
 	import {
-		arrangeQuickAddRows,
 		NO_QUICK_ADD_PINS,
 		pinQuickAddTask,
 		pinsInScope,
 		quickAddPinScope,
 		type QuickAddPins
 	} from '$lib/utils/quick-add-pins';
-	import { QUICK_ADD_ROW_IN_MS, taskRowIn } from '$lib/utils/task-row-transition';
+	import { taskRowIn } from '$lib/utils/task-row-transition';
 	import { prefersReducedMotion } from 'svelte/motion';
 
 	const logger = createLogger('TaskList');
@@ -59,7 +61,9 @@
 	const CHUNK_SIZE = 50;
 	let visibleCount = $state(CHUNK_SIZE);
 	let sentinel = $state<HTMLElement | undefined>(undefined);
+	// The arrow keys walk the active rows: the list and the "later" group under it.
 	let listContainer = $state<HTMLElement | undefined>(undefined);
+	let laterContainer = $state<HTMLElement | undefined>(undefined);
 
 	// Load more tasks as sentinel enters viewport
 	$effect(() => {
@@ -75,9 +79,9 @@
 
 	function handleListKeyDown(e: KeyboardEvent) {
 		if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-		const container = listContainer;
-		if (!container) return;
-		const items = Array.from(container.querySelectorAll<HTMLElement>('[data-task-item]'));
+		const items = [listContainer, laterContainer].flatMap((container) =>
+			container ? Array.from(container.querySelectorAll<HTMLElement>('[data-task-item]')) : []
+		);
 		if (!items.length) return;
 		const idx = items.indexOf(document.activeElement as HTMLElement);
 		e.preventDefault();
@@ -112,7 +116,6 @@
 	onDestroy(() => {
 		unsubscribe();
 		unsubscribeList();
-		clearTimeout(revealTimer);
 	});
 
 	// Podział zadań na aktywne i wykonane (z uwzględnieniem filtrów)
@@ -123,9 +126,9 @@
 		tasks.filter((task) => task.is_completed && matchesFilters(task, filters))
 	);
 
-	// ── Tasks added from the field stay right above it ──────────────
-	// In the order they were added, until the list's sort changes or the list is
-	// left (guideline 51, "Nowe zadanie przy polu"). Another list remounts this
+	// ── Tasks added from the field stay right under it ──────────────
+	// Newest on top, until the list's sort changes or the list is left
+	// (guideline 51, "Nowe zadanie przy polu"). Another list remounts this
 	// component ({#key} in both parents), and so does opening a task on desktop.
 	let quickAddPins = $state<QuickAddPins>(NO_QUICK_ADD_PINS);
 	const pinScope = $derived.by(() => {
@@ -141,31 +144,29 @@
 		});
 	});
 
+	// ── Due groups ──────────────────────────────────────────────────
+	// Sorted by due date, the list names how far each task is and folds the
+	// far ones away (due-horizon.ts); any other sort stays flat. The field sits
+	// above the first group, so it does not read as part of any of them.
+	const dueGroups = $derived.by(() => {
+		void $taskSortStore; // a new sort decides again
+		return dueGroupsApply({ sort: taskSortStore.getListSort(listId) });
+	});
+
 	const arrangedActive = $derived(
-		arrangeQuickAddRows(activeTasks, pinsInScope(quickAddPins, pinScope).ids, 'below', visibleCount)
+		arrangeTaskRows(activeTasks, {
+			pinnedIds: pinsInScope(quickAddPins, pinScope).ids,
+			limit: visibleCount,
+			groups: dueGroups
+				? { bounds: dueHorizonBounds(), laterOpen: $laterGroupOpen[listId] === true }
+				: null
+		})
 	);
-	let visibleActiveTasks = $derived(arrangedActive.rows);
 	let hasMoreTasks = $derived(arrangedActive.hasMore);
 
 	function handleQuickAddCreating(taskId: string) {
 		quickAddPins = pinQuickAddTask(quickAddPins, pinScope, taskId);
 	}
-
-	// The new row pushes the field down; once it has grown in, bring the field
-	// back into view (on a phone it can slip under the keyboard). Timed from the
-	// row's first render, which comes before createTask() resolves.
-	let lastRevealedPin: string | undefined;
-	let revealTimer: ReturnType<typeof setTimeout> | undefined;
-	$effect(() => {
-		const newest = pinsInScope(quickAddPins, pinScope).ids.at(-1);
-		if (!newest || newest === lastRevealedPin || !arrangedActive.pinned.has(newest)) return;
-		lastRevealedPin = newest;
-		clearTimeout(revealTimer);
-		revealTimer = setTimeout(
-			() => quickAddRef?.reveal(),
-			prefersReducedMotion.current ? 0 : QUICK_ADD_ROW_IN_MS
-		);
-	});
 
 	// Load tasks when component mounts or listId changes
 	$effect(() => {
@@ -188,11 +189,9 @@
 		await goto(`/tasks/${taskId}`);
 	}
 
-	async function handleTaskComplete(task: TaskListItem, completed: boolean) {
+	async function handleTaskComplete(task: TaskListItem) {
 		try {
-			await taskOperationsService.toggleCompleted(task.id);
-
-			toastStore.success(completed ? $t('task.success.completed') : $t('task.success.uncompleted'));
+			announceCompletion(await taskOperationsService.toggleCompleted(task.id));
 		} catch (error: unknown) {
 			logger.error('Failed to update task completion:', error);
 			toastStore.error($t('task.errors.update_failed'));
@@ -296,12 +295,39 @@
 	});
 </script>
 
+{#snippet activeRow(task: TaskListItem)}
+	<div
+		role="listitem"
+		in:taskRowIn={{ pinned: arrangedActive.pinned.has(task.id), fadeMs: 250 }}
+		out:fade={{ duration: prefersReducedMotion.current ? 0 : 250 }}
+	>
+		<SwipeableItem onDelete={() => handleTaskDelete(task.id)}>
+			<TaskItem
+				{task}
+				listName={currentList?.name}
+				onClick={() => handleTaskClick(task.id)}
+				onComplete={() => handleTaskComplete(task)}
+				onToggleStar={() => handleToggleStar(task)}
+			/>
+		</SwipeableItem>
+	</div>
+{/snippet}
+
 <div class={className} aria-busy={isLoading}>
 	{#if isLoading}
 		<div class="flex justify-center py-8">
 			<LoadingSpinner />
 		</div>
 	{:else}
+		<!-- Quick add, above the list and its groups, so it reads as adding to
+		     the list and not to the group it would otherwise sit under. Shown
+		     for an empty list too (the first task), and with an expired session:
+		     the master key is kept, the task is saved to IndexedDB and syncs
+		     after re-auth (offline-first, 31-session-expiry-handling.md). -->
+		<div class="mb-3">
+			<QuickAddTask bind:this={quickAddRef} {listId} onCreating={handleQuickAddCreating} />
+		</div>
+
 		{#if tasks.length === 0}
 			<div class="text-center py-12 text-muted-foreground">
 				{#if $sessionExpired}
@@ -324,8 +350,10 @@
 			<div class="text-center py-8 text-muted-foreground">
 				<p>{$t('taskList.no_active_tasks')}</p>
 			</div>
-		{:else}
-			<!-- Lista zadań aktywnych -->
+		{:else if arrangedActive.rows.length > 0}
+			<!-- Active tasks. One keyed list of rows and group headers: when a
+			     pin ends or a task changes group, its row moves instead of being
+			     drawn again. -->
 			<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 			<div
 				class="space-y-2"
@@ -334,40 +362,52 @@
 				bind:this={listContainer}
 				onkeydown={handleListKeyDown}
 			>
-				{#each visibleActiveTasks as task (task.id)}
-					<div
-						role="listitem"
-						in:taskRowIn={{ pinned: arrangedActive.pinned.has(task.id), fadeMs: 250 }}
-						out:fade={{ duration: prefersReducedMotion.current ? 0 : 250 }}
-					>
-						<SwipeableItem onDelete={() => handleTaskDelete(task.id)}>
-							<TaskItem
-								{task}
-								listName={currentList?.name}
-								onClick={() => handleTaskClick(task.id)}
-								onComplete={(completed) => handleTaskComplete(task, completed)}
-								onToggleStar={() => handleToggleStar(task)}
-							/>
-						</SwipeableItem>
-					</div>
+				{#each arrangedActive.rows as row (row.key)}
+					{#if row.kind === 'header'}
+						<DueGroupHeader horizon={row.horizon} count={row.count} size="md" />
+					{:else}
+						{@render activeRow(row.task)}
+					{/if}
 				{/each}
-				{#if hasMoreTasks}
-					<div bind:this={sentinel} class="h-1" aria-hidden="true"></div>
+			</div>
+		{/if}
+
+		<!-- Far-away tasks: folded until asked for, the choice kept per list. -->
+		{#if arrangedActive.later}
+			{@const later = arrangedActive.later}
+			<div class="mt-2">
+				<DueGroupHeader
+					horizon="later"
+					count={later.count}
+					size="md"
+					open={later.open}
+					onToggle={() => laterGroupOpen.toggle(listId)}
+				/>
+				{#if later.open}
+					<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+					<div
+						class="space-y-2 pt-1"
+						role="list"
+						aria-label={$t('taskList.due_groups.later', { values: { count: later.count } })}
+						bind:this={laterContainer}
+						onkeydown={handleListKeyDown}
+					>
+						{#each later.tasks as task (task.id)}
+							{@render activeRow(task)}
+						{/each}
+					</div>
 				{/if}
 			</div>
 		{/if}
 
-		<!-- Quick add - renderowany też dla pustej listy (pierwsze zadanie).
-		     Celowo widoczny także przy wygasłej sesji: master key jest zachowany,
-		     więc zapis idzie do IndexedDB i synchronizuje się po re-auth (offline-first,
-		     patrz 31-session-expiry-handling.md - nie blokujemy pracy lokalnej). -->
-		<div class="mt-3">
-			<QuickAddTask bind:this={quickAddRef} {listId} onCreating={handleQuickAddCreating} />
-		</div>
+		{#if hasMoreTasks}
+			<div bind:this={sentinel} class="h-1" aria-hidden="true"></div>
+		{/if}
 
-		<!-- Sekcja zadań wykonanych (jeśli istnieją) -->
+		<!-- Sekcja zadań wykonanych (jeśli istnieją). Right under the "later"
+		     group when there is one: two folded sections read as a pair. -->
 		{#if completedTasks.length > 0}
-			<div class="mt-6">
+			<div class={arrangedActive.later ? 'mt-1' : 'mt-6'}>
 				<Accordion type="single">
 					<AccordionItem value="completed" class="group border-none">
 						<AccordionPrimitive.Header class="flex items-center">
@@ -400,7 +440,7 @@
 												{task}
 												listName={currentList?.name}
 												onClick={() => handleTaskClick(task.id)}
-												onComplete={(completed) => handleTaskComplete(task, completed)}
+												onComplete={() => handleTaskComplete(task)}
 												onToggleStar={() => handleToggleStar(task)}
 											/>
 										</SwipeableItem>

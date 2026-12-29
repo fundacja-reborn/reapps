@@ -23,6 +23,14 @@
   "show_completed_tasks": "Show completed tasks",
   "show_completed_section": "Show completed tasks ({count})",
   "completed_count": "Completed ({count})",
+  "due_groups": {
+    "overdue": "Overdue ({count})",
+    "today": "Today ({count})",
+    "next_7_days": "Next 7 days ({count})",
+    "next_30_days": "Next 30 days ({count})",
+    "no_date": "No date ({count})",
+    "later": "Later ({count})"
+  },
   "completed_tasks": "Completed tasks",
   "no_starred_tasks": "No starred tasks",
   "star_tasks_info": "Star important tasks to find them quickly",
