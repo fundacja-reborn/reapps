@@ -1562,8 +1562,6 @@
     "tasks/settings:profile.two_factor_auth_step3": { "en": "a5954773b73f", "ar": "135f4d8253f5" },
     "tasks/settings:profile.verification_code": { "en": "a9430fb668fb", "ar": "43b29494f0e4" },
     "tasks/settings:profile.verify_and_enable": { "en": "73ee6b8121d0", "ar": "fab561d7d59a" },
-    "tasks/settings:profile.recovery_codes": { "en": "63e737f5a8fa", "ar": "c39ac11c00ae" },
-    "tasks/settings:profile.recovery_codes_description": { "en": "f636750a4c86", "ar": "8c5b0ec12d1d" },
     "tasks/settings:profile.verification_code_invalid": { "en": "3f0b9e92dc11", "ar": "0f92b2cfdd38" },
     "tasks/settings:profile.2fa_do_not_refresh": { "en": "578d78cc946a", "ar": "67f7f5dc8b58" },
     "tasks/settings:profile.2fa_do_not_refresh_desc": { "en": "8016b2134e7a", "ar": "b456e193d50a" },

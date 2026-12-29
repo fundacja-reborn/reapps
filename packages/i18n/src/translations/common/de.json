@@ -213,19 +213,10 @@
       "recovery_placeholder": "XXXXX-XXXXX"
     },
     "2fa": {
-      "recovery_code_label": "Wiederherstellungscode",
-      "code_label": "2FA-Code",
-      "use_2fa_code": "2FA-Code verwenden",
-      "use_recovery_code": "Wiederherstellungscode verwenden",
       "verify_button": "Überprüfen",
       "errors": {
-        "invalid_code": "Ungültiger 2FA- oder Wiederherstellungscode.",
-        "code_required": "2FA-Code ist erforderlich.",
-        "recovery_required": "Wiederherstellungscode ist erforderlich.",
         "verification_failed": "Überprüfung fehlgeschlagen.",
-        "challenge_expired": "Ihre Verifizierungssitzung ist abgelaufen. Bitte melden Sie sich erneut an.",
-        "decrypt_failed": "2FA-Geheimnis konnte nicht verarbeitet werden. Bitte stellen Sie sicher, dass Ihr Passwort korrekt ist.",
-        "secret_format": "Ungültiges 2FA-Geheimnisformat."
+        "challenge_expired": "Ihre Verifizierungssitzung ist abgelaufen. Bitte melden Sie sich erneut an."
       }
     },
     "second_factor": {

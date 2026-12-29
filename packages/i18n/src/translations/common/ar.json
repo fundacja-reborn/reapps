@@ -213,19 +213,10 @@
       "recovery_placeholder": "XXXXX-XXXXX"
     },
     "2fa": {
-      "recovery_code_label": "رمز الاسترداد",
-      "code_label": "رمز المصادقة الثنائية",
-      "use_2fa_code": "استخدام رمز المصادقة الثنائية",
-      "use_recovery_code": "استخدام رمز الاسترداد",
       "verify_button": "تحقق",
       "errors": {
-        "invalid_code": "رمز المصادقة الثنائية أو رمز الاسترداد غير صحيح.",
-        "code_required": "رمز المصادقة الثنائية مطلوب.",
-        "recovery_required": "رمز الاسترداد مطلوب.",
         "verification_failed": "فشل التحقق.",
-        "challenge_expired": "انتهت صلاحية جلسة التحقق. يُرجى تسجيل الدخول مرة أخرى.",
-        "decrypt_failed": "تعذّرت معالجة المفتاح السري للمصادقة الثنائية. يُرجى التأكد من صحة كلمة المرور.",
-        "secret_format": "تنسيق المفتاح السري للمصادقة الثنائية غير صالح."
+        "challenge_expired": "انتهت صلاحية جلسة التحقق. يُرجى تسجيل الدخول مرة أخرى."
       }
     },
     "second_factor": {
