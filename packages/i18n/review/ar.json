@@ -1749,7 +1749,6 @@
     "tasks/settings:import_export.import_error": { "en": "b3a72d596917", "ar": "55242b49c80d" },
     "tasks/settings:import_export.import_cross_account_error": { "en": "ff78f528a9d6", "ar": "7a3a72ff3b85" },
     "tasks/settings:import_export.import_notes_title": { "en": "5df5c01e0fbb", "ar": "030cf621170c" },
-    "tasks/settings:import_export.import_note_1": { "en": "bf2c1002d022", "ar": "1e10ad5d4c35" },
     "tasks/settings:import_export.import_note_2": { "en": "cd1caa29cbbb", "ar": "5de46d35143b" },
     "tasks/settings:import_export.import_note_3": { "en": "915b55f959d1", "ar": "713373bd4de2" },
     "tasks/settings:delete_account.title": { "en": "cd3253a1c60b", "ar": "565e679ea6c6" },

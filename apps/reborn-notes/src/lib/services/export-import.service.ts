@@ -1078,7 +1078,13 @@ export type BackupImportPlan = {
   counts: Record<NewerLocalPolicy, NotesBackupCounts>;
   /** Foreign backup: folders and tags that go into existing ones of the same name. */
   merged: { folders: number; tags: number };
-  /** Foreign backup: notes that already have a namesake in the same folder (visible duplicates). */
+  /**
+   * Notes the import adds next to a note with the same title in the same
+   * folder (visible duplicates). A foreign backup adds every note; a backup of
+   * this account adds back what is missing, and a namesake is there when the
+   * note was written again after it was deleted or folder sync re-created it
+   * from its file.
+   */
   collisions: { notes: number };
   /** Entries of the file that are damaged and will be left out. */
   invalid: number;
@@ -1125,6 +1131,12 @@ type BackupRunMode =
 type BackupRunOutcome = {
   result: ImportBackupResult;
   counts: Record<NewerLocalPolicy, NotesBackupCounts>;
+  /**
+   * Dry run of a backup of this account: notes it adds back next to a note
+   * with the same title. Zero otherwise (a foreign backup is counted while its
+   * ids are mapped, see `countForeignTitleCollisions`).
+   */
+  addedNextToNamesake: number;
 };
 
 /**
@@ -1150,12 +1162,15 @@ type BackupRunOutcome = {
  */
 export async function analyzeJsonBackup(raw: string, password?: string): Promise<BackupImportPlan> {
   const prepared = await prepareBackup(raw, password);
-  const { counts, result } = await runBackupImport(prepared, { dryRun: true });
+  const { counts, result, addedNextToNamesake } = await runBackupImport(prepared, {
+    dryRun: true
+  });
   return {
     ownership: prepared.ownership,
     counts,
     merged: prepared.merged,
-    collisions: prepared.collisions,
+    collisions:
+      prepared.ownership === 'same' ? { notes: addedNextToNamesake } : prepared.collisions,
     invalid: result.errors.length,
     apply: async (options, onProgress) =>
       (
@@ -1499,6 +1514,9 @@ async function runBackupImport(
   // Notes taken out of the trash that the server knows as trashed: it has to
   // be told before their content is pushed (see pushNoteUntrashBeforeContent).
   const untrashOnServer: string[] = [];
+  // Preview of a backup of this account: the notes it adds back, to count
+  // those that will sit next to a note with the same title.
+  const addedBack: AddedBackNote[] = [];
 
   for (let i = 0; i < notes.length; i++) {
     const note = notes[i];
@@ -1543,7 +1561,19 @@ async function runBackupImport(
       // the user asked for the backup versions; a note that is newer only
       // because its folder was deleted is put back into that folder.
       const decision = decide('notes', existingMeta, validated, contentDiffers);
-      if (dryRun) continue;
+      if (dryRun) {
+        if (
+          prepared.ownership === 'same' &&
+          decision.action === 'add' &&
+          validated.is_archived !== true
+        ) {
+          addedBack.push({
+            title_encrypted: validated.title_encrypted,
+            folder_id: validated.folder_id ?? undefined
+          });
+        }
+        continue;
+      }
 
       if (decision.action === 'keep' || decision.action === 'unchanged') {
         result.skipped++;
@@ -1691,7 +1721,9 @@ async function runBackupImport(
     }
   }
 
-  if (dryRun) return { result, counts };
+  if (dryRun) {
+    return { result, counts, addedNextToNamesake: await countAddedBackNamesakes(addedBack) };
+  }
 
   // Backwards compat: legacy v1 backups contained an explicit `noteTags`
   // array. We still honor it for old files, but new exports omit it because
@@ -1750,7 +1782,7 @@ async function runBackupImport(
     errors: result.errors.length
   });
 
-  return { result, counts };
+  return { result, counts, addedNextToNamesake: 0 };
 }
 
 /**
@@ -1834,6 +1866,40 @@ async function countForeignTitleCollisions(
       if (!target) return undefined;
       return existingFolderIds.has(target) ? target : null;
     },
+    (folderId, title) => findExisting(titleLookup, folderId, title) !== undefined
+  );
+}
+
+/** A note that a backup of this account adds back: what the namesake check reads. */
+type AddedBackNote = { title_encrypted: string; folder_id?: string };
+
+/**
+ * Notes that a backup of this account adds back next to a note with the same
+ * title in the same folder. The original is gone from the device, but a note
+ * of that title may be there again: written anew after the deletion, or
+ * re-created by folder sync from the file that is still on disk. Both stay
+ * (the same title does not mean the same text), so the preview says how many
+ * such pairs there will be.
+ *
+ * Titles are decrypted in memory, for the added notes only, and compared with
+ * the in-memory title index, which leaves the trash out. Nothing is logged.
+ */
+async function countAddedBackNamesakes(added: readonly AddedBackNote[]): Promise<number> {
+  if (added.length === 0 || !cryptoManager.isInitialized()) return 0;
+  const titleLookup = await buildTitleLookupFromIndex();
+  if (titleLookup.size === 0) return 0;
+  const titles: (string | null)[] = [];
+  for (const note of added) {
+    try {
+      titles.push(await cryptoManager.decryptText(note.title_encrypted));
+    } catch {
+      // A title that cannot be read cannot be compared.
+      titles.push(null);
+    }
+  }
+  return countTitleCollisions(
+    titles.map((title) => ({ title: title || 'Untitled' })),
+    (index) => (titles[index] === null ? null : added[index].folder_id),
     (folderId, title) => findExisting(titleLookup, folderId, title) !== undefined
   );
 }

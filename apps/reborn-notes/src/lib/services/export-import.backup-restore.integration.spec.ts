@@ -345,6 +345,51 @@ describe('restoring a backup of this account', () => {
     expect(state.notes.size).toBe(3);
   });
 
+  it('counts a note that comes back next to one written again under the same title', async () => {
+    const raw = await seedAccountAndBackUp();
+    // "Plan" deleted for good and written again (or re-created by folder sync
+    // from its file); "Inbox" deleted for good only.
+    state.notes.delete(NOTE_A);
+    state.notes.delete(NOTE_C);
+    const planAgain = id(300);
+    seedNote(planAgain, 'plan', 'written again', { folder_id: FOLDER_WORK });
+    state.indexEntries = [
+      { id: planAgain, title: 'plan', folderId: FOLDER_WORK },
+      { id: NOTE_B, title: 'Ideas', folderId: FOLDER_SUB },
+      // A namesake in another folder is not a duplicate of the root note.
+      { id: id(301), title: 'Inbox', folderId: FOLDER_SUB }
+    ];
+    state.saves.length = 0;
+
+    const plan = await analyzeJsonBackup(raw, PASSWORD);
+
+    expect(plan.ownership).toBe('same');
+    expect(plan.counts.keep.added).toEqual({ notes: 2, folders: 0, tags: 0 });
+    expect(plan.collisions).toEqual({ notes: 1 });
+    // The preview writes nothing.
+    expect(state.saves).toEqual([]);
+
+    await plan.apply();
+
+    // Both stay: the same title does not mean the same text.
+    expect(dec(note(NOTE_A)!.title_encrypted)).toBe('Plan');
+    expect(dec(note(planAgain)!.title_encrypted)).toBe('plan');
+  });
+
+  it('counts no duplicates when nothing comes back next to a namesake', async () => {
+    const raw = await seedAccountAndBackUp();
+    state.notes.delete(NOTE_A);
+    state.indexEntries = [
+      { id: NOTE_B, title: 'Ideas', folderId: FOLDER_SUB },
+      { id: NOTE_C, title: 'Inbox', folderId: undefined }
+    ];
+
+    const plan = await analyzeJsonBackup(raw, PASSWORD);
+
+    expect(plan.counts.keep.added.notes).toBe(1);
+    expect(plan.collisions).toEqual({ notes: 0 });
+  });
+
   it('works in a session opened through re/task, whose stored id is a placeholder', async () => {
     // Both apps share the stored credentials on one origin. re/task writes the
     // constant 'currentUser' as their `id` and keeps the account id in

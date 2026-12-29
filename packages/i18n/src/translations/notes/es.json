@@ -1292,7 +1292,7 @@
       "import_key_not_loaded": "La clave de cifrado no está cargada - desbloquee su cuenta e inténtelo de nuevo.",
       "import_unknown_format": "Formato de copia de seguridad desconocido.",
       "backup_password": "Contraseña de la copia de seguridad",
-      "decrypt_import": "Descifrar e importar",
+      "decrypt_import": "Descifrar",
       "imported_summary": "Importado: {notes} notas, {folders} carpetas, {tags} etiquetas",
       "restored_from_trash": "Se restauraron {count} elementos de la papelera local (la copia los contenía como activos).",
       "relinked_to_folder": "Se devolvieron {count} notas a las carpetas de la copia de seguridad (cambios locales de contenido conservados).",

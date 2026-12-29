@@ -1,7 +1,7 @@
 /**
  * The notes-specific half of a backup import's decisions: does a note, folder
  * or tag on this device read the same as its version in the backup, and how
- * many notes of a foreign backup will have a namesake after the import.
+ * many notes the import adds next to a note with the same title.
  *
  * The rules themselves (what happens to an entity once this is known) are
  * shared with re/task and live in `@reborn/utils` (`decideBackupEntity`).
@@ -9,17 +9,20 @@
  */
 
 /**
- * Notes of a foreign backup that already have a namesake on the account: same
- * title (case-insensitive) in the same folder. They are added anyway - the same
+ * Notes an import adds that already have a namesake on the account: same title
+ * (case-insensitive) in the same folder. They are added anyway - the same
  * title does not mean the same text - so these are the duplicates the user will
- * see, and the preview says how many.
+ * see, and the preview says how many. Used for every note of a foreign backup
+ * and for the notes a backup of this account adds back.
  *
- * Only a note that lands in an existing folder (one the backup folder was
- * merged into) or at the root can collide; a folder created by this import is
- * empty. Trashed backup notes are not counted: they arrive in the trash.
+ * Only a note that lands in an existing folder (for a foreign backup: one the
+ * backup folder was merged into) or at the root can collide; a folder created
+ * by this import is empty. Trashed backup notes are not counted: they arrive
+ * in the trash.
  *
  * `targetFolderOf` returns the existing folder's id, `undefined` for the root,
- * and `null` for a folder that this import creates.
+ * and `null` for a note that is left out of the count (its folder is created
+ * by this import, or its title could not be read).
  */
 export function countTitleCollisions(
   notes: ReadonlyArray<{ title: string; is_archived?: boolean }>,

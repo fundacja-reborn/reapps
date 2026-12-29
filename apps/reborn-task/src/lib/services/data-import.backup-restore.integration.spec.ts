@@ -35,7 +35,7 @@ const state = vi.hoisted(() => ({
 	}>,
 	pulls: 0,
 	syncSoon: 0,
-	/** What the title index reports (foreign-backup collisions). */
+	/** What the title index reports (the tasks an added task can double). */
 	index: new Map<
 		string,
 		{ title: string; listId: string; isDeleted: boolean; isTemplate: boolean }
@@ -510,6 +510,72 @@ describe('restoring a backup of this account', () => {
 		expect(state.subtasks.get(SUB_OAT)!.deleted_at).toBe(LATER);
 	});
 
+	it('counts a task that comes back next to one written again under the same title', async () => {
+		const raw = await seedAndBackUp();
+		// "Milk" deleted for good and written again; "Bread" deleted for good only.
+		state.tasks.delete(TASK_MILK);
+		state.tasks.delete(TASK_BREAD);
+		const milkAgain = id(300);
+		seedTask(milkAgain, LIST_SHOP, 'milk');
+		state.index.set(milkAgain, {
+			title: 'milk',
+			listId: LIST_SHOP,
+			isDeleted: false,
+			isTemplate: false
+		});
+		// A namesake in the trash or on another list is not a visible duplicate.
+		state.index.set(id(301), {
+			title: 'Bread',
+			listId: LIST_SHOP,
+			isDeleted: true,
+			isTemplate: false
+		});
+		state.index.set(id(302), {
+			title: 'Bread',
+			listId: LIST_INBOX,
+			isDeleted: false,
+			isTemplate: false
+		});
+		clearLog();
+
+		const plan = await dataImportService.analyzeText(raw, PHRASE);
+
+		expect(plan.ownership).toBe('same');
+		expect(plan.counts.keep.added).toEqual({ lists: 0, tasks: 2, subtasks: 0 });
+		expect(plan.collisions).toEqual({ tasks: 1 });
+		// The preview writes nothing.
+		expect(state.saves).toEqual([]);
+
+		await plan.apply();
+
+		// Both stay: the same title does not mean the same task.
+		expect(dec(task(TASK_MILK)!.title_encrypted)).toBe('Milk');
+		expect(dec(task(milkAgain)!.title_encrypted)).toBe('milk');
+	});
+
+	it('counts no duplicates when nothing comes back next to a namesake', async () => {
+		const raw = await seedAndBackUp();
+		state.tasks.delete(TASK_MILK);
+		// The index knows every task that is still there.
+		state.index.set(TASK_BREAD, {
+			title: 'Bread',
+			listId: LIST_SHOP,
+			isDeleted: false,
+			isTemplate: false
+		});
+		state.index.set(TASK_CALL, {
+			title: 'Call the bank',
+			listId: LIST_INBOX,
+			isDeleted: false,
+			isTemplate: false
+		});
+
+		const plan = await dataImportService.analyzeText(raw, PHRASE);
+
+		expect(plan.counts.keep.added.tasks).toBe(1);
+		expect(plan.collisions).toEqual({ tasks: 0 });
+	});
+
 	it('is recognised on an empty device too: ids are kept', async () => {
 		const raw = await seedAndBackUp();
 		state.lists.clear();
@@ -610,6 +676,26 @@ describe('the other file formats keep their ids too', () => {
 		expect(task(TASK_BREAD)!.deleted_at).toBeNull();
 		// Legacy shadow indexes in the file never reach the queue.
 		expect(opsOf(TASK_BREAD)[0].data).not.toHaveProperty('is_completed');
+	});
+
+	it('an account-key backup counts a task that comes back next to a namesake', async () => {
+		await seedAndBackUp();
+		const raw = encryptedFile();
+		state.tasks.delete(TASK_CALL);
+		const callAgain = id(310);
+		seedTask(callAgain, LIST_INBOX, 'Call the bank');
+		state.index.set(callAgain, {
+			title: 'Call the bank',
+			listId: LIST_INBOX,
+			isDeleted: false,
+			isTemplate: false
+		});
+
+		const plan = await dataImportService.analyzeText(raw);
+
+		expect(plan.ownership).toBe('same');
+		expect(plan.counts.keep.added.tasks).toBe(1);
+		expect(plan.collisions).toEqual({ tasks: 1 });
 	});
 
 	it('an account-key backup of another account is refused', async () => {
