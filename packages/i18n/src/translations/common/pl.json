@@ -213,19 +213,10 @@
       "recovery_placeholder": "XXXXX-XXXXX"
     },
     "2fa": {
-      "recovery_code_label": "Kod zapasowy",
-      "code_label": "Kod 2FA",
-      "use_2fa_code": "Użyj kodu z aplikacji",
-      "use_recovery_code": "Użyj kodu zapasowego",
       "verify_button": "Zweryfikuj",
       "errors": {
-        "invalid_code": "Nieprawidłowy kod 2FA lub kod zapasowy.",
-        "code_required": "Kod 2FA jest wymagany.",
-        "recovery_required": "Kod zapasowy jest wymagany.",
         "verification_failed": "Weryfikacja nie powiodła się.",
-        "challenge_expired": "Sesja weryfikacji wygasła. Zaloguj się ponownie.",
-        "decrypt_failed": "Nie udało się przetworzyć sekretu 2FA. Upewnij się, że hasło jest poprawne.",
-        "secret_format": "Nieprawidłowy format sekretu 2FA."
+        "challenge_expired": "Sesja weryfikacji wygasła. Zaloguj się ponownie."
       }
     },
     "second_factor": {

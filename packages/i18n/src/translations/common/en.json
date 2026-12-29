@@ -213,19 +213,10 @@
       "recovery_placeholder": "XXXXX-XXXXX"
     },
     "2fa": {
-      "recovery_code_label": "Recovery Code",
-      "code_label": "2FA code",
-      "use_2fa_code": "Use 2FA code",
-      "use_recovery_code": "Use recovery code",
       "verify_button": "Verify",
       "errors": {
-        "invalid_code": "Invalid 2FA or recovery code.",
-        "code_required": "2FA code is required.",
-        "recovery_required": "Recovery code is required.",
         "verification_failed": "Verification failed.",
-        "challenge_expired": "Your verification session has expired. Please sign in again.",
-        "decrypt_failed": "Failed to process 2FA secret. Please ensure your password is correct.",
-        "secret_format": "Invalid 2FA secret format."
+        "challenge_expired": "Your verification session has expired. Please sign in again."
       }
     },
     "second_factor": {

@@ -150,24 +150,6 @@ export class AuthEndpoints {
   }
 
   /**
-   * Verify 2FA code
-   */
-  async verify2FA(code: string): Promise<ApiResponse<AuthResponse>> {
-    return this.client.post<AuthResponse>('/auth/verify-2fa', { code });
-  }
-
-  /**
-   * Generate recovery codes
-   */
-  async generateRecoveryCodes(): Promise<
-    ApiResponse<{
-      codes: string[];
-    }>
-  > {
-    return this.client.post('/auth/generate-recovery-codes');
-  }
-
-  /**
    * Check if email exists
    */
   async checkEmail(email: string): Promise<ApiResponse<{ exists: boolean }>> {

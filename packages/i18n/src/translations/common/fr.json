@@ -213,19 +213,10 @@
       "recovery_placeholder": "XXXXX-XXXXX"
     },
     "2fa": {
-      "recovery_code_label": "Code de récupération",
-      "code_label": "Code 2FA",
-      "use_2fa_code": "Utiliser le code 2FA",
-      "use_recovery_code": "Utiliser le code de récupération",
       "verify_button": "Vérifier",
       "errors": {
-        "invalid_code": "Code 2FA ou code de récupération invalide.",
-        "code_required": "Le code 2FA est requis.",
-        "recovery_required": "Le code de récupération est requis.",
         "verification_failed": "La vérification a échoué.",
-        "challenge_expired": "Votre session de vérification a expiré. Veuillez vous reconnecter.",
-        "decrypt_failed": "Impossible de traiter le secret 2FA. Veuillez vérifier que votre mot de passe est correct.",
-        "secret_format": "Format du secret 2FA invalide."
+        "challenge_expired": "Votre session de vérification a expiré. Veuillez vous reconnecter."
       }
     },
     "second_factor": {
