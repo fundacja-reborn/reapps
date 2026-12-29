@@ -447,5 +447,30 @@
     "install_description_notes": "Quick access from your home screen and offline mode.",
     "install_button": "Install",
     "install_ios_description": "Tap the share icon (⎙) and select \"Add to Home Screen\"."
+  },
+  "import_preview": {
+    "title_same": "Restore from backup",
+    "title_foreign": "Backup from another account",
+    "title_foreign_local": "Backup from another source",
+    "lead_same": "This backup was made on this account. Missing items come back and the rest stays as it is.",
+    "lead_same_local": "This backup was made from the data on this device. Missing items come back and the rest stays as it is.",
+    "lead_same_nothing": "Everything from this backup is already here. Nothing will be changed.",
+    "lead_foreign": "This backup was made on another account. Everything in it will be added as new.",
+    "lead_foreign_local": "This backup was not made from the data on this device. Everything in it will be added as new.",
+    "lead_foreign_nothing": "There is nothing in this backup to add.",
+    "foreign_again_note": "Importing this file again will add everything once more.",
+    "row_added": "To be added",
+    "row_updated": "To be updated",
+    "row_from_trash": "To be restored from the trash",
+    "row_unchanged": "No change",
+    "row_invalid": "Skipped (damaged)",
+    "newer_label": "Changed in the app after this backup was made",
+    "newer_keep": "Keep the newer versions",
+    "newer_restore": "Restore the versions from the backup",
+    "newer_restore_hint": "The newer versions will be replaced.",
+    "newer_restore_hint_sync": "After syncing, on other devices too.",
+    "confirm_restore": "Restore",
+    "confirm_restore_replace": "Restore and replace newer ({count})",
+    "checking": "Checking the backup…"
   }
 }

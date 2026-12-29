@@ -7,7 +7,9 @@
     CardTitle,
     CardDescription,
     LoadingSpinner,
-    Progress
+    Progress,
+    BackupImportPreviewDialog,
+    type BackupImportPreviewRow
   } from '@reborn/ui';
   import {
     Download,
@@ -31,9 +33,10 @@
     exportEncryptedBackup,
     importMarkdownFiles,
     importFolder,
-    importJsonBackup,
+    analyzeJsonBackup,
     isEncryptedBackup,
     isPortableBackup,
+    type BackupImportPlan,
     type ImportBackupResult,
     type ImportFolderResult,
     type ImportMarkdownResult,
@@ -47,9 +50,10 @@
     MARKDOWN_FILE_ACCEPT
   } from '$lib/services/markdown-import-utils';
   import { notesStore } from '$lib/stores/notes.store';
+  import { authStore } from '$lib/stores/auth.store';
   import MarkdownImportStrategyPicker from '$lib/components/import/MarkdownImportStrategyPicker.svelte';
   import ImportResultSummary from '$lib/components/import/ImportResultSummary.svelte';
-  import { createLogger } from '@reborn/utils';
+  import { createLogger, countBackupChanges, type NewerLocalPolicy } from '@reborn/utils';
 
   const logger = createLogger('notes:import-export');
 
@@ -114,19 +118,81 @@
       : $t('nav.all_notes')
   );
 
-  // Import JSON backup
+  // Import JSON backup: file -> (password) -> analysis without writing ->
+  // preview of what the import will do -> the import itself.
+  let analyzingBackup = $state(false);
   let importingBackup = $state(false);
+  const backupBusy = $derived(analyzingBackup || importingBackup);
   let backupImportResult = $state<ImportBackupResult | null>(null);
   let backupFileContent = $state<string | null>(null);
   let backupFileName = $state('');
   let backupNeedsPassword = $state(false);
-  // True only for portable (v3) backups, which regenerate ids on import (so a
-  // re-import duplicates). Drives the additive-copy note in the password prompt.
+  // True only for portable (v3) backups. Only such a backup can be an automatic
+  // one, whose key is the recovery phrase: drives the hint under the field.
   let backupIsPortable = $state(false);
   let backupPassword = $state('');
   let backupPasswordVisible = $state(false);
   let backupError = $state<string | null>(null);
   let backupProgress = $state<ImportProgress | null>(null);
+  // The analysed backup, waiting for the answer in the preview. It holds the
+  // decrypted file in memory only, and is dropped on cancel and after the import.
+  let backupPlan = $state.raw<BackupImportPlan | null>(null);
+  let backupPreviewOpen = $state(false);
+  // What to do with items that changed in the app after the backup was made.
+  let backupNewerPolicy = $state<NewerLocalPolicy>('keep');
+
+  const backupPlanCounts = $derived(backupPlan ? backupPlan.counts[backupNewerPolicy] : null);
+  const backupPlanChanges = $derived(backupPlanCounts ? countBackupChanges(backupPlanCounts) : 0);
+  const backupNewerCount = $derived(backupPlan?.counts.keep.newerLocal ?? 0);
+
+  // Lines of the preview. A line with zero is left out, so the window says
+  // only what will happen; the exceptions are the lines that carry the answer
+  // on their own ("no change" for a restore).
+  const backupPreviewRows = $derived.by((): BackupImportPreviewRow[] => {
+    const plan = backupPlan;
+    const counts = backupPlanCounts;
+    if (!plan || !counts) return [];
+    const rows: BackupImportPreviewRow[] = [];
+    const add = (label: string, value: number, tone?: BackupImportPreviewRow['tone']) => {
+      if (value > 0) rows.push({ label, value, tone });
+    };
+    if (plan.ownership === 'same') {
+      add(
+        $t('import_preview.row_added'),
+        counts.added.notes + counts.added.folders + counts.added.tags
+      );
+      add($t('import_preview.row_updated'), counts.updated);
+      add($t('import_preview.row_from_trash'), counts.restoredFromTrash);
+      add($t('settings_page.export_import.preview_relinked'), counts.relinked);
+      add($t('import_preview.row_unchanged'), counts.unchanged);
+    } else {
+      add($t('settings_page.export_import.preview_add_notes'), counts.added.notes);
+      add($t('settings_page.export_import.preview_add_folders'), counts.added.folders);
+      add($t('settings_page.export_import.preview_add_tags'), counts.added.tags);
+      add($t('settings_page.export_import.preview_merged_folders'), plan.merged.folders);
+      add($t('settings_page.export_import.preview_merged_tags'), plan.merged.tags);
+      add($t('settings_page.export_import.preview_collisions'), plan.collisions.notes, 'warning');
+    }
+    add($t('import_preview.row_invalid'), plan.invalid, 'warning');
+    return rows;
+  });
+
+  // The confirming button is named after what it does.
+  const backupConfirmLabel = $derived.by(() => {
+    const plan = backupPlan;
+    const counts = backupPlanCounts;
+    if (!plan || !counts) return '';
+    if (plan.ownership === 'foreign') {
+      return counts.added.notes > 0
+        ? $t('settings_page.export_import.preview_confirm_add_notes', {
+            values: { count: counts.added.notes }
+          })
+        : $t('settings_page.export_import.preview_confirm_add');
+    }
+    return backupNewerPolicy === 'restore' && backupNewerCount > 0
+      ? $t('import_preview.confirm_restore_replace', { values: { count: backupNewerCount } })
+      : $t('import_preview.confirm_restore');
+  });
 
   // ── Export handlers ──────────────────────────────────────────────
 
@@ -331,6 +397,7 @@
     backupNeedsPassword = false;
     backupIsPortable = false;
     backupPassword = '';
+    backupPlan = null;
     backupImportInputEl?.click();
   }
 
@@ -359,29 +426,49 @@
       backupNeedsPassword = true;
       backupIsPortable = isPortableBackup(raw);
     } else {
-      await doBackupImport(raw);
+      await analyzeBackup(raw);
     }
   }
 
   async function handleBackupPasswordSubmit(e: Event) {
     e.preventDefault();
     if (!backupFileContent || !backupPassword) return;
-    await doBackupImport(backupFileContent, backupPassword);
+    await analyzeBackup(backupFileContent, backupPassword);
   }
 
-  async function doBackupImport(raw: string, password?: string) {
-    importingBackup = true;
+  // Step 1: read the file and work out what importing it would do. Nothing is
+  // written here; the answer goes to the preview.
+  async function analyzeBackup(raw: string, password?: string) {
+    analyzingBackup = true;
     backupError = null;
     backupImportResult = null;
-    backupProgress = null;
     try {
-      const result = await importJsonBackup(raw, password, (p) => {
-        backupProgress = p;
-      });
-      backupImportResult = result;
+      backupPlan = await analyzeJsonBackup(raw, password);
+      backupNewerPolicy = 'keep';
       backupNeedsPassword = false;
       backupFileContent = null;
       backupPassword = '';
+      backupPreviewOpen = true;
+    } catch (err: unknown) {
+      // A wrong password keeps the prompt open, with the reason under the field.
+      backupError = err instanceof Error ? err.message : 'Import failed';
+    } finally {
+      analyzingBackup = false;
+    }
+  }
+
+  // Step 2: the user confirmed the preview.
+  async function confirmBackupImport() {
+    const plan = backupPlan;
+    if (!plan || importingBackup) return;
+    backupPreviewOpen = false;
+    importingBackup = true;
+    backupError = null;
+    backupProgress = null;
+    try {
+      backupImportResult = await plan.apply({ newerLocal: backupNewerPolicy }, (p) => {
+        backupProgress = p;
+      });
       await Promise.all([
         notesStore.refresh(),
         foldersStore.refresh(),
@@ -392,7 +479,15 @@
     } finally {
       importingBackup = false;
       backupProgress = null;
+      backupPlan = null;
     }
+  }
+
+  // The preview was closed without confirming: forget the decrypted file.
+  function dismissBackupPreview() {
+    if (importingBackup) return;
+    backupPreviewOpen = false;
+    backupPlan = null;
   }
 
   function cancelBackupImport() {
@@ -830,7 +925,7 @@
             <button
               type="button"
               onclick={triggerBackupImport}
-              disabled={importingBackup}
+              disabled={backupBusy}
               class="flex shrink-0 items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs transition-colors hover:bg-accent disabled:opacity-50"
             >
               <Upload class="h-3.5 w-3.5" />
@@ -841,24 +936,19 @@
           </div>
 
           <!-- Password prompt for encrypted backup -->
-          {#if backupNeedsPassword && !importingBackup}
+          {#if backupNeedsPassword && !backupBusy}
             <form onsubmit={handleBackupPasswordSubmit} class="mt-3 space-y-2">
               <p class="text-xs text-muted-foreground">
                 {$t('settings_page.export_import.encrypted_prompt', {
                   values: { name: backupFileName }
                 })}
               </p>
-              {#if backupIsPortable}
-                <div class="rounded-md px-3 py-2 text-xs bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400">
-                  <p>{$t('settings_page.export_import.import_portable_additive_note')}</p>
-                </div>
-              {/if}
               <div class="relative">
                 <input
                   type={backupPasswordVisible ? 'text' : 'password'}
                   bind:value={backupPassword}
                   placeholder={$t('settings_page.export_import.backup_password')}
-                  disabled={importingBackup}
+                  disabled={backupBusy}
                   class="w-full rounded-md border border-input bg-background px-3 py-2 pe-9 text-sm outline-none focus:ring-1 focus:ring-ring disabled:opacity-50"
                 />
                 <button
@@ -888,13 +978,11 @@
               <div class="flex gap-2">
                 <button
                   type="submit"
-                  disabled={importingBackup || !backupPassword}
+                  disabled={backupBusy || !backupPassword}
                   class="flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50"
                 >
                   <Upload class="h-3.5 w-3.5" />
-                  {importingBackup
-                    ? $t('settings_page.export_import.decrypting')
-                    : $t('settings_page.export_import.decrypt_import')}
+                  {$t('settings_page.export_import.decrypt_import')}
                 </button>
                 <button
                   type="button"
@@ -915,7 +1003,7 @@
             </div>
           {/if}
 
-          {#if importingBackup}
+          {#if backupBusy}
             <div
               class="mt-3 rounded-md border bg-muted/40 px-3 py-2.5 text-xs space-y-2"
               role="status"
@@ -924,7 +1012,9 @@
               <div class="flex items-center gap-2 text-muted-foreground">
                 <LoadingSpinner size="sm" />
                 <span>
-                  {#if backupProgress?.phase === 'indexing'}
+                  {#if analyzingBackup}
+                    {$t('import_preview.checking')}
+                  {:else if backupProgress?.phase === 'indexing'}
                     {$t('settings_page.export_import.import_status_indexing')}
                   {:else if backupProgress && backupProgress.total > 0}
                     {$t('settings_page.export_import.import_status_reading', {
@@ -975,7 +1065,7 @@
               {/if}
               {#if backupImportResult.skipped > 0}
                 <p class="text-muted-foreground">
-                  {$t('settings_page.export_import.import_skipped_older', {
+                  {$t('settings_page.export_import.import_unchanged', {
                     values: { count: backupImportResult.skipped }
                   })}
                 </p>
@@ -1023,5 +1113,20 @@
       onchange={handleBackupFileSelected}
       aria-hidden="true"
     />
+
+    {#if backupPlan}
+      <BackupImportPreviewDialog
+        bind:open={backupPreviewOpen}
+        bind:policy={backupNewerPolicy}
+        ownership={backupPlan.ownership}
+        localOnly={$authStore.isLocalOnly}
+        rows={backupPreviewRows}
+        newerCount={backupNewerCount}
+        changes={backupPlanChanges}
+        confirmLabel={backupConfirmLabel}
+        onconfirm={confirmBackupImport}
+        oncancel={dismissBackupPreview}
+      />
+    {/if}
   </div>
 </SettingsLayout>

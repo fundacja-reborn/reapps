@@ -1909,6 +1909,36 @@ export function pushNoteRestore(id: string): void {
   );
 }
 
+/**
+ * Take a note out of the server's trash WITHOUT settling its sync status, for
+ * a note that a backup import has just restored on this device.
+ *
+ * The import saves such a note active and 'pending', and the pending sweep
+ * then POSTs its content - but that POST is an upsert and leaves `deleted_at`
+ * alone. The server would keep the note in the trash, and the next pull would
+ * put it back there on this device too (the "trust the server" trash
+ * reconcile in `writeNotesPage`). Queued on the note's chain BEFORE the sweep,
+ * this call clears `deleted_at` first; the content POST that follows on the
+ * same chain marks the row synced.
+ *
+ * Unlike {@link pushNoteRestore} it never writes the local row: marking it
+ * 'synced' here would hide the restored content from the sweep. A 404 means
+ * the server holds no such row (deleted for good from another device) - the
+ * POST then creates it, so that is not a failure.
+ */
+export function pushNoteUntrashBeforeContent(id: string): void {
+  void serializePerEntity('note', id, () =>
+    pushSilently(async (idempotencyKey) => {
+      const res = await authFetch(`${API_BASE}/notes/${id}/restore`, {
+        method: 'POST',
+        headers: { 'Idempotency-Key': idempotencyKey }
+      });
+      if (res.status === 404) return;
+      await ensureOk(res, `POST /api/notes/${id}/restore`);
+    })
+  );
+}
+
 export function pushFolder(
   folder: Pick<
     FolderEncrypted,

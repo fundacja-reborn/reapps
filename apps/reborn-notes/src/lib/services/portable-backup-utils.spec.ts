@@ -6,7 +6,9 @@ import type {
   TagEncrypted
 } from '@reborn/types';
 import {
+  ACCOUNT_PROBE_PLAINTEXT,
   buildPortablePayload,
+  isAccountProbeReadable,
   reencryptPortablePayload,
   noteToPortable,
   folderToPortable,
@@ -161,8 +163,10 @@ describe('buildPortablePayload (export, decrypt with account key)', () => {
     expect(n.is_starred).toBe(false);
     expect(n.tags).toEqual(['t1', 't2']);
     expect(n.folder_id).toBe('f1');
-    // Account-agnostic: ciphertext and ownership must not leak into the payload.
-    expect(JSON.stringify(payload)).not.toContain('accountA::');
+    // Account-agnostic: ciphertext and ownership must not leak into the data.
+    // (The account probe next to it is account-key ciphertext by design - see
+    // the "account probe" tests below.)
+    expect(JSON.stringify(payload.data)).not.toContain('accountA::');
     expect(JSON.stringify(payload)).not.toContain('user_id');
 
     expect(payload.data.folders[0].name).toBe('Work');
@@ -211,7 +215,7 @@ describe('reencryptPortablePayload (import, re-encrypt with target account key)'
     const tags = [await makeStoredTag(A, { id: 't1', name: 'tagname', color: '#00FF00' })];
 
     const payload = await buildPortablePayload(A, notes, folders, tags, '2026-06-25T00:00:00.000Z');
-    const wire = await reencryptPortablePayload(B, payload, 'user-B', seqIds());
+    const wire = await reencryptPortablePayload(B, payload, 'user-B', { newId: seqIds() });
 
     const n = wire.notes[0];
     // Target account (B) can read every re-encrypted field...
@@ -283,7 +287,7 @@ describe('reencryptPortablePayload (import, re-encrypt with target account key)'
       tags,
       '2026-06-25T00:00:00.000Z'
     );
-    const wire = await reencryptPortablePayload(B, payload, 'user-B', seqIds());
+    const wire = await reencryptPortablePayload(B, payload, 'user-B', { newId: seqIds() });
 
     // Every emitted ID is fresh - none reuses a source ID (which would collide
     // with account A's records on the server and 403 the push).
@@ -335,7 +339,7 @@ describe('reencryptPortablePayload (import, re-encrypt with target account key)'
     ];
 
     const payload = await buildPortablePayload(A, notes, [], [], '2026-06-25T00:00:00.000Z');
-    const wire = await reencryptPortablePayload(B, payload, 'user-B', seqIds());
+    const wire = await reencryptPortablePayload(B, payload, 'user-B', { newId: seqIds() });
 
     const noteByTitle: Record<string, Record<string, unknown>> = {};
     for (const nn of wire.notes) noteByTitle[await B.decryptText(field(nn, 'title_encrypted'))] = nn;
@@ -365,7 +369,7 @@ describe('reencryptPortablePayload (import, re-encrypt with target account key)'
     const notes = [await makeStoredNote(A, { id: 'n1', title: 'Plain', content: '' })];
     const tags = [await makeStoredTag(A, { id: 't1', name: 'nocolor' })];
     const payload = await buildPortablePayload(A, notes, [], tags, '2026-06-25T00:00:00.000Z');
-    const wire = await reencryptPortablePayload(B, payload, 'user-B', seqIds());
+    const wire = await reencryptPortablePayload(B, payload, 'user-B', { newId: seqIds() });
 
     const meta = await decodeNoteMetadata(B, field(wire.notes[0], 'metadata_encrypted'));
     expect(meta).toEqual({ is_pinned: false, is_starred: false, tags: [] });
@@ -406,7 +410,7 @@ describe('folder appearance in portable backups', () => {
     expect(payload.data.folders[1].color).toBeUndefined();
     expect(payload.data.folders[1].icon).toBeUndefined();
 
-    const wire = await reencryptPortablePayload(B, payload, 'user-B', seqIds());
+    const wire = await reencryptPortablePayload(B, payload, 'user-B', { newId: seqIds() });
     const work = wire.folders[0];
     expect(await decodeFolderMetadata(B, field(work, 'metadata_encrypted'))).toEqual({
       color: 'blue',
@@ -449,7 +453,7 @@ describe('note color in portable backups', () => {
     expect(payload.data.notes[0].color).toBe('violet');
     expect(payload.data.notes[1].color).toBeUndefined();
 
-    const wire = await reencryptPortablePayload(B, payload, 'user-B', seqIds());
+    const wire = await reencryptPortablePayload(B, payload, 'user-B', { newId: seqIds() });
     const colored = field(wire.notes[0], 'metadata_encrypted');
     const plain = field(wire.notes[1], 'metadata_encrypted');
     expect(await decodeNoteMetadata(B, colored)).toEqual({
@@ -495,7 +499,7 @@ describe('archive marker in portable backups', () => {
     expect(payload.data.notes[0].is_archived).toBe(false); // trash flag, untouched
     expect(payload.data.notes[1].archived_at).toBeUndefined();
 
-    const wire = await reencryptPortablePayload(B, payload, 'user-B', seqIds());
+    const wire = await reencryptPortablePayload(B, payload, 'user-B', { newId: seqIds() });
     const archived = field(wire.notes[0], 'metadata_encrypted');
     const active = field(wire.notes[1], 'metadata_encrypted');
     expect(await decodeNoteMetadata(B, archived)).toEqual({
@@ -534,7 +538,7 @@ describe('archive marker in portable backups', () => {
     expect(payload.data.folders[1]).toMatchObject({ color: 'blue', archived_at: AT });
     expect(payload.data.folders[2].archived_at).toBeUndefined();
 
-    const wire = await reencryptPortablePayload(B, payload, 'user-B', seqIds());
+    const wire = await reencryptPortablePayload(B, payload, 'user-B', { newId: seqIds() });
     expect(await decodeFolderMetadata(B, field(wire.folders[0], 'metadata_encrypted'))).toEqual({
       archived_at: AT
     });
@@ -555,7 +559,7 @@ describe('archive marker in portable backups', () => {
     ];
     const payload = await buildPortablePayload(A, notes, [], [], '2026-11-13T10:00:00.000Z');
     (payload.data.notes[0] as unknown as Record<string, unknown>).archived_at = 'not a date';
-    const wire = await reencryptPortablePayload(B, payload, 'user-B', seqIds());
+    const wire = await reencryptPortablePayload(B, payload, 'user-B', { newId: seqIds() });
     const meta = await decodeNoteMetadata(B, field(wire.notes[0], 'metadata_encrypted'));
     expect(meta?.archived_at).toBeUndefined();
   });
@@ -572,7 +576,7 @@ describe('tag color in portable backups', () => {
 
     expect(payload.data.tags[0].color).toBe('#3b82f6');
 
-    const wire = await reencryptPortablePayload(B, payload, 'user-B', seqIds());
+    const wire = await reencryptPortablePayload(B, payload, 'user-B', { newId: seqIds() });
     expect(await B.decryptText(field(wire.tags[0], 'color_encrypted'))).toBe('#3b82f6');
   });
 
@@ -593,11 +597,260 @@ describe('tag color in portable backups', () => {
     payload.data.tags[0].color = crafted;
     (payload.data.tags[1] as unknown as Record<string, unknown>).color = { toString: () => crafted };
 
-    const wire = await reencryptPortablePayload(B, payload, 'user-B', seqIds());
+    const wire = await reencryptPortablePayload(B, payload, 'user-B', { newId: seqIds() });
 
     expect(wire.tags).toHaveLength(2);
     expect(wire.tags[0].color_encrypted).toBeUndefined();
     expect(wire.tags[1].color_encrypted).toBeUndefined();
     expect(await B.decryptText(field(wire.tags[0], 'name_encrypted'))).toBe('Work');
+  });
+});
+
+describe('account probe (whose backup is this?)', () => {
+  it('the export adds a probe that only the exporting account can read', async () => {
+    const payload = await buildPortablePayload(A, [], [], [], '2026-12-29T00:00:00.000Z');
+
+    expect(typeof payload.account_probe).toBe('string');
+    expect(await isAccountProbeReadable(A, payload.account_probe)).toBe(true);
+    expect(await isAccountProbeReadable(B, payload.account_probe)).toBe(false);
+  });
+
+  it('the probe is a fixed text: no id, no name, nothing of the account', async () => {
+    const payload = await buildPortablePayload(A, [], [], [], '2026-12-29T00:00:00.000Z');
+    expect(await A.decryptText(payload.account_probe!)).toBe(ACCOUNT_PROBE_PLAINTEXT);
+    expect(ACCOUNT_PROBE_PLAINTEXT).toBe('reborn-notes-backup');
+  });
+
+  it('a missing, empty, foreign or wrong-text probe is not readable', async () => {
+    expect(await isAccountProbeReadable(A, undefined)).toBe(false);
+    expect(await isAccountProbeReadable(A, '')).toBe(false);
+    expect(await isAccountProbeReadable(A, 42)).toBe(false);
+    expect(await isAccountProbeReadable(A, await B.encryptText(ACCOUNT_PROBE_PLAINTEXT))).toBe(
+      false
+    );
+    // Decrypts, but is not the probe text.
+    expect(await isAccountProbeReadable(A, await A.encryptText('something else'))).toBe(false);
+  });
+});
+
+describe('reencryptPortablePayload with keepIds (backup of the importing account)', () => {
+  it('keeps every id, every foreign key and every note link', async () => {
+    const folders = [
+      await makeStoredFolder(A, { id: 'parent', name: 'Parent' }),
+      await makeStoredFolder(A, { id: 'child', name: 'Child', parent_id: 'parent' })
+    ];
+    const tags = [await makeStoredTag(A, { id: 'tagA', name: 'keep', color: '#112233' })];
+    const notes = [
+      await makeStoredNote(A, {
+        id: '11111111-1111-4111-8111-111111111111',
+        title: 'First',
+        content: 'see [second](note:22222222-2222-4222-8222-222222222222)',
+        folder_id: 'child',
+        meta: { is_pinned: true, is_starred: false, tags: ['tagA'] }
+      }),
+      await makeStoredNote(A, {
+        id: '22222222-2222-4222-8222-222222222222',
+        title: 'Second',
+        content: 'body'
+      })
+    ];
+    const payload = await buildPortablePayload(A, notes, folders, tags, '2026-12-29T00:00:00.000Z');
+
+    // An id generator that must never be asked: nothing gets a new id.
+    const wire = await reencryptPortablePayload(A, payload, 'user-A', {
+      keepIds: true,
+      newId: () => {
+        throw new Error('no new id expected for a same-account restore');
+      }
+    });
+
+    expect(wire.folders.map((f) => f.id)).toEqual(['parent', 'child']);
+    expect(wire.folders[1].parent_id).toBe('parent');
+    expect(wire.tags.map((t) => t.id)).toEqual(['tagA']);
+    expect(wire.notes.map((n) => n.id)).toEqual([
+      '11111111-1111-4111-8111-111111111111',
+      '22222222-2222-4222-8222-222222222222'
+    ]);
+    expect(wire.notes[0].folder_id).toBe('child');
+    const meta = await decodeNoteMetadata(A, field(wire.notes[0], 'metadata_encrypted'));
+    expect(meta?.tags).toEqual(['tagA']);
+    expect(await A.decryptText(field(wire.notes[0], 'content_encrypted'))).toBe(
+      'see [second](note:22222222-2222-4222-8222-222222222222)'
+    );
+    expect(wire.merged).toEqual({ folders: 0, tags: 0 });
+  });
+
+  it('never merges by name, even when merge targets are passed', async () => {
+    const folders = [await makeStoredFolder(A, { id: 'f1', name: 'Work' })];
+    const payload = await buildPortablePayload(A, [], folders, [], '2026-12-29T00:00:00.000Z');
+
+    const wire = await reencryptPortablePayload(A, payload, 'user-A', {
+      keepIds: true,
+      mergeInto: { folders: [{ id: 'local-work', name: 'Work' }], tags: [] }
+    });
+
+    expect(wire.folders.map((f) => f.id)).toEqual(['f1']);
+    expect(wire.merged.folders).toBe(0);
+  });
+});
+
+describe('reencryptPortablePayload for a foreign backup: folders and tags merged by name', () => {
+  it('a note lands in the existing folder with the existing tag; neither is written again', async () => {
+    const folders = [await makeStoredFolder(A, { id: 'fa', name: 'Work' })];
+    const tags = [await makeStoredTag(A, { id: 'ta', name: 'Urgent', color: '#FF0000' })];
+    const notes = [
+      await makeStoredNote(A, {
+        id: 'na',
+        title: 'Plan',
+        content: 'x',
+        folder_id: 'fa',
+        meta: { is_pinned: false, is_starred: false, tags: ['ta'] }
+      })
+    ];
+    const payload = await buildPortablePayload(A, notes, folders, tags, '2026-12-29T00:00:00.000Z');
+
+    const wire = await reencryptPortablePayload(B, payload, 'user-B', {
+      newId: seqIds(),
+      // Case differs on purpose: the match ignores it, the existing name stays.
+      mergeInto: {
+        folders: [{ id: 'b-work', name: 'WORK' }],
+        tags: [{ id: 'b-urgent', name: 'urgent' }]
+      }
+    });
+
+    // Merged folders and tags drop out of the writes: local name, case, color
+    // and icon stay untouched.
+    expect(wire.folders).toEqual([]);
+    expect(wire.tags).toEqual([]);
+    expect(wire.merged).toEqual({ folders: 1, tags: 1 });
+
+    const n = wire.notes[0];
+    expect(n.id).not.toBe('na'); // notes always get a new id
+    expect(n.folder_id).toBe('b-work');
+    const meta = await decodeNoteMetadata(B, field(n, 'metadata_encrypted'));
+    expect(meta?.tags).toEqual(['b-urgent']);
+    expect(wire.idMaps.folders.get('fa')).toBe('b-work');
+    expect(wire.idMaps.tags.get('ta')).toBe('b-urgent');
+  });
+
+  it('matches the whole path of names, not a name alone', async () => {
+    const folders = [
+      await makeStoredFolder(A, { id: 'work', name: 'Work' }),
+      await makeStoredFolder(A, { id: 'work-notes', name: 'Notes', parent_id: 'work' }),
+      await makeStoredFolder(A, { id: 'home', name: 'Home' }),
+      await makeStoredFolder(A, { id: 'home-notes', name: 'Notes', parent_id: 'home' })
+    ];
+    const payload = await buildPortablePayload(A, [], folders, [], '2026-12-29T00:00:00.000Z');
+
+    const wire = await reencryptPortablePayload(B, payload, 'user-B', {
+      newId: seqIds(),
+      mergeInto: {
+        folders: [
+          { id: 'b-work', name: 'Work' },
+          { id: 'b-work-notes', name: 'Notes', parent_id: 'b-work' }
+        ],
+        tags: []
+      }
+    });
+
+    // Work and Work/Notes exist; Home and Home/Notes are new. Home/Notes must
+    // not be merged into Work/Notes just because both are called "Notes".
+    expect(wire.merged.folders).toBe(2);
+    expect(wire.idMaps.folders.get('work')).toBe('b-work');
+    expect(wire.idMaps.folders.get('work-notes')).toBe('b-work-notes');
+    const names = await Promise.all(
+      wire.folders.map((f) => B.decryptText(field(f, 'name_encrypted')))
+    );
+    expect(names.sort()).toEqual(['Home', 'Notes']);
+    const homeNotes = wire.folders.find((f) => f.id === wire.idMaps.folders.get('home-notes'))!;
+    expect(homeNotes.parent_id).toBe(wire.idMaps.folders.get('home'));
+  });
+
+  it('a new subfolder of a merged folder hangs under the existing one', async () => {
+    const folders = [
+      await makeStoredFolder(A, { id: 'work', name: 'Work' }),
+      await makeStoredFolder(A, { id: 'q4', name: 'Q4', parent_id: 'work' })
+    ];
+    const payload = await buildPortablePayload(A, [], folders, [], '2026-12-29T00:00:00.000Z');
+
+    const wire = await reencryptPortablePayload(B, payload, 'user-B', {
+      newId: seqIds(),
+      mergeInto: { folders: [{ id: 'b-work', name: 'Work' }], tags: [] }
+    });
+
+    expect(wire.folders).toHaveLength(1);
+    expect(wire.folders[0].parent_id).toBe('b-work');
+  });
+
+  it('does not merge a trashed or archived backup folder, nor anything below it', async () => {
+    const folders = [
+      await makeStoredFolder(A, { id: 'old', name: 'Old', is_archived: true }),
+      await makeStoredFolder(A, { id: 'old-sub', name: 'Sub', parent_id: 'old' })
+    ];
+    const payload = await buildPortablePayload(A, [], folders, [], '2026-12-29T00:00:00.000Z');
+    // A second folder that carries the archive marker in its bundle.
+    payload.data.folders.push({
+      id: 'shelf',
+      name: 'Shelf',
+      archived_at: '2026-10-01T00:00:00.000Z',
+      order_index: 0,
+      is_archived: false,
+      created_at: '2026-01-01T00:00:00.000Z',
+      updated_at: '2026-01-02T00:00:00.000Z'
+    });
+
+    const wire = await reencryptPortablePayload(B, payload, 'user-B', {
+      newId: seqIds(),
+      mergeInto: {
+        folders: [
+          { id: 'b-old', name: 'Old' },
+          { id: 'b-old-sub', name: 'Sub', parent_id: 'b-old' },
+          { id: 'b-shelf', name: 'Shelf' }
+        ],
+        tags: []
+      }
+    });
+
+    // Merging them into visible folders would bring their notes back among
+    // the active ones.
+    expect(wire.merged.folders).toBe(0);
+    expect(wire.folders).toHaveLength(3);
+  });
+
+  it('two backup tags that merge into one existing tag are listed once on the note', async () => {
+    const tags = [
+      await makeStoredTag(A, { id: 't1', name: 'todo' }),
+      await makeStoredTag(A, { id: 't2', name: 'TODO' })
+    ];
+    const notes = [
+      await makeStoredNote(A, {
+        id: 'n1',
+        title: 'Both',
+        content: 'x',
+        meta: { is_pinned: false, is_starred: false, tags: ['t1', 't2'] }
+      })
+    ];
+    const payload = await buildPortablePayload(A, notes, [], tags, '2026-12-29T00:00:00.000Z');
+
+    const wire = await reencryptPortablePayload(B, payload, 'user-B', {
+      newId: seqIds(),
+      mergeInto: { folders: [], tags: [{ id: 'b-todo', name: 'Todo' }] }
+    });
+
+    const meta = await decodeNoteMetadata(B, field(wire.notes[0], 'metadata_encrypted'));
+    expect(meta?.tags).toEqual(['b-todo']);
+    expect(wire.merged.tags).toBe(2);
+  });
+
+  it('without merge targets every folder and tag is new, as before', async () => {
+    const folders = [await makeStoredFolder(A, { id: 'fa', name: 'Work' })];
+    const tags = [await makeStoredTag(A, { id: 'ta', name: 'urgent' })];
+    const payload = await buildPortablePayload(A, [], folders, tags, '2026-12-29T00:00:00.000Z');
+
+    const wire = await reencryptPortablePayload(B, payload, 'user-B', { newId: seqIds() });
+
+    expect(wire.folders).toHaveLength(1);
+    expect(wire.tags).toHaveLength(1);
+    expect(wire.merged).toEqual({ folders: 0, tags: 0 });
   });
 });

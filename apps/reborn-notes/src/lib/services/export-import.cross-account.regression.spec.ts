@@ -21,13 +21,14 @@ function read(relative: string): string {
   return readFileSync(resolve(__dirname, relative), 'utf-8');
 }
 
-describe('reborn-notes importJsonBackup - cross-account guard (audit 012 S3)', () => {
+describe('reborn-notes backup import - cross-account guard (audit 012 S3)', () => {
   const src = read('./export-import.service.ts');
-  const start = src.indexOf('export async function importJsonBackup');
+  // analyzeJsonBackup -> prepareBackup (the guard) -> runBackupImport (the loops).
+  const start = src.indexOf('export async function analyzeJsonBackup');
   const end = src.indexOf('function stripUnknownNoteShadowIndexes');
   const body = src.slice(start, end);
 
-  it('slices the importJsonBackup body (anchors present, in order)', () => {
+  it('slices the backup import body (anchors present, in order)', () => {
     expect(start).toBeGreaterThan(-1);
     expect(end).toBeGreaterThan(start);
   });

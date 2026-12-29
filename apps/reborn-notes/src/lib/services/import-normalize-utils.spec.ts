@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
   normalizeNullToUndefined,
   formatZodIssues,
+  resolveImportUserId,
   FOLDER_OPTIONAL_FIELDS,
   NOTE_OPTIONAL_FIELDS,
   TAG_OPTIONAL_FIELDS
@@ -66,7 +67,7 @@ describe('formatZodIssues', () => {
     if (!result.success) {
       const formatted = formatZodIssues(result.error);
       expect(formatted).toContain('folder_id');
-      // Don't assert on Zod's exact wording — just that it surfaces *something*
+      // Don't assert on Zod's exact wording - just that it surfaces *something*
       // beyond the bare "Invalid input" the default extractor would return.
       expect(formatted.length).toBeGreaterThan('folder_id'.length + 2);
     }
@@ -109,10 +110,10 @@ describe('field lists stay in sync with schema expectations', () => {
   });
 });
 
-describe('user_id override sequence (regression — production import failure)', () => {
+describe('user_id override sequence (regression - production import failure)', () => {
   // Production exports surfaced records with `user_id: null` (sync race) or
   // missing user_id (legacy IDB). The importer overrides user_id with the
-  // current account's id on save, so we set it BEFORE safeParse — value
+  // current account's id on save, so we set it BEFORE safeParse - value
   // from the file is unused. These tests pin the contract that the schema
   // accepts the prepared input regardless of what shape user_id had.
   const VALID_UUID = '550e8400-e29b-41d4-a716-446655440000';
@@ -165,7 +166,7 @@ describe('user_id override sequence (regression — production import failure)',
 
   it('without the override, the schema still rejects user_id=null (pre-fix behavior)', () => {
     // Sanity: confirm we are testing a real previously-broken case. If this
-    // ever flips to `success: true` it means someone relaxed the schema —
+    // ever flips to `success: true` it means someone relaxed the schema -
     // the importer override should be the only thing accepting bad user_id,
     // not the validator itself.
     const onlyNormalized = normalizeNullToUndefined(
@@ -174,5 +175,37 @@ describe('user_id override sequence (regression — production import failure)',
     );
     const result = z.object({ user_id: z.string().uuid() }).safeParse(onlyNormalized);
     expect(result.success).toBe(false);
+  });
+});
+
+describe('resolveImportUserId', () => {
+  const ACCOUNT = '498ab9a3-623d-4fef-97d2-2c0bb4997a71';
+  const entry = (id: string, profileId?: string) =>
+    JSON.stringify({ id, user_profile: { id: profileId, username: 'someone' } });
+
+  it('uses the session id when it is an id (signed in through re/notes, or local-only)', () => {
+    expect(resolveImportUserId(ACCOUNT, entry(ACCOUNT, ACCOUNT))).toBe(ACCOUNT);
+    expect(resolveImportUserId(ACCOUNT, null)).toBe(ACCOUNT);
+  });
+
+  it('uses the profile id when the session holds the placeholder re/task writes', () => {
+    // Regression: both apps share the stored credentials on one origin. After
+    // a sign-in through re/task its `id` is the constant 'currentUser', and
+    // every row of an imported backup failed the UUID check on `user_id`.
+    expect(resolveImportUserId('currentUser', entry('currentUser', ACCOUNT))).toBe(ACCOUNT);
+  });
+
+  it('keeps what the session has when the stored entry gives nothing better', () => {
+    expect(resolveImportUserId('currentUser', null)).toBe('currentUser');
+    expect(resolveImportUserId('currentUser', 'not json')).toBe('currentUser');
+    expect(resolveImportUserId('currentUser', entry('currentUser', 'also-not-an-id'))).toBe(
+      'currentUser'
+    );
+  });
+
+  it('is null without a session', () => {
+    expect(resolveImportUserId(null, null)).toBeNull();
+    expect(resolveImportUserId(undefined, undefined)).toBeNull();
+    expect(resolveImportUserId('', null)).toBeNull();
   });
 });

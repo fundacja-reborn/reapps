@@ -51,3 +51,6 @@ export {
   sanitizeInput,
   PASSWORD_REQUIREMENTS
 } from './validation';
+
+// Rules of a backup import, shared by re/notes and re/task
+export * from './backup-import';

@@ -447,5 +447,30 @@
     "install_description_notes": "Acceso rápido desde su pantalla de inicio y modo sin conexión.",
     "install_button": "Instalar",
     "install_ios_description": "Pulse el icono de compartir (⎙) y seleccione \"Añadir a la pantalla de inicio\"."
+  },
+  "import_preview": {
+    "title_same": "Restaurar desde la copia de seguridad",
+    "title_foreign": "Copia de seguridad de otra cuenta",
+    "title_foreign_local": "Copia de seguridad de otro origen",
+    "lead_same": "Esta copia procede de esta cuenta. Vuelve lo que falta y el resto queda como está.",
+    "lead_same_local": "Esta copia procede de los datos de este dispositivo. Vuelve lo que falta y el resto queda como está.",
+    "lead_same_nothing": "Todo el contenido de esta copia ya está aquí. No se cambiará nada.",
+    "lead_foreign": "Esta copia procede de otra cuenta. Todo su contenido se añadirá como nuevo.",
+    "lead_foreign_local": "Esta copia no procede de los datos de este dispositivo. Todo su contenido se añadirá como nuevo.",
+    "lead_foreign_nothing": "Esta copia no contiene nada que añadir.",
+    "foreign_again_note": "Volver a importar este archivo lo añadirá todo otra vez.",
+    "row_added": "Se añadirán",
+    "row_updated": "Se actualizarán",
+    "row_from_trash": "Se restaurarán de la papelera",
+    "row_unchanged": "Sin cambios",
+    "row_invalid": "Omitidos (dañados)",
+    "newer_label": "Modificados en la aplicación después de crear esta copia",
+    "newer_keep": "Conservar las versiones más recientes",
+    "newer_restore": "Restaurar las versiones de la copia",
+    "newer_restore_hint": "Las versiones más recientes se reemplazarán.",
+    "newer_restore_hint_sync": "Tras la sincronización, también en otros dispositivos.",
+    "confirm_restore": "Restaurar",
+    "confirm_restore_replace": "Restaurar y reemplazar los más recientes ({count})",
+    "checking": "Comprobando la copia de seguridad…"
   }
 }
