@@ -547,7 +547,7 @@ describe('notes-sync - regression (offline data loss)', () => {
     );
   });
 
-  it('importJsonBackup defers all pushes to pushPendingItems (ordering)', () => {
+  it('the backup import defers all pushes to pushPendingItems (ordering)', () => {
     // Production reproduction: backup with 7 folders + 85 notes triggered ~25
     // simultaneous "POST /api/notes 404 Folder not found" errors during import
     // because per-loop fire-and-forget pushFolder/pushNote raced - notes POST
@@ -558,19 +558,53 @@ describe('notes-sync - regression (offline data loss)', () => {
     // fix below.
     const src = readSource('./export-import.service.ts');
 
-    const importStart = src.indexOf('export async function importJsonBackup');
-    const importEnd = src.indexOf('\n/**', importStart);
+    // The import pipeline: analyzeJsonBackup -> prepareBackup ->
+    // runBackupImport (the loops, shared by the preview and the write) and its
+    // helpers, up to the next section of the file.
+    const importStart = src.indexOf('export async function analyzeJsonBackup');
+    const importEnd = src.indexOf('function stripUnknownNoteShadowIndexes', importStart);
     expect(importStart).toBeGreaterThan(-1);
     expect(importEnd).toBeGreaterThan(importStart);
     const importBody = src.slice(importStart, importEnd);
+    expect(importBody).toMatch(/async function runBackupImport\(/);
 
-    // No per-element pushFolder/pushTag/pushNote in importJsonBackup - all
-    // imports save with sync_status='pending' and rely on pushPendingItems.
+    // No per-element pushFolder/pushTag/pushNote in the import - every row is
+    // saved with sync_status='pending' and pushed by pushPendingItems.
     expect(importBody).not.toMatch(/\bpushFolder\s*\(/);
     expect(importBody).not.toMatch(/\bpushTag\s*\(/);
     expect(importBody).not.toMatch(/\bpushNote\s*\(/);
     // pushPendingItems must still fire at the tail.
     expect(importBody).toMatch(/pushPendingItems\s*\(/);
+  });
+
+  it('the backup import takes a restored note out of the server trash before the sweep', () => {
+    // POST /api/notes is an upsert that leaves `deleted_at` alone: only
+    // POST /api/notes/[id]/restore clears it. A note the import takes out of
+    // the local trash would be pushed as active content into a row the server
+    // still holds as trashed, and the next pull (which trusts the server about
+    // the trash) would put it back in the trash on every device. So the import
+    // queues the un-trash on the note's push chain first; the sweep's content
+    // POST then lands on an active row.
+    const src = readSource('./export-import.service.ts');
+    const fn = src.slice(
+      src.indexOf('async function runBackupImport('),
+      src.indexOf('async function pullBeforeBackupImport(')
+    );
+    const untrashIdx = fn.indexOf('pushNoteUntrashBeforeContent(id)');
+    const sweepIdx = fn.indexOf('void pushPendingItems()');
+    expect(untrashIdx).toBeGreaterThan(-1);
+    expect(sweepIdx).toBeGreaterThan(untrashIdx);
+
+    const sync = readSource('./notes-sync.service.ts');
+    const helper = sync.slice(
+      sync.indexOf('export function pushNoteUntrashBeforeContent'),
+      sync.indexOf('export function pushFolder')
+    );
+    // Serialized on the note's own chain (the sweep joins the same chain) and
+    // sent to the restore endpoint. It never writes the local row.
+    expect(helper).toMatch(/serializePerEntity\(\s*'note',\s*id,/);
+    expect(helper).toMatch(/\/notes\/\$\{id\}\/restore/);
+    expect(helper).not.toMatch(/noteStore\./);
   });
 
   it('importFolder bulk-pushes via pushPendingItems, not per-note pushNote', () => {
@@ -602,7 +636,7 @@ describe('notes-sync - regression (offline data loss)', () => {
 
   // ── user_id resilience (regression: production imports failing with
   //    "user_id: Invalid input" because legacy IDB / sync race wrote null)
-  it('importJsonBackup overrides user_id BEFORE safeParse in folder/tag/note loops', () => {
+  it('the backup import overrides user_id BEFORE safeParse in folder/tag/note loops', () => {
     // The schema requires user_id to be a UUID; the importer always
     // overwrites it with the current account's userId on save. Setting it
     // before validation (instead of after) makes legacy backups with
@@ -717,7 +751,7 @@ describe('notes-sync - regression (offline data loss)', () => {
     }
   });
 
-  it('importJsonBackup routes a v3 portable backup through reencryptPortablePayload', () => {
+  it('the backup import routes a v3 portable backup through reencryptPortablePayload', () => {
     // The v3 branch must re-encrypt the plaintext payload with the CURRENT
     // account key (via the injected cryptoManager) before the shared loops run -
     // that is what makes a portable backup land readable on any account. The
@@ -730,6 +764,12 @@ describe('notes-sync - regression (offline data loss)', () => {
     );
     expect(v3Branch).toMatch(/reencryptPortablePayload\(\s*cryptoManager,/);
     expect(v3Branch).toMatch(/cryptoManager\.isInitialized\(\)/);
+    // Whose backup it is decides the ids: kept for this account's own backup
+    // (restored in place), new for another account's (the server refuses a
+    // foreign id). Decided only after the device caught up with the account.
+    expect(v3Branch).toMatch(/await pullBeforeBackupImport\(\);\s*ownership = await resolvePortableOwnership\(payload\)/);
+    expect(v3Branch).toMatch(/keepIds:\s*true/);
+    expect(v3Branch).toMatch(/mergeInto/);
   });
 
   it('pullNotes routes shadow-index decoding through extractShadowIndexes and skips save on throw', () => {

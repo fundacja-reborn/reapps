@@ -53,7 +53,12 @@ import { createLogger, formatDateWithSetting } from '@reborn/utils';
 import * as NoteService from './note.service';
 import * as FolderService from './folder.service';
 import * as TagService from './tag.service';
-import { pushNote, pushPendingItems } from './notes-sync.service';
+import {
+  pullFromServer,
+  pushNote,
+  pushNoteUntrashBeforeContent,
+  pushPendingItems
+} from './notes-sync.service';
 import { noteIndex } from './note-index.svelte';
 import {
   parseMarkdownFile,
@@ -70,6 +75,7 @@ import {
   mergeTagIds,
   tagSetsEqual,
   rememberTitle,
+  findExisting,
   folderKey,
   type DuplicateStrategy,
   type TagOverwriteMode,
@@ -77,7 +83,6 @@ import {
 } from './import-dedup-utils';
 import { sanitizeMarkdownContent, sanitizeTags } from '$lib/utils/markdown-sanitizer';
 import { rewriteInterNoteLinks, buildWikilinkIndex } from './internal-link-rewrite-utils';
-import { shouldRestoreFromTrash, shouldRelinkToBackupFolder } from './export-import-trash-utils';
 import {
   normalizeNullToUndefined,
   formatZodIssues,
@@ -87,9 +92,36 @@ import {
 } from './import-normalize-utils';
 import {
   buildPortablePayload,
+  isAccountProbeReadable,
   reencryptPortablePayload,
-  type PortablePayload
+  resolveBackupOwnership,
+  type BackupOwnership,
+  type ForeignMergeTargets,
+  type PortablePayload,
+  type ReencryptedPortableData
 } from './portable-backup-utils';
+import {
+  countTitleCollisions,
+  decideBackupEntity,
+  emptyBackupImportCounts,
+  needsContentComparison,
+  sameFolderContent,
+  sameNoteContent,
+  sameTagContent,
+  tallyBackupDecision,
+  type BackupDecision,
+  type BackupEntityKind,
+  type BackupEntityState,
+  type BackupImportCounts,
+  type ComparableFolder,
+  type ComparableNote,
+  type ComparableTag,
+  type NewerLocalPolicy
+} from './backup-import-decision';
+import { decodeNoteMetadata, readNoteColor } from './note-metadata';
+import { decodeFolderMetadata, readFolderAppearance } from './folder-metadata';
+import { readArchivedAt } from './archive-marker';
+import { readTagColor } from './tag-color';
 
 const logger = createLogger('ExportImport');
 
@@ -996,7 +1028,7 @@ export type ImportBackupResult = {
 
 /**
  * Check if a backup file is password-encrypted (version 2 legacy same-account,
- * or version 3 portable). Call this before importJsonBackup to know whether a
+ * or version 3 portable). Call this before analyzeJsonBackup to know whether a
  * password prompt is needed.
  */
 export function isEncryptedBackup(raw: string): boolean {
@@ -1013,10 +1045,9 @@ export function isEncryptedBackup(raw: string): boolean {
 /**
  * Check if a backup file is a portable (version 3) backup: a plaintext payload
  * inside a password envelope, re-encrypted with the current account key on
- * import so it lands on ANY account. Unlike the same-account formats (v1/v2),
- * a portable import regenerates every id, so re-importing the same file ADDS
- * fresh copies rather than updating in place. The UI uses this to warn that a
- * repeated import duplicates the data.
+ * import so it lands on ANY account. An automatic backup is always one of
+ * these, keyed by the recovery phrase - the UI uses this to say so under the
+ * password field.
  */
 export function isPortableBackup(raw: string): boolean {
   try {
@@ -1026,23 +1057,98 @@ export function isPortableBackup(raw: string): boolean {
   }
 }
 
+/** Totals of a backup import and the facts the preview needs, before anything is written. */
+export type BackupImportPlan = {
+  /** Made by this account ('same': restored in place) or by another one ('foreign': added as new). */
+  ownership: BackupOwnership;
+  /**
+   * What the import does, for either answer to "what about items that are
+   * newer on this device": `keep` leaves them, `restore` takes the backup
+   * versions. `counts.keep.newerLocal` is how many such items there are.
+   */
+  counts: Record<NewerLocalPolicy, BackupImportCounts>;
+  /** Foreign backup: folders and tags that go into existing ones of the same name. */
+  merged: { folders: number; tags: number };
+  /** Foreign backup: notes that already have a namesake in the same folder (visible duplicates). */
+  collisions: { notes: number };
+  /** Entries of the file that are damaged and will be left out. */
+  invalid: number;
+  /**
+   * Run the import. Every decision is taken again at this moment, by the same
+   * function the preview used, so a change made between the preview and the
+   * confirmation is respected and the returned totals are what was written.
+   */
+  apply(
+    options?: { newerLocal?: NewerLocalPolicy },
+    onProgress?: ImportProgressCallback
+  ): Promise<ImportBackupResult>;
+};
+
+/** The rows of a backup file in the shape the import loops read, and what is known about the file. */
+type PreparedBackup = {
+  version: 1 | 2 | 3;
+  userId: string;
+  backupData: BackupV1['data'];
+  ownership: BackupOwnership;
+  merged: { folders: number; tags: number };
+  collisions: { notes: number };
+};
+
+type BackupRunMode =
+  | { dryRun: true }
+  | { dryRun: false; newerLocal: NewerLocalPolicy; onProgress?: ImportProgressCallback };
+
+type BackupRunOutcome = {
+  result: ImportBackupResult;
+  counts: Record<NewerLocalPolicy, BackupImportCounts>;
+};
+
 /**
- * Import a JSON backup file:
+ * Read a JSON backup file and work out what importing it would do, without
+ * writing anything:
  *  - version 1: plaintext envelope, account-key ciphertext inside (same account).
  *  - version 2: password envelope, account-key ciphertext inside (legacy, same
  *    account only - kept for back-compat).
  *  - version 3: password envelope, plaintext inside - re-encrypted with the
  *    current account key, so it imports on ANY account.
  *
+ * A backup of this account is restored in place: ids are kept, what is missing
+ * comes back, what is older is updated, the rest stays, and importing the same
+ * file again changes nothing. A backup of another account is added under new
+ * ids. The returned plan carries the totals for the preview and `apply()`.
+ *
  * - Validates each item with Zod schemas before saving.
- * - Uses timestamp-based conflict resolution: skips items where the local version is newer.
  * - Forces sync_status='pending' and triggers pushPendingItems() after import.
+ *
+ * Zero Knowledge: decryption, comparison and re-encryption all happen in the
+ * browser. Between the preview and the confirmation only ciphertext under the
+ * account key is kept in memory; nothing is written to disk or sent anywhere.
  */
-export async function importJsonBackup(
-  raw: string,
-  password?: string,
-  onProgress?: ImportProgressCallback
-): Promise<ImportBackupResult> {
+export async function analyzeJsonBackup(raw: string, password?: string): Promise<BackupImportPlan> {
+  const prepared = await prepareBackup(raw, password);
+  const { counts, result } = await runBackupImport(prepared, { dryRun: true });
+  return {
+    ownership: prepared.ownership,
+    counts,
+    merged: prepared.merged,
+    collisions: prepared.collisions,
+    invalid: result.errors.length,
+    apply: async (options, onProgress) =>
+      (
+        await runBackupImport(prepared, {
+          dryRun: false,
+          newerLocal: options?.newerLocal ?? 'keep',
+          onProgress
+        })
+      ).result
+  };
+}
+
+/**
+ * Parse and decrypt a backup file, decide whose it is, and turn it into rows
+ * encrypted with the current account key.
+ */
+async function prepareBackup(raw: string, password?: string): Promise<PreparedBackup> {
   // raw is already in memory (file.text() in UI), but guard against absurd sizes
   if (raw.length > MAX_IMPORT_FILE_SIZE) {
     throw new Error(
@@ -1060,6 +1166,9 @@ export async function importJsonBackup(
 
   const parsed = JSON.parse(raw);
   let backupData: BackupV1['data'];
+  let ownership: BackupOwnership = 'same';
+  let merged = { folders: 0, tags: 0 };
+  let collisions = { notes: 0 };
 
   if (parsed.version === 2 || parsed.version === 3) {
     // Password-encrypted envelope. Both versions share the same PBKDF2 +
@@ -1086,7 +1195,25 @@ export async function importJsonBackup(
       if (!cryptoManager.isInitialized()) {
         throw new Error(await tImportError('import_key_not_loaded'));
       }
-      backupData = await reencryptPortablePayload(cryptoManager, inner as PortablePayload, userId);
+      const payload = inner as PortablePayload;
+      await pullBeforeBackupImport();
+      ownership = await resolvePortableOwnership(payload);
+      if (ownership === 'same') {
+        // This account's own backup: ids stay, so the loops restore in place.
+        backupData = await reencryptPortablePayload(cryptoManager, payload, userId, {
+          keepIds: true
+        });
+      } else {
+        // Another account's backup: new ids (the server refuses a foreign id),
+        // folders and tags merged into existing ones of the same name.
+        const mergeInto = await loadForeignMergeTargets();
+        const reencrypted = await reencryptPortablePayload(cryptoManager, payload, userId, {
+          mergeInto
+        });
+        backupData = reencrypted;
+        merged = reencrypted.merged;
+        collisions = { notes: await countForeignTitleCollisions(payload, reencrypted, mergeInto) };
+      }
     } else {
       // v2: inner.data is account-key ciphertext. Decryptable only on the
       // originating account (legacy same-account-only behavior).
@@ -1126,18 +1253,70 @@ export async function importJsonBackup(
       throw new Error(await tImportError('import_cross_account_error'));
     }
   }
+  if (parsed.version !== 3) await pullBeforeBackupImport();
+
+  return { version: parsed.version, userId, backupData, ownership, merged, collisions };
+}
+
+/**
+ * Walk the backup and decide, entity by entity, what the import does. With
+ * `dryRun` nothing is written and the totals are computed for both answers to
+ * the "newer on this device" question; otherwise the chosen answer is applied.
+ * One routine for both, so the preview cannot drift from the import.
+ */
+async function runBackupImport(
+  prepared: PreparedBackup,
+  mode: BackupRunMode
+): Promise<BackupRunOutcome> {
+  const { backupData, userId } = prepared;
+  const dryRun = mode.dryRun;
+  const onProgress = mode.dryRun ? undefined : mode.onProgress;
+  const policies: NewerLocalPolicy[] = mode.dryRun ? ['keep', 'restore'] : [mode.newerLocal];
+  const applied: NewerLocalPolicy = mode.dryRun ? 'keep' : mode.newerLocal;
 
   const now = new Date().toISOString();
   const result: ImportBackupResult = {
     notes: 0, folders: 0, tags: 0, noteTags: 0, skipped: 0,
     restoredFromTrash: 0, relinkedToFolder: 0, strippedCount: 0, errors: []
   };
+  const counts: Record<NewerLocalPolicy, BackupImportCounts> = {
+    keep: emptyBackupImportCounts(),
+    restore: emptyBackupImportCounts()
+  };
 
-  // Folders that were either restored from local trash or freshly created
-  // by this import. The note loop uses this to decide whether a backup's
-  // `folder_id` for a note can safely override the local `folder_id`
-  // without overwriting a deliberate user move. See {@link shouldRelinkToBackupFolder}.
-  const restoredOrCreatedFolderIds = new Set<string>();
+  // Folders this import adds, updates or takes out of the trash - per answer,
+  // because replacing a newer folder with the backup version counts too. The
+  // note loop uses the set to decide whether a backup's `folder_id` for a note
+  // can safely override the local `folder_id` without overwriting a deliberate
+  // user move. See `decideBackupEntity`.
+  const restoredOrCreatedFolderIds: Record<NewerLocalPolicy, Set<string>> = {
+    keep: new Set<string>(),
+    restore: new Set<string>()
+  };
+
+  /** Decide for every answer in play, tally, and return the decision that is applied. */
+  const decide = (
+    kind: BackupEntityKind,
+    existing: BackupEntityState | null | undefined,
+    incoming: BackupEntityState & { id: string },
+    contentDiffers: boolean | undefined
+  ): BackupDecision => {
+    let chosen: BackupDecision | undefined;
+    for (const policy of policies) {
+      const decision = decideBackupEntity(existing, incoming, {
+        contentDiffers,
+        restoredOrCreatedFolderIds:
+          kind === 'notes' ? restoredOrCreatedFolderIds[policy] : undefined,
+        newerLocal: policy
+      });
+      tallyBackupDecision(counts[policy], kind, decision);
+      if (kind === 'folders' && decision.action !== 'unchanged' && decision.action !== 'keep') {
+        restoredOrCreatedFolderIds[policy].add(incoming.id);
+      }
+      if (policy === applied) chosen = decision;
+    }
+    return chosen!;
+  };
 
   // Import folders first (notes reference them)
   for (const folder of backupData.folders ?? []) {
@@ -1158,7 +1337,7 @@ export async function importJsonBackup(
         normalized,
         ['id', 'user_id', 'parent_id']
       );
-      if (repairedFolderFields.length > 0) {
+      if (repairedFolderFields.length > 0 && !dryRun) {
         logger.warn(`Folder ${fixedFolder.id}: naprawiono UUID w polach: ${repairedFolderFields.join(', ')}`);
       }
       const parsed = schemas.FolderEncryptedSchema.safeParse(fixedFolder);
@@ -1167,19 +1346,36 @@ export async function importJsonBackup(
         continue;
       }
       const validated = parsed.data;
-      const existing = await folderStore.get(validated.id);
-      // Backup is authoritative for `is_archived`: if the folder is in the
-      // local trash but the backup has it active, override the timestamp
-      // guard and restore it (updated_at = now, so other devices pick up
-      // the restoration on next sync).
-      const restoring = shouldRestoreFromTrash(existing, validated);
-      if (existing && existing.updated_at >= validated.updated_at && !restoring) {
+      const existing = (await folderStore.get(validated.id)) as FolderEncrypted | null | undefined;
+      const contentDiffers =
+        existing && needsContentComparison(existing, validated)
+          ? await folderContentDiffers(existing, validated)
+          : undefined;
+      const decision = decide('folders', existing, validated, contentDiffers);
+      if (dryRun) continue;
+
+      if (decision.action === 'keep' || decision.action === 'unchanged') {
         result.skipped++;
+        continue;
+      }
+      if (decision.action === 'untrash' && existing) {
+        // Back from the trash with the newer content it has on this device.
+        await folderStore.save({
+          ...existing,
+          is_archived: false,
+          sync_status: 'pending' as const,
+          sync_version: 0,
+          updated_at: now
+        });
+        result.folders++;
+        result.restoredFromTrash++;
         continue;
       }
       const toSave = {
         ...validated,
         parent_id: validated.parent_id ?? undefined,
+        // The import never moves an active item into the trash.
+        is_archived: existing && !existing.is_archived ? false : validated.is_archived,
         user_id: userId,
         sync_status: 'pending' as const,
         sync_version: 0,
@@ -1193,10 +1389,9 @@ export async function importJsonBackup(
       // import pushPendingItems() runs `Promise.allSettled([folders + tags])
       // → Promise.allSettled(notes)` so the FK relationship is satisfied
       // before any note POST fires. See guideline 44 + the regression test
-      // "importJsonBackup defers all pushes to pushPendingItems".
+      // "the backup import defers all pushes to pushPendingItems".
       result.folders++;
-      restoredOrCreatedFolderIds.add(validated.id);
-      if (restoring) result.restoredFromTrash++;
+      if (decision.action === 'restore') result.restoredFromTrash++;
     } catch (e: unknown) {
       result.errors.push(`Folder ${folder.id}: ${e instanceof Error ? e.message : 'error'}`);
     }
@@ -1216,7 +1411,7 @@ export async function importJsonBackup(
         normalized,
         ['id', 'user_id']
       );
-      if (repairedTagFields.length > 0) {
+      if (repairedTagFields.length > 0 && !dryRun) {
         logger.warn(`Tag ${fixedTag.id}: naprawiono UUID w polach: ${repairedTagFields.join(', ')}`);
       }
       const parsed = schemas.TagEncryptedSchema.safeParse(fixedTag);
@@ -1225,8 +1420,15 @@ export async function importJsonBackup(
         continue;
       }
       const validated = parsed.data;
-      const existing = await tagStore.get(validated.id);
-      if (existing && existing.updated_at >= validated.updated_at) {
+      const existing = (await tagStore.get(validated.id)) as TagEncrypted | null | undefined;
+      const contentDiffers =
+        existing && needsContentComparison(existing, validated)
+          ? await tagContentDiffers(existing, validated)
+          : undefined;
+      const decision = decide('tags', existing, validated, contentDiffers);
+      if (dryRun) continue;
+
+      if (decision.action === 'keep' || decision.action === 'unchanged') {
         result.skipped++;
         continue;
       }
@@ -1256,6 +1458,15 @@ export async function importJsonBackup(
   onProgress?.({ phase: 'reading', current: 0, total: totalNotes });
   let lastEmit = 0;
 
+  // The preview reads the metadata projection once (no content blobs); the
+  // import reads each row as it gets to it, like every other writer.
+  const noteMetaById = dryRun
+    ? new Map((await noteStore.getAllMeta()).map((meta) => [meta.id, meta]))
+    : null;
+  // Notes taken out of the trash that the server knows as trashed: it has to
+  // be told before their content is pushed (see pushNoteUntrashBeforeContent).
+  const untrashOnServer: string[] = [];
+
   for (let i = 0; i < notes.length; i++) {
     const note = notes[i];
     try {
@@ -1271,7 +1482,7 @@ export async function importJsonBackup(
         normalized,
         ['id', 'user_id', 'folder_id']
       );
-      if (repairedNoteFields.length > 0) {
+      if (repairedNoteFields.length > 0 && !dryRun) {
         logger.warn(`Note ${fixedNote.id}: naprawiono UUID w polach: ${repairedNoteFields.join(', ')}`);
       }
       const parsed = schemas.NoteEncryptedSchema.safeParse(fixedNote);
@@ -1280,44 +1491,66 @@ export async function importJsonBackup(
         continue;
       }
       const validated = parsed.data;
-      const existing = await noteStore.get(validated.id);
-      // Backup is authoritative for `is_archived`: if the note is in the
-      // local trash but the backup has it active (or omits the field -
-      // the schema treats it as optional), override the timestamp guard
-      // and restore it. updated_at is set to now below so the restoration
-      // propagates to other devices.
-      const restoring = shouldRestoreFromTrash(existing, validated);
-      // Relink-to-backup-folder: local note is "newer" only because
-      // deleteFolder rewrote folder_id=null, but the backup remembers the
-      // original folder which is being restored/created in this same
-      // import. Preserve local content edits, just put the note back where
-      // the backup says it belongs.
-      const relinking =
-        !restoring &&
-        shouldRelinkToBackupFolder(existing, validated, restoredOrCreatedFolderIds);
-      if (
-        existing &&
-        existing.updated_at >= validated.updated_at &&
-        !restoring &&
-        !relinking
-      ) {
+      const existingMeta = noteMetaById
+        ? noteMetaById.get(validated.id)
+        : ((await noteStore.get(validated.id)) as NoteStoredLocal | null | undefined);
+      // Content is compared only where the answer depends on it (the two
+      // versions differ in time); the full row is read just for that.
+      let existing: NoteStoredLocal | null | undefined;
+      let contentDiffers: boolean | undefined;
+      if (existingMeta && needsContentComparison(existingMeta, validated)) {
+        existing =
+          'content_encrypted' in existingMeta
+            ? (existingMeta as NoteStoredLocal)
+            : ((await noteStore.get(validated.id)) as NoteStoredLocal | null | undefined);
+        if (existing) contentDiffers = await noteContentDiffers(existing, validated);
+      }
+      // The backup decides about the trash (a note in the trash here, active
+      // in the backup, comes back); for content the newer version wins unless
+      // the user asked for the backup versions; a note that is newer only
+      // because its folder was deleted is put back into that folder.
+      const decision = decide('notes', existingMeta, validated, contentDiffers);
+      if (dryRun) continue;
+
+      if (decision.action === 'keep' || decision.action === 'unchanged') {
         result.skipped++;
         continue;
       }
 
-      if (relinking && existing) {
-        // Keep local title/content/metadata/shadow indexes as-is; only
-        // override folder_id and bump sync metadata so the move propagates.
+      const wasOnServerInTrash =
+        !!existingMeta?.is_archived && (existingMeta.sync_version ?? 0) > 0;
+
+      if ((decision.action === 'relink' || decision.action === 'untrash') && existingMeta) {
+        // Keep local title/content/metadata/shadow indexes as-is; only put the
+        // note back where the backup says it belongs (when that folder returns
+        // with this import) and, for a trashed note, take it out of the trash.
+        const current =
+          existing ?? ((await noteStore.get(validated.id)) as NoteStoredLocal | null | undefined);
+        if (!current) {
+          result.skipped++;
+          continue;
+        }
+        const backToBackupFolder =
+          !!validated.folder_id &&
+          restoredOrCreatedFolderIds[applied].has(validated.folder_id) &&
+          (current.folder_id ?? null) !== validated.folder_id;
         const toSave: NoteStoredLocal = {
-          ...existing,
-          folder_id: validated.folder_id ?? undefined,
+          ...current,
+          folder_id: backToBackupFolder ? (validated.folder_id ?? undefined) : current.folder_id,
+          is_archived: decision.action === 'untrash' ? false : current.is_archived,
           sync_status: 'pending',
           sync_version: 0,
           updated_at: now
         };
         await noteStore.save(toSave);
         // Push deferred to pushPendingItems() - see folder loop above.
-        result.relinkedToFolder++;
+        if (decision.action === 'untrash') {
+          result.notes++;
+          result.restoredFromTrash++;
+          if (wasOnServerInTrash) untrashOnServer.push(validated.id);
+        } else {
+          result.relinkedToFolder++;
+        }
         continue;
       }
 
@@ -1371,6 +1604,8 @@ export async function importJsonBackup(
         ...(sanitizedContentEncrypted !== undefined
           ? { content_encrypted: sanitizedContentEncrypted }
           : {}),
+        // The import never moves an active note into the trash.
+        is_archived: existingMeta && !existingMeta.is_archived ? false : validated.is_archived,
         user_id: userId,
         sync_status: 'pending',
         sync_version: 0,
@@ -1385,7 +1620,9 @@ export async function importJsonBackup(
 
       // Rebuild local note-tag associations from metadata_encrypted.tags
       // (mirrors pullNotes() - relations are not stored in the file directly).
-      if (metaTagIds.length > 0) {
+      // Also when the backup version has no tags: a replaced note must not
+      // keep the tags of the version it replaced.
+      if (metaTagIds.length > 0 || existingMeta) {
         const currentTagIds = await noteTagQueries.getTagsForNote(validated.id);
         const toAdd = metaTagIds.filter((id) => !currentTagIds.includes(id));
         const toRemove = currentTagIds.filter((id) => !metaTagIds.includes(id));
@@ -1405,7 +1642,10 @@ export async function importJsonBackup(
 
       // Push deferred to pushPendingItems() - see folder loop above.
       result.notes++;
-      if (restoring) result.restoredFromTrash++;
+      if (decision.action === 'restore') {
+        result.restoredFromTrash++;
+        if (wasOnServerInTrash) untrashOnServer.push(validated.id);
+      }
     } catch (e: unknown) {
       result.errors.push(`Note ${(note as { id?: string }).id ?? '?'}: ${e instanceof Error ? e.message : 'error'}`);
     }
@@ -1417,6 +1657,8 @@ export async function importJsonBackup(
       lastEmit = nowMs;
     }
   }
+
+  if (dryRun) return { result, counts };
 
   // Backwards compat: legacy v1 backups contained an explicit `noteTags`
   // array. We still honor it for old files, but new exports omit it because
@@ -1448,6 +1690,12 @@ export async function importJsonBackup(
   }
   onProgress?.({ phase: 'indexing', current: 1, total: 1 });
 
+  // A note restored from the trash has to leave the server's trash too, and
+  // before its content goes up: the content POST is an upsert that keeps
+  // `deleted_at`, so without this the next pull would put the note back in
+  // the trash. Queued on each note's own chain, ahead of the sweep below.
+  for (const id of untrashOnServer) pushNoteUntrashBeforeContent(id);
+
   // Push every imported entity through one ordered batch. pushPendingItems()
   // uses buildFolderLayers (BFS by parent depth) and runs
   //   Promise.allSettled([folders + tags]) → Promise.allSettled(notes)
@@ -1458,6 +1706,7 @@ export async function importJsonBackup(
   void pushPendingItems();
 
   logger.info('Import complete', {
+    ownership: prepared.ownership,
     folders: result.folders,
     tags: result.tags,
     notes: result.notes,
@@ -1468,7 +1717,220 @@ export async function importJsonBackup(
     errors: result.errors.length
   });
 
-  return result;
+  return { result, counts };
+}
+
+/**
+ * Bring this device up to date with the account before a backup is compared
+ * with it. A backup of this account keeps its ids, so a note the device has
+ * not pulled yet would look "missing", be restored from the backup and then
+ * pushed over the newer version on the server. Best effort: offline, signed
+ * out or in local-only mode the comparison uses what the device holds.
+ */
+async function pullBeforeBackupImport(): Promise<void> {
+  try {
+    await pullFromServer();
+  } catch (e: unknown) {
+    logger.warn('Pull before the backup import failed - comparing with the data on this device', e);
+  }
+}
+
+/** Whose backup this is: the probe decides, an id shared with the device is the fallback. */
+async function resolvePortableOwnership(payload: PortablePayload): Promise<BackupOwnership> {
+  const probeReadable = await isAccountProbeReadable(cryptoManager, payload.account_probe);
+  if (probeReadable) return 'same';
+  const [localFolders, localTags, localNotes] = await Promise.all([
+    folderStore.getAll() as Promise<FolderEncrypted[]>,
+    tagStore.getAll() as Promise<TagEncrypted[]>,
+    noteStore.getAllMeta()
+  ]);
+  const localIds = new Set<string>();
+  for (const row of localFolders) localIds.add(row.id);
+  for (const row of localTags) localIds.add(row.id);
+  for (const row of localNotes) localIds.add(row.id);
+  const data = payload.data ?? { notes: [], folders: [], tags: [] };
+  const backupIds = [...(data.notes ?? []), ...(data.folders ?? []), ...(data.tags ?? [])].map(
+    (entity) => entity.id
+  );
+  return resolveBackupOwnership({ probeReadable, backupIds, localIds });
+}
+
+/**
+ * The account's folders and tags a foreign backup may be merged into by name:
+ * visible ones only. A trashed, archived or unreadable folder is left out
+ * together with everything below it - notes merged into it would land out of
+ * sight.
+ */
+async function loadForeignMergeTargets(): Promise<ForeignMergeTargets> {
+  const folders: { id: string; name: string; parent_id?: string }[] = [];
+  const walk = (nodes: FolderWithChildren[]) => {
+    for (const node of nodes) {
+      if (node.archived_at || node.decrypt_failed || !node.name) continue;
+      folders.push({ id: node.id, name: node.name, parent_id: node.parent_id });
+      if (node.children?.length) walk(node.children);
+    }
+  };
+  walk(await FolderService.getFolderTree());
+  const tags = (await TagService.getAllTags())
+    .filter((tag) => !!tag.name)
+    .map((tag) => ({ id: tag.id, name: tag.name }));
+  return { folders, tags };
+}
+
+/**
+ * Notes of a foreign backup that land next to a note with the same title:
+ * the duplicates the user will see after the import. Uses the in-memory title
+ * index (decrypted titles, no server), like the Markdown import does.
+ */
+async function countForeignTitleCollisions(
+  payload: PortablePayload,
+  reencrypted: ReencryptedPortableData,
+  mergeInto: ForeignMergeTargets
+): Promise<number> {
+  const backupNotes = payload.data?.notes ?? [];
+  if (backupNotes.length === 0) return 0;
+  const titleLookup = await buildTitleLookupFromIndex();
+  const existingFolderIds = new Set(mergeInto.folders.map((f) => f.id));
+  return countTitleCollisions(
+    backupNotes.map((n) => ({ title: n.title || 'Untitled', is_archived: n.is_archived })),
+    (index) => {
+      const sourceFolderId = backupNotes[index].folder_id;
+      if (!sourceFolderId) return undefined;
+      const target = reencrypted.idMaps.folders.get(sourceFolderId);
+      // A folder that is not part of the backup: the note lands at the root.
+      if (!target) return undefined;
+      return existingFolderIds.has(target) ? target : null;
+    },
+    (folderId, title) => findExisting(titleLookup, folderId, title) !== undefined
+  );
+}
+
+// ── Does the device copy differ from the backup version? ────────────────────
+//
+// Asked only for entities whose two versions differ in time. Same ciphertext
+// is the same text (v1/v2 backups carry the account's own ciphertext); the
+// rest is decrypted and compared. A copy that cannot be read counts as
+// different, which leaves the decision to the timestamps as before.
+
+async function comparableNote(
+  note: { title_encrypted: string; content_encrypted?: string; metadata_encrypted?: string | null },
+  sanitize: boolean
+): Promise<ComparableNote | null> {
+  try {
+    const [title, rawContent, meta] = await Promise.all([
+      cryptoManager.decryptText(note.title_encrypted),
+      note.content_encrypted ? cryptoManager.decryptText(note.content_encrypted) : '',
+      decodeNoteMetadata(cryptoManager, note.metadata_encrypted)
+    ]);
+    if (meta === null) return null;
+    return {
+      title,
+      // The import scrubs unsafe Markdown, so the backup side is compared the
+      // way it would be written.
+      content: sanitize ? sanitizeMarkdownContent(rawContent).sanitized : rawContent,
+      is_pinned: meta.is_pinned,
+      is_starred: meta.is_starred,
+      tags: meta.tags,
+      color: readNoteColor(meta),
+      archived_at: readArchivedAt(meta),
+      periodic: meta.periodic
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function noteContentDiffers(
+  existing: NoteStoredLocal,
+  incoming: Pick<NoteEncrypted, 'title_encrypted' | 'content_encrypted' | 'metadata_encrypted'>
+): Promise<boolean> {
+  if (
+    existing.title_encrypted === incoming.title_encrypted &&
+    existing.content_encrypted === incoming.content_encrypted &&
+    (existing.metadata_encrypted ?? null) === (incoming.metadata_encrypted ?? null)
+  ) {
+    return false;
+  }
+  if (!cryptoManager.isInitialized()) return true;
+  const [here, backup] = await Promise.all([
+    comparableNote(existing, false),
+    comparableNote(incoming, true)
+  ]);
+  return !(here && backup && sameNoteContent(here, backup));
+}
+
+/** The folder fields a comparison reads; the validated backup row may carry `null` for "no parent". */
+type FolderForComparison = Pick<FolderEncrypted, 'name_encrypted' | 'order_index'> & {
+  metadata_encrypted?: string | null;
+  parent_id?: string | null;
+};
+
+async function comparableFolder(folder: FolderForComparison): Promise<ComparableFolder | null> {
+  try {
+    const [name, bundle] = await Promise.all([
+      cryptoManager.decryptText(folder.name_encrypted),
+      decodeFolderMetadata(cryptoManager, folder.metadata_encrypted)
+    ]);
+    if (bundle === null) return null;
+    return {
+      name,
+      parent_id: folder.parent_id,
+      order_index: folder.order_index,
+      ...readFolderAppearance(bundle),
+      archived_at: readArchivedAt(bundle)
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function folderContentDiffers(
+  existing: FolderForComparison,
+  incoming: FolderForComparison
+): Promise<boolean> {
+  const placement = (f: FolderForComparison): ComparableFolder => ({
+    name: '',
+    parent_id: f.parent_id,
+    order_index: f.order_index
+  });
+  if (
+    existing.name_encrypted === incoming.name_encrypted &&
+    (existing.metadata_encrypted ?? null) === (incoming.metadata_encrypted ?? null)
+  ) {
+    return !sameFolderContent(placement(existing), placement(incoming));
+  }
+  if (!cryptoManager.isInitialized()) return true;
+  const [here, backup] = await Promise.all([comparableFolder(existing), comparableFolder(incoming)]);
+  return !(here && backup && sameFolderContent(here, backup));
+}
+
+type TagForComparison = Pick<TagEncrypted, 'name_encrypted'> & { color_encrypted?: string | null };
+
+async function comparableTag(tag: TagForComparison): Promise<ComparableTag | null> {
+  try {
+    const [name, color] = await Promise.all([
+      cryptoManager.decryptText(tag.name_encrypted),
+      tag.color_encrypted ? cryptoManager.decryptText(tag.color_encrypted) : ''
+    ]);
+    return { name, color: readTagColor(color) };
+  } catch {
+    return null;
+  }
+}
+
+async function tagContentDiffers(
+  existing: TagForComparison,
+  incoming: TagForComparison
+): Promise<boolean> {
+  if (
+    existing.name_encrypted === incoming.name_encrypted &&
+    (existing.color_encrypted ?? null) === (incoming.color_encrypted ?? null)
+  ) {
+    return false;
+  }
+  if (!cryptoManager.isInitialized()) return true;
+  const [here, backup] = await Promise.all([comparableTag(existing), comparableTag(incoming)]);
+  return !(here && backup && sameTagContent(here, backup));
 }
 
 /**
