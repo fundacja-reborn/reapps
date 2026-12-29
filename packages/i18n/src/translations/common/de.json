@@ -447,5 +447,30 @@
     "install_description_notes": "Schneller Zugriff vom Startbildschirm und Offline-Modus.",
     "install_button": "Installieren",
     "install_ios_description": "Tippen Sie auf das Teilen-Symbol (⎙) und wählen Sie \u201EZum Home-Bildschirm\u201C."
+  },
+  "import_preview": {
+    "title_same": "Aus Sicherung wiederherstellen",
+    "title_foreign": "Sicherung aus einem anderen Konto",
+    "title_foreign_local": "Sicherung aus einer anderen Quelle",
+    "lead_same": "Diese Sicherung stammt aus diesem Konto. Fehlendes kommt zurück, alles andere bleibt unverändert.",
+    "lead_same_local": "Diese Sicherung stammt aus den Daten auf diesem Gerät. Fehlendes kommt zurück, alles andere bleibt unverändert.",
+    "lead_same_nothing": "Alles aus dieser Sicherung ist bereits vorhanden. Es wird nichts geändert.",
+    "lead_foreign": "Diese Sicherung stammt aus einem anderen Konto. Ihr gesamter Inhalt wird neu hinzugefügt.",
+    "lead_foreign_local": "Diese Sicherung stammt nicht aus den Daten auf diesem Gerät. Ihr gesamter Inhalt wird neu hinzugefügt.",
+    "lead_foreign_nothing": "Diese Sicherung enthält nichts, was hinzugefügt werden könnte.",
+    "foreign_again_note": "Ein erneuter Import dieser Datei fügt alles noch einmal hinzu.",
+    "row_added": "Wird hinzugefügt",
+    "row_updated": "Wird aktualisiert",
+    "row_from_trash": "Wird aus dem Papierkorb wiederhergestellt",
+    "row_unchanged": "Unverändert",
+    "row_invalid": "Übersprungen (beschädigt)",
+    "newer_label": "In der App geändert, nachdem diese Sicherung erstellt wurde",
+    "newer_keep": "Neuere Versionen behalten",
+    "newer_restore": "Versionen aus der Sicherung wiederherstellen",
+    "newer_restore_hint": "Die neueren Versionen werden ersetzt.",
+    "newer_restore_hint_sync": "Nach der Synchronisierung auch auf anderen Geräten.",
+    "confirm_restore": "Wiederherstellen",
+    "confirm_restore_replace": "Wiederherstellen und neuere ersetzen ({count})",
+    "checking": "Sicherung wird geprüft…"
   }
 }

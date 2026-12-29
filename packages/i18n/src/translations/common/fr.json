@@ -447,5 +447,30 @@
     "install_description_notes": "Accès rapide depuis votre écran d'accueil et mode hors ligne.",
     "install_button": "Installer",
     "install_ios_description": "Appuyez sur l'icône de partage (⎙) et sélectionnez « Ajouter à l'écran d'accueil »."
+  },
+  "import_preview": {
+    "title_same": "Restaurer depuis la sauvegarde",
+    "title_foreign": "Sauvegarde d'un autre compte",
+    "title_foreign_local": "Sauvegarde d'une autre source",
+    "lead_same": "Cette sauvegarde provient de ce compte. Ce qui manque revient, le reste ne change pas.",
+    "lead_same_local": "Cette sauvegarde provient des données de cet appareil. Ce qui manque revient, le reste ne change pas.",
+    "lead_same_nothing": "Tout le contenu de cette sauvegarde est déjà présent. Rien ne sera modifié.",
+    "lead_foreign": "Cette sauvegarde provient d'un autre compte. Tout son contenu sera ajouté comme nouveau.",
+    "lead_foreign_local": "Cette sauvegarde ne provient pas des données de cet appareil. Tout son contenu sera ajouté comme nouveau.",
+    "lead_foreign_nothing": "Cette sauvegarde ne contient rien à ajouter.",
+    "foreign_again_note": "Réimporter ce fichier ajoutera tout une nouvelle fois.",
+    "row_added": "À ajouter",
+    "row_updated": "À mettre à jour",
+    "row_from_trash": "À restaurer depuis la corbeille",
+    "row_unchanged": "Sans changement",
+    "row_invalid": "Ignorés (endommagés)",
+    "newer_label": "Modifiés dans l'application après cette sauvegarde",
+    "newer_keep": "Conserver les versions plus récentes",
+    "newer_restore": "Restaurer les versions de la sauvegarde",
+    "newer_restore_hint": "Les versions plus récentes seront remplacées.",
+    "newer_restore_hint_sync": "Après la synchronisation, sur les autres appareils aussi.",
+    "confirm_restore": "Restaurer",
+    "confirm_restore_replace": "Restaurer et remplacer les plus récents ({count})",
+    "checking": "Vérification de la sauvegarde…"
   }
 }

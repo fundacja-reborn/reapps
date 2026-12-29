@@ -447,5 +447,30 @@
     "install_description_notes": "Szybki dostęp z ekranu głównego i praca offline.",
     "install_button": "Zainstaluj",
     "install_ios_description": "Kliknij ikonę udostępniania (⎙) i wybierz \"Dodaj do ekranu głównego\"."
+  },
+  "import_preview": {
+    "title_same": "Przywracanie z kopii",
+    "title_foreign": "Kopia z innego konta",
+    "title_foreign_local": "Kopia z innego źródła",
+    "lead_same": "Ta kopia pochodzi z tego konta. Wróci to, czego brakuje, a reszta zostanie bez zmian.",
+    "lead_same_local": "Ta kopia pochodzi z danych na tym urządzeniu. Wróci to, czego brakuje, a reszta zostanie bez zmian.",
+    "lead_same_nothing": "Wszystko z tej kopii już tu jest. Nic nie zostanie zmienione.",
+    "lead_foreign": "Ta kopia pochodzi z innego konta. Cała jej zawartość zostanie dodana jako nowa.",
+    "lead_foreign_local": "Ta kopia nie pochodzi z danych na tym urządzeniu. Cała jej zawartość zostanie dodana jako nowa.",
+    "lead_foreign_nothing": "W tej kopii nie ma nic do dodania.",
+    "foreign_again_note": "Ponowny import tego pliku doda wszystko jeszcze raz.",
+    "row_added": "Do dodania",
+    "row_updated": "Do zaktualizowania",
+    "row_from_trash": "Do przywrócenia z kosza",
+    "row_unchanged": "Bez zmian",
+    "row_invalid": "Pominięte (uszkodzone)",
+    "newer_label": "Zmienione w aplikacji po utworzeniu tej kopii",
+    "newer_keep": "Zostaw nowsze wersje",
+    "newer_restore": "Przywróć wersje z kopii",
+    "newer_restore_hint": "Nowsze wersje zostaną zastąpione.",
+    "newer_restore_hint_sync": "Po synchronizacji także na innych urządzeniach.",
+    "confirm_restore": "Przywróć",
+    "confirm_restore_replace": "Przywróć i zastąp nowsze ({count})",
+    "checking": "Sprawdzanie kopii…"
   }
 }

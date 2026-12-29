@@ -378,6 +378,13 @@ export type { WebLockChangeResult } from './components/settings';
 // What's new (release notes) dialog + unread dot for its entry points
 export { WhatsNewDialog, WhatsNewUnreadDot } from './components/whats-new';
 
+// Preview of what importing a backup will do (re/notes and re/task)
+export { BackupImportPreviewDialog } from './components/backup-import';
+export type {
+  BackupImportPreviewRow,
+  BackupImportNewerPolicy
+} from './components/backup-import';
+
 // Time Field
 export { TimeFieldInput } from './components/time-field';
 
