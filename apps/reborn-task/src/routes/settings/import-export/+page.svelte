@@ -8,14 +8,26 @@
 		CardDescription,
 		Button,
 		Alert,
-		AlertDescription
+		AlertDescription,
+		BackupImportPreviewDialog,
+		type BackupImportPreviewRow
 	} from '@reborn/ui';
 	import { FileDown, FileUp, AlertTriangle, Info, Eye, EyeOff } from '@lucide/svelte';
 	import { t } from '$lib/stores/i18n.store';
 	import { toast } from '@reborn/ui';
-	import { createLogger } from '@reborn/utils';
+	import {
+		createLogger,
+		countBackupAdded,
+		countBackupChanges,
+		type NewerLocalPolicy
+	} from '@reborn/utils';
 	import { dataExportService } from '$lib/services/data-export.service';
-	import { dataImportService } from '$lib/services/data-import.service';
+	import {
+		dataImportService,
+		type ImportResult,
+		type TaskImportPlan
+	} from '$lib/services/data-import.service';
+	import { isLocalOnly } from '$lib/stores/auth.store';
 
 	const logger = createLogger('ImportExportPage');
 
@@ -31,11 +43,68 @@
 	let portablePasswordVisible = $state(false);
 	let portableError = $state<string | null>(null);
 
-	// Import state
+	// Import state: file -> (password) -> analysis without writing -> preview of
+	// what the import will do -> the import itself.
 	let importFile = $state<File | null>(null);
+	let isAnalyzing = $state(false);
 	let isImporting = $state(false);
-	let importResult = $state<{ lists: number; tasks: number; subtasks: number; skipped: number; errors: string[] } | null>(null);
+	const importBusy = $derived(isAnalyzing || isImporting);
+	let importResult = $state<ImportResult | null>(null);
 	let importError = $state<string | null>(null);
+	// The analysed backup, waiting for the answer in the preview. It holds the
+	// decrypted file in memory only, and is dropped on cancel and after the import.
+	let importPlan = $state.raw<TaskImportPlan | null>(null);
+	let importPreviewOpen = $state(false);
+	// What to do with items that changed in the app after the backup was made.
+	let importNewerPolicy = $state<NewerLocalPolicy>('keep');
+
+	const importPlanCounts = $derived(importPlan ? importPlan.counts[importNewerPolicy] : null);
+	const importPlanChanges = $derived(importPlanCounts ? countBackupChanges(importPlanCounts) : 0);
+	const importNewerCount = $derived(importPlan?.counts.keep.newerLocal ?? 0);
+
+	// Lines of the preview. A line with zero is left out, so the window says
+	// only what will happen.
+	const importPreviewRows = $derived.by((): BackupImportPreviewRow[] => {
+		const plan = importPlan;
+		const counts = importPlanCounts;
+		if (!plan || !counts) return [];
+		const rows: BackupImportPreviewRow[] = [];
+		const add = (label: string, value: number, tone?: BackupImportPreviewRow['tone']) => {
+			if (value > 0) rows.push({ label, value, tone });
+		};
+		if (plan.ownership === 'same') {
+			add($t('import_preview.row_added'), countBackupAdded(counts));
+			add($t('import_preview.row_updated'), counts.updated);
+			add($t('import_preview.row_from_trash'), counts.restoredFromTrash);
+			add($t('settings.import_export.preview_relinked'), counts.relinked);
+			add($t('import_preview.row_unchanged'), counts.unchanged);
+		} else {
+			add($t('settings.import_export.preview_add_tasks'), counts.added.tasks);
+			add($t('settings.import_export.preview_add_lists'), counts.added.lists);
+			add($t('settings.import_export.preview_add_subtasks'), counts.added.subtasks);
+			add($t('settings.import_export.preview_merged_lists'), plan.merged.lists);
+			add($t('settings.import_export.preview_collisions'), plan.collisions.tasks, 'warning');
+		}
+		add($t('import_preview.row_invalid'), plan.invalid, 'warning');
+		return rows;
+	});
+
+	// The confirming button is named after what it does.
+	const importConfirmLabel = $derived.by(() => {
+		const plan = importPlan;
+		const counts = importPlanCounts;
+		if (!plan || !counts) return '';
+		if (plan.ownership === 'foreign') {
+			return counts.added.tasks > 0
+				? $t('settings.import_export.preview_confirm_add_tasks', {
+						values: { count: counts.added.tasks }
+					})
+				: $t('settings.import_export.preview_confirm_add');
+		}
+		return importNewerPolicy === 'restore' && importNewerCount > 0
+			? $t('import_preview.confirm_restore_replace', { values: { count: importNewerCount } })
+			: $t('import_preview.confirm_restore');
+	});
 
 	// Password prompt for importing a portable (password-protected) backup
 	let importNeedsPassword = $state(false);
@@ -105,6 +174,7 @@
 		// A new file selection invalidates any pending password prompt.
 		importNeedsPassword = false;
 		importPassword = '';
+		importPlan = null;
 	}
 
 	async function handleImport() {
@@ -122,7 +192,7 @@
 		}
 
 		// Detect a portable (password-protected) backup and prompt for the
-		// password before importing. Once the prompt is shown the form's submit
+		// password before reading it. Once the prompt is shown the form's submit
 		// calls back into handleImport with importPassword set.
 		if (!importNeedsPassword) {
 			try {
@@ -132,25 +202,40 @@
 					return;
 				}
 			} catch {
-				// Fall through - importFromFile will surface a precise parse error.
+				// Fall through - the analysis will surface a precise parse error.
 			}
 		}
 
-		isImporting = true;
+		// Step 1: read the file and work out what importing it would do. Nothing
+		// is written here; the answer goes to the preview.
+		isAnalyzing = true;
 		importResult = null;
 		importError = null;
 		try {
-			const result = await dataImportService.importFromFile(
-				importFile,
-				importPassword || undefined
-			);
-			importResult = {
-				lists: result.listsImported,
-				tasks: result.tasksImported,
-				subtasks: result.subtasksImported,
-				skipped: result.skipped,
-				errors: result.errors
-			};
+			importPlan = await dataImportService.analyzeFile(importFile, importPassword || undefined);
+			importNewerPolicy = 'keep';
+			importNeedsPassword = false;
+			importPassword = '';
+			importPreviewOpen = true;
+		} catch (err: unknown) {
+			// A wrong password keeps the prompt open, with the reason above it.
+			logger.error('Reading the backup failed:', err);
+			importError = err instanceof Error ? err.message : $t('settings.import_export.import_error');
+		} finally {
+			isAnalyzing = false;
+		}
+	}
+
+	// Step 2: the user confirmed the preview.
+	async function confirmImport() {
+		const plan = importPlan;
+		if (!plan || isImporting) return;
+		importPreviewOpen = false;
+		isImporting = true;
+		importError = null;
+		try {
+			const result = await plan.apply({ newerLocal: importNewerPolicy });
+			importResult = result;
 			toast.success(
 				$t('settings.import_export.import_success', {
 					values: {
@@ -163,15 +248,21 @@
 			);
 			// Reset file input
 			importFile = null;
-			importNeedsPassword = false;
-			importPassword = '';
 			if (fileInput) fileInput.value = '';
 		} catch (err: unknown) {
 			logger.error('Import failed:', err);
 			importError = err instanceof Error ? err.message : $t('settings.import_export.import_error');
 		} finally {
 			isImporting = false;
+			importPlan = null;
 		}
+	}
+
+	// The preview was closed without confirming: forget the decrypted file.
+	function dismissImportPreview() {
+		if (isImporting) return;
+		importPreviewOpen = false;
+		importPlan = null;
 	}
 
 	function cancelImportPassword() {
@@ -369,17 +460,30 @@
 						<AlertDescription>
 							{$t('settings.import_export.import_success', {
 								values: {
-									lists: importResult.lists,
-									tasks: importResult.tasks,
-									subtasks: importResult.subtasks
+									lists: importResult.listsImported,
+									tasks: importResult.tasksImported,
+									subtasks: importResult.subtasksImported
 								},
-								default: `Import complete: ${importResult.lists} lists, ${importResult.tasks} tasks, ${importResult.subtasks} subtasks`
+								default: `Import complete: ${importResult.listsImported} lists, ${importResult.tasksImported} tasks, ${importResult.subtasksImported} subtasks`
 							})}
+							{#if importResult.restoredFromTrash > 0}
+								<p class="mt-1 text-xs text-muted-foreground">
+									{$t('settings.import_export.import_restored_from_trash', {
+										values: { count: importResult.restoredFromTrash }
+									})}
+								</p>
+							{/if}
+							{#if importResult.relinked > 0}
+								<p class="mt-1 text-xs text-muted-foreground">
+									{$t('settings.import_export.import_relinked', {
+										values: { count: importResult.relinked }
+									})}
+								</p>
+							{/if}
 							{#if importResult.skipped > 0}
 								<p class="mt-1 text-xs text-muted-foreground">
-									{$t('settings.import_export.import_skipped_note', {
-										values: { count: importResult.skipped },
-										default: `Skipped ${importResult.skipped} items (newer local versions).`
+									{$t('settings.import_export.import_unchanged', {
+										values: { count: importResult.skipped }
 									})}
 								</p>
 							{/if}
@@ -431,10 +535,12 @@
 					</div>
 					<Button
 						onclick={handleImport}
-						disabled={!importFile || isImporting || importNeedsPassword}
+						disabled={!importFile || importBusy || importNeedsPassword}
 						class="shrink-0"
 					>
-						{#if isImporting}
+						{#if isAnalyzing}
+							{$t('import_preview.checking')}
+						{:else if isImporting}
 							{$t('settings.import_export.importing')}
 						{:else}
 							{$t('settings.import_export.import_button')}
@@ -454,18 +560,12 @@
 						<p class="text-xs text-muted-foreground">
 							{$t('settings.import_export.import_encrypted_prompt')}
 						</p>
-						<div class="flex items-start gap-2 rounded-md bg-amber-50 dark:bg-amber-950/40 px-3 py-2">
-							<AlertTriangle class="h-3.5 w-3.5 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
-							<p class="text-xs text-amber-700 dark:text-amber-400">
-								{$t('settings.import_export.import_portable_additive_note')}
-							</p>
-						</div>
 						<div class="relative">
 							<input
 								type={importPasswordVisible ? 'text' : 'password'}
 								bind:value={importPassword}
 								placeholder={$t('settings.import_export.import_password_placeholder')}
-								disabled={isImporting}
+								disabled={importBusy}
 								class="w-full rounded-md border border-input bg-background px-3 py-2 pe-9 text-sm outline-none focus:ring-1 focus:ring-ring disabled:opacity-50"
 							/>
 							<button
@@ -487,9 +587,9 @@
 							{$t('settings.import_export.import_encrypted_phrase_hint')}
 						</p>
 						<div class="flex gap-2">
-							<Button type="submit" size="sm" disabled={isImporting || !importPassword}>
-								{isImporting
-									? $t('settings.import_export.import_decrypting')
+							<Button type="submit" size="sm" disabled={importBusy || !importPassword}>
+								{isAnalyzing
+									? $t('import_preview.checking')
 									: $t('settings.import_export.import_decrypt_button')}
 							</Button>
 							<Button type="button" variant="outline" size="sm" onclick={cancelImportPassword}>
@@ -514,4 +614,19 @@
 			</CardContent>
 		</Card>
 	</div>
+
+	{#if importPlan}
+		<BackupImportPreviewDialog
+			bind:open={importPreviewOpen}
+			bind:policy={importNewerPolicy}
+			ownership={importPlan.ownership}
+			localOnly={$isLocalOnly}
+			rows={importPreviewRows}
+			newerCount={importNewerCount}
+			changes={importPlanChanges}
+			confirmLabel={importConfirmLabel}
+			onconfirm={confirmImport}
+			oncancel={dismissImportPreview}
+		/>
+	{/if}
 </SettingsLayout>

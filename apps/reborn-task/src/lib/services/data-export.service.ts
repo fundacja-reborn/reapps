@@ -5,6 +5,7 @@ import {
 } from '@reborn/crypto';
 import { createLogger, formatDateWithSetting } from '@reborn/utils';
 import { downloadBlob } from '$lib/utils/download';
+import { ACCOUNT_PROBE_PLAINTEXT } from './portable-import-utils';
 import type {
 	ListDecrypted,
 	ListEncrypted,
@@ -56,6 +57,19 @@ export interface ExportDataDecrypted {
 	app: string;
 	exportedAt: string;
 	encrypted: false;
+	/**
+	 * Portable backup only: a fixed text encrypted with the account key (see
+	 * `ACCOUNT_PROBE_PLAINTEXT`). The importer tries to decrypt it with its own
+	 * key: readable means "this backup was made by this account" (or, without
+	 * an account, by this device's profile), so its entities keep their ids and
+	 * are restored in place instead of being added as copies.
+	 *
+	 * Zero Knowledge: the probe lives inside the payload that is encrypted with
+	 * the backup password, is itself ciphertext, and its plaintext is a constant
+	 * that carries no user data. It is never written to the plain (decrypted)
+	 * export, which is not encrypted at all.
+	 */
+	account_probe?: string;
 	data: {
 		lists: ListDecrypted[];
 		tasks: TaskDecrypted[];
@@ -278,7 +292,10 @@ export class DataExportService {
 	async buildPortableBackup(
 		password: string
 	): Promise<{ blob: Blob; counts: { lists: number; tasks: number; subtasks: number } }> {
-		const payload = await this.buildDecryptedPayload();
+		const payload: ExportDataDecrypted = {
+			...(await this.buildDecryptedPayload()),
+			account_probe: await cryptoManager.encryptText(ACCOUNT_PROBE_PLAINTEXT)
+		};
 		const { salt, iv, data } = await encryptWithPassword(JSON.stringify(payload), password);
 
 		const envelope: PortableEncryptedExport = {
