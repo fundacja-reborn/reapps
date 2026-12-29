@@ -132,9 +132,10 @@
   let missingFolderButton = $state<HTMLButtonElement | null>(null);
 
   // Where the backup folder is now ("~/Documents/Backups"): the desktop shell
-  // knows the path and follows a folder renamed or moved since it was picked.
-  // The phones give the name only, so there the name picked is shown. Read
-  // live, never stored.
+  // knows the path and follows a folder renamed or moved since it was picked;
+  // Android knows it for a folder in the device's own storage or on a memory
+  // card ("Documents/Backups"). Elsewhere (iOS, a cloud drive on Android) the
+  // name picked is shown. Read live, never stored.
   let folderLocation = $state<string | null>(null);
   const folderShown = $derived(
     folderLocation ? isolateLeftToRight(folderLocation, $textDirection) : cfg.folderName
@@ -142,11 +143,16 @@
 
   async function refreshFolderLocation() {
     const bookmark = cfg.folderBookmark;
-    if (!__REBORN_DESKTOP__ || !bookmark) {
+    if (!__REBORN_NATIVE__ || !bookmark) {
       folderLocation = null;
       return;
     }
-    const { getFolderFs } = await import('$lib/utils/native-folder-fs');
+    const { getFolderFs, folderFsDescribesDirectories } =
+      await import('$lib/utils/native-folder-fs');
+    if (!folderFsDescribesDirectories()) {
+      folderLocation = null;
+      return;
+    }
     try {
       folderLocation = (await getFolderFs().describeDirectory?.({ bookmark }))?.path ?? null;
     } catch {
@@ -171,6 +177,25 @@
     await refreshReminderPermission();
     const { canOpenNotificationSettings } = await import('$lib/services/auto-backup/reminder');
     canOpenSystemSettings = await canOpenNotificationSettings();
+  });
+
+  // A run started outside this page while it is open (the desktop menu, the
+  // notice in the notes view) answers with a toast; the status section
+  // then shows what that run stored, not the time and the result line of an
+  // earlier click here. The store calls back before the caller awaiting the
+  // run resumes, so a run of this page's own button is left to `backupNow`.
+  let ownRun = false;
+  onMount(() => {
+    if (!supported) return;
+    let wasRunning = false;
+    return backupRunning.subscribe((running) => {
+      if (wasRunning && !running && !ownRun) {
+        bstate = loadAutoBackupState();
+        nowResult = null;
+        void refreshFolderLocation();
+      }
+      wasRunning = running;
+    });
   });
 
   // Coming back from the system settings (notifications turned on or off
@@ -301,14 +326,22 @@
 
   async function backupNow() {
     nowResult = null;
-    // Shared with the notes view and the desktop menu: one run at a time.
-    const out = await backUpNow();
-    bstate = loadAutoBackupState();
-    if (out.status === 'backed-up') nowResult = 'done';
-    else if (out.status === 'error') {
-      nowResult = 'error';
-      nowError = backupProblemText(backupProblem(out.code), out.error, $t);
-    } else nowResult = 'nothing';
+    ownRun = true;
+    try {
+      // Shared with the notes view and the desktop menu: one run at a time.
+      const out = await backUpNow();
+      bstate = loadAutoBackupState();
+      // A run is when a folder moved or deleted since it was picked is found
+      // out: show its name again, not a path that leads nowhere.
+      void refreshFolderLocation();
+      if (out.status === 'backed-up') nowResult = 'done';
+      else if (out.status === 'error') {
+        nowResult = 'error';
+        nowError = backupProblemText(backupProblem(out.code), out.error, $t);
+      } else nowResult = 'nothing';
+    } finally {
+      ownRun = false;
+    }
   }
 </script>
 
@@ -470,8 +503,11 @@
             <p class="text-xs text-muted-foreground">{$t('settings_page.backup.folder_intro')}</p>
             {#if cfg.folderName}
               <div class="flex flex-wrap items-center gap-3">
-                <!-- A path wraps rather than losing its end (the folder's own name). -->
-                <span class="min-w-0 text-sm [overflow-wrap:anywhere]">
+                <!-- The chosen folder reads like the "On-disk directory" line of a
+                     synced folder in re/notes: small and muted under the step's
+                     heading. A path wraps rather than losing its end (the folder's
+                     own name). -->
+                <span class="min-w-0 text-xs text-muted-foreground [overflow-wrap:anywhere]">
                   {$t('settings_page.backup.folder_current', { values: { name: folderShown } })}
                 </span>
                 <button
@@ -505,13 +541,19 @@
             {@render stepBadge(3, cfg.enabled)}
             <div class="min-w-0 flex-1 space-y-2">
               <label class="flex items-start gap-2 text-sm cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={cfg.enabled}
-                  onchange={onToggleChange}
-                  aria-describedby={!canEnable ? 'auto-backup-requires' : undefined}
-                  class="mt-0.5"
-                />
+                <!-- As tall as the first line of the label and the step badge, so
+                     the checkbox sits on their centre line at whatever size the
+                     platform draws it (a fixed top margin left it too high). As wide
+                     as a 16 px control, so the label starts at the 24 px indent of
+                     the notes below it. -->
+                <span class="flex h-5 w-4 shrink-0 items-center justify-center">
+                  <input
+                    type="checkbox"
+                    checked={cfg.enabled}
+                    onchange={onToggleChange}
+                    aria-describedby={!canEnable ? 'auto-backup-requires' : undefined}
+                  />
+                </span>
                 <span>
                   <span class="font-medium">{$t('settings_page.backup.enable_label')}</span>
                   <span class="block text-xs text-muted-foreground">
@@ -657,12 +699,6 @@
                   {$t('settings_page.backup.status_never')}
                 </p>
               {/if}
-              {#if bstate.lastError}
-                <p class="flex items-start gap-1.5 text-xs text-destructive">
-                  <AlertTriangle class="h-3.5 w-3.5 shrink-0 mt-0.5" />
-                  {$t('settings_page.backup.status_error', { values: { error: statusError } })}
-                </p>
-              {/if}
               <div class="flex items-center gap-3 pt-1">
                 <button
                   type="button"
@@ -683,12 +719,22 @@
                   <span class="text-xs text-muted-foreground">
                     {$t('settings_page.backup.now_nothing')}
                   </span>
-                {:else if nowResult === 'error'}
-                  <span class="text-xs text-destructive">
-                    {$t('settings_page.backup.now_failed', { values: { error: nowError } })}
-                  </span>
                 {/if}
               </div>
+              <!-- One line for a failure, under the button: the run that just failed,
+                   or the last one on record. The same reason used to stand twice,
+                   above the button and beside it, where it wrapped in a narrow
+                   column on a phone. -->
+              {#if nowResult === 'error' || bstate.lastError}
+                <p role="alert" class="flex items-start gap-1.5 text-xs text-destructive">
+                  <AlertTriangle class="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>
+                    {nowResult === 'error'
+                      ? $t('settings_page.backup.now_failed', { values: { error: nowError } })
+                      : $t('settings_page.backup.status_error', { values: { error: statusError } })}
+                  </span>
+                </p>
+              {/if}
               <p class="text-[0.6875rem] text-muted-foreground/70 pt-1">
                 {$t('settings_page.backup.cadence_note')}
               </p>

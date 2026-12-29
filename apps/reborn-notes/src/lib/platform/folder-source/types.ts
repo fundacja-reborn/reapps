@@ -66,8 +66,9 @@ export interface FolderSource {
   dirName(ref: DirectoryRef): string;
   /**
    * Where the directory is now, for display ("~/Documents/Notes"), or null.
-   * Only the desktop shell knows a path; the browser and the mobile systems
-   * give the name only, so their sources leave this out. Never stored.
+   * The desktop shell knows a path for every folder, Android for a folder in
+   * the device's own storage or on a memory card; the browser and iOS give
+   * the name only. Never stored.
    */
   location?(ref: DirectoryRef): Promise<string | null>;
   /** Open the system directory picker. MUST be called from a user gesture. */

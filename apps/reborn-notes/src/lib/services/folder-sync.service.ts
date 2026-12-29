@@ -135,7 +135,8 @@ export type FolderSyncConfigStatus = {
   /** On-disk directory leaf name; the UI's fallback + placeholder when no `sourceLabel`. */
   dirName: string;
   /**
-   * Where the directory is now ("~/Documents/Notes"), desktop shell only; null
+   * Where the directory is now ("~/Documents/Notes"): the desktop shell, and
+   * Android for a folder in the device's own storage or on a memory card; null
    * where the platform gives a name only. Read live, never persisted.
    */
   location: string | null;

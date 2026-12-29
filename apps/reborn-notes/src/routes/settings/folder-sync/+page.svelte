@@ -11,6 +11,7 @@
   import { FolderOpen, FolderPlus, AlertTriangle } from '@lucide/svelte';
   import { t } from '$lib/stores/i18n.store';
   import { IS_NATIVE } from '$lib/utils/native-client';
+  import { folderFsDescribesDirectories } from '$lib/utils/native-folder-fs';
   import {
     folderSyncStatus,
     isFolderSyncSupported,
@@ -26,8 +27,10 @@
   import ImportResultSummary from '$lib/components/import/ImportResultSummary.svelte';
 
   const supported = isFolderSyncSupported();
-  // The desktop shell shows where each linked folder is (FolderSyncItem).
-  const SHOWS_FOLDER_PATHS = __REBORN_DESKTOP__;
+  // Where each linked folder is (FolderSyncItem shows it): the desktop shell
+  // knows it for every folder, Android for a folder in the device's own storage
+  // or on a memory card, iOS and the browser for none.
+  const SHOWS_FOLDER_PATHS = folderFsDescribesDirectories();
 
   // Add-folder flow: the picker returns an opaque directory ref, then a small
   // form collects the destination (defaults to the directory name; may be a
@@ -57,6 +60,12 @@
   let addResult = $state<ImportFolderResult | null>(null);
 
   const statuses = $derived($folderSyncStatus);
+  // The note that only a folder's name is available: always where no path is
+  // ever shown, on Android only while a linked folder has none (a cloud drive),
+  // never in the desktop shell.
+  const showNameOnlyNote = $derived(
+    !SHOWS_FOLDER_PATHS || (!__REBORN_DESKTOP__ && statuses.some((s) => !s.location))
+  );
   const anyBusy = $derived(statuses.some((s) => s.state === 'syncing'));
   const atLimit = $derived(statuses.length >= MAX_FOLDER_SYNC_CONFIGS);
 
@@ -279,9 +288,9 @@
             <p class="text-xs text-muted-foreground">
               {$t('settings_page.export_import.folder_sync_safety_note')}
             </p>
-            <!-- The desktop shell shows each folder's path, so the note that
-                 only a name is available holds for the browser and mobile only. -->
-            {#if !SHOWS_FOLDER_PATHS}
+            <!-- Where each folder's path is shown, the note that only a name
+                 is available does not hold (showNameOnlyNote). -->
+            {#if showNameOnlyNote}
               <p class="text-[0.6875rem] text-muted-foreground/70">
                 {IS_NATIVE
                   ? $t('settings_page.export_import.folder_sync_no_full_path_native')

@@ -83,7 +83,11 @@
       {#each payload.subtasks as subtask, i (i)}
         {@const completed = (subtask.metadata as { is_completed?: boolean } | undefined)?.is_completed}
         <li class="flex items-start gap-2 text-sm">
-          <input type="checkbox" disabled checked={completed} class="mt-0.5" />
+          <!-- As tall as the first line of the name, so the checkbox sits on
+               its centre line at whatever size the platform draws it. -->
+          <span class="flex h-5 shrink-0 items-center">
+            <input type="checkbox" disabled checked={completed} />
+          </span>
           <span
             class="min-w-0 break-words"
             class:line-through={completed}

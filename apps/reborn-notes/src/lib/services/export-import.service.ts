@@ -49,7 +49,7 @@ import {
   cryptoManager,
   isEncryptedDataReadable
 } from '@reborn/crypto';
-import { createLogger } from '@reborn/utils';
+import { createLogger, formatDateWithSetting } from '@reborn/utils';
 import * as NoteService from './note.service';
 import * as FolderService from './folder.service';
 import * as TagService from './tag.service';
@@ -92,6 +92,15 @@ import {
 } from './portable-backup-utils';
 
 const logger = createLogger('ExportImport');
+
+/**
+ * The day in an export file's name, as the device's calendar shows it. Not
+ * `toISOString()`, which is the UTC day: an export made after midnight east of
+ * UTC was named with the day before.
+ */
+function exportDateStamp(): string {
+  return formatDateWithSetting(new Date(), 'YYYY-MM-DD');
+}
 
 /**
  * Translate an import/export error message from the shared
@@ -828,7 +837,7 @@ export async function exportJsonBackup(): Promise<void> {
 
   const json = JSON.stringify(backup, null, 2);
   const blob = new Blob([json], { type: 'application/json; charset=utf-8' });
-  const date = new Date().toISOString().slice(0, 10);
+  const date = exportDateStamp();
   await downloadBlob(blob, `reborn-notes-backup-${date}.json`);
 }
 
@@ -904,7 +913,7 @@ export async function buildEncryptedBackup(
  */
 export async function exportEncryptedBackup(password: string): Promise<void> {
   const { blob } = await buildEncryptedBackup(password);
-  const date = new Date().toISOString().slice(0, 10);
+  const date = exportDateStamp();
   await downloadBlob(blob, `reborn-notes-backup-portable-${date}.json`);
 }
 

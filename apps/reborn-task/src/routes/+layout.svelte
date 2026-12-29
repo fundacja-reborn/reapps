@@ -4,7 +4,7 @@
 	import { browser } from '$app/environment';
 	import { base } from '$app/paths';
 	import { page } from '$app/stores';
-	import { afterNavigate } from '$app/navigation';
+	import { afterNavigate, onNavigate } from '$app/navigation';
 	import { t, locale } from '$lib/stores/i18n.store';
 	import { session } from '$lib/stores/auth.store';
 	import { get } from 'svelte/store';
@@ -81,6 +81,8 @@
 	let wnPlatform = $state<ReleasePlatform>('web');
 	let wnPlatformReady = $state(false);
 	const SITE_URL = (import.meta.env.PUBLIC_SITE_URL as string | undefined) ?? 'https://reapps.eu';
+	/** The document title of every page that does not set one of its own. */
+	const APP_TITLE = 're/task';
 	const changelogHref = $derived(`${SITE_URL}${$locale === 'pl' ? '/pl' : ''}/changelog`);
 
 	// Track initialization timeout
@@ -109,6 +111,18 @@
 		open: (taskId) => void goto(`/tasks/${encodeURIComponent(taskId)}`)
 	});
 	if (__REBORN_NATIVE__) afterNavigate(() => reminderTask.poke());
+
+	// A page that names itself (<svelte:head><title>) leaves its name on the
+	// document when it goes: Svelte sets document.title and puts nothing back, so
+	// the next page without a title of its own kept it, in the tab and in what a
+	// screen reader hears after a navigation ("Automatic backup - re/task" over the
+	// list). Before the next page is drawn the title goes back to the app's own;
+	// a page with a title sets it again as it mounts. The same page with other
+	// parameters is left alone: it is not mounted again, so nothing would set its
+	// title back.
+	onNavigate((nav) => {
+		if (nav.from?.route.id !== nav.to?.route.id) document.title = APP_TITLE;
+	});
 
 	// Native: drop the held system splash the moment the shell can paint (the
 	// app-ready gate below opens). A no-op once hidden; if this never runs, the
@@ -653,7 +667,7 @@
 </script>
 
 <svelte:head>
-	<title>re/task</title>
+	<title>{APP_TITLE}</title>
 	<meta name="description" content="Zero-knowledge task management with E2E encryption" />
 	<link rel="icon" type="image/svg+xml" href="{base}/favicon.svg" />
 </svelte:head>

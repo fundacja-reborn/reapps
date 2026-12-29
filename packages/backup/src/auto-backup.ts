@@ -88,7 +88,7 @@ export function isBackupDue(input: BackupDueInput): boolean {
 
 /** A backup file as seen on disk, with the time it was taken. */
 export interface BackupFile {
-  /** Filename, e.g. `reborn-notes-backup-20260627-054512.json`. */
+  /** Filename, e.g. `reborn-notes-backup-20260627-074512+0200.json`. */
   name: string;
   /** ISO timestamp the backup was taken (from the filename or file mtime). */
   at: string;
@@ -152,32 +152,56 @@ function pad2(n: number): string {
 }
 
 /**
- * Build a content-free backup filename: app prefix + UTC timestamp only. Never
- * includes any user content (titles etc.) - the filename is visible metadata.
+ * Build a content-free backup filename: app prefix + the time the backup was
+ * taken. Never includes any user content (titles etc.) - the filename is
+ * visible metadata.
  *
- * @returns e.g. `reborn-notes-backup-20260627-054512.json`
+ * The time is the one on the device's clock, followed by that clock's offset
+ * from UTC. The local time is what a person looks for in a file manager ("the
+ * backup from this evening"; a UTC stamp named a backup made after midnight
+ * with the day before). The offset keeps the name an exact instant, which
+ * rotation depends on: without it two files written in different time zones,
+ * or on the two sides of a clock change, cannot be put in order, and the newer
+ * one could be the one removed.
+ *
+ * @returns e.g. `reborn-notes-backup-20260627-074512+0200.json`
  */
 export function backupFilename(app: RebornApp, at: Date | string): string {
   const d = typeof at === 'string' ? new Date(at) : at;
+  // getTimezoneOffset() counts minutes WEST of UTC: -120 in Warsaw in summer.
+  const offsetMinutes = -d.getTimezoneOffset();
+  const offset = Math.abs(offsetMinutes);
   const stamp =
-    `${d.getUTCFullYear()}${pad2(d.getUTCMonth() + 1)}${pad2(d.getUTCDate())}` +
-    `-${pad2(d.getUTCHours())}${pad2(d.getUTCMinutes())}${pad2(d.getUTCSeconds())}`;
+    `${d.getFullYear()}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}` +
+    `-${pad2(d.getHours())}${pad2(d.getMinutes())}${pad2(d.getSeconds())}` +
+    `${offsetMinutes < 0 ? '-' : '+'}${pad2(Math.floor(offset / 60))}${pad2(offset % 60)}`;
   return `${app}-backup-${stamp}.json`;
 }
 
-/** Matches a filename produced by {@link backupFilename} for the given app. */
+/**
+ * Matches a filename produced by {@link backupFilename} for the given app,
+ * today's shape and the one without an offset (written until December 2026,
+ * its time in UTC).
+ */
 export function isBackupFilename(app: RebornApp, name: string): boolean {
-  return new RegExp(`^${app}-backup-\\d{8}-\\d{6}\\.json$`).test(name);
+  return new RegExp(`^${app}-backup-\\d{8}-\\d{6}(?:[+-]\\d{4})?\\.json$`).test(name);
 }
 
 /**
- * Recover the ISO timestamp encoded in a backup filename, or null if the name
- * is not one of ours. Inverse of {@link backupFilename}.
+ * Recover the instant encoded in a backup filename as an ISO timestamp, or
+ * null if the name is not one of ours. Inverse of {@link backupFilename}. A
+ * name without an offset is an older file: its time is UTC.
  */
 export function parseBackupTimestamp(app: RebornApp, name: string): string | null {
   if (!isBackupFilename(app, name)) return null;
-  const m = name.match(/-(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})\.json$/);
+  const m = name.match(
+    /-(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})(?:([+-])(\d{2})(\d{2}))?\.json$/
+  );
   if (!m) return null;
-  const [, y, mo, d, h, mi, s] = m;
-  return `${y}-${mo}-${d}T${h}:${mi}:${s}.000Z`;
+  const [, y, mo, d, h, mi, s, sign, offsetHours, offsetMinutes] = m;
+  const iso = `${y}-${mo}-${d}T${h}:${mi}:${s}.000${sign ? `${sign}${offsetHours}:${offsetMinutes}` : 'Z'}`;
+  const ms = Date.parse(iso);
+  // A date that cannot exist (month 13) is not a file we wrote: its text goes
+  // on as it is, and rotation leaves alone what it cannot read as a time.
+  return Number.isNaN(ms) ? iso : new Date(ms).toISOString();
 }

@@ -3,7 +3,7 @@ import {
 	cryptoManager,
 	encryptWithPassword
 } from '@reborn/crypto';
-import { createLogger } from '@reborn/utils';
+import { createLogger, formatDateWithSetting } from '@reborn/utils';
 import { downloadBlob } from '$lib/utils/download';
 import type {
 	ListDecrypted,
@@ -417,8 +417,13 @@ export class DataExportService {
 		await downloadBlob(new Blob([json], { type: 'application/json' }), filename);
 	}
 
+	/**
+	 * The day in a file's name, as the device's calendar shows it. Not
+	 * `toISOString()`, which is the UTC day: an export made after midnight east
+	 * of UTC was named with the day before.
+	 */
 	private dateStamp(): string {
-		return new Date().toISOString().slice(0, 10);
+		return formatDateWithSetting(new Date(), 'YYYY-MM-DD');
 	}
 }
 

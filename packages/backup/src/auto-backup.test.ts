@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect } from 'vitest';
 import {
   isBackupDue,
   planRotation,
@@ -147,29 +147,136 @@ describe('planRotation', () => {
 });
 
 describe('backup filenames', () => {
-  it('builds a content-free UTC-stamped filename', () => {
-    expect(backupFilename('reborn-notes', '2026-06-27T05:45:12.000Z')).toBe(
-      'reborn-notes-backup-20260627-054512.json'
-    );
-    expect(backupFilename('reborn-task', new Date('2026-12-01T23:09:00.000Z'))).toBe(
-      'reborn-task-backup-20261201-230900.json'
+  // The name carries the device's own time, so each case names its zone.
+  const SYSTEM_TZ = process.env.TZ;
+  const inZone = (zone: string) => {
+    process.env.TZ = zone;
+  };
+
+  afterEach(() => {
+    if (SYSTEM_TZ === undefined) delete process.env.TZ;
+    else process.env.TZ = SYSTEM_TZ;
+  });
+
+  const ZONED: Array<[zone: string, iso: string, stamp: string]> = [
+    ['UTC', '2026-06-27T05:45:12.000Z', '20260627-054512+0000'],
+    ['Europe/Warsaw', '2026-06-27T05:45:12.000Z', '20260627-074512+0200'],
+    ['Europe/Warsaw', '2026-12-28T14:45:10.000Z', '20261228-154510+0100'],
+    ['America/New_York', '2026-12-28T14:45:10.000Z', '20261228-094510-0500'],
+    ['Asia/Kathmandu', '2026-12-28T14:45:10.000Z', '20261228-203010+0545'],
+    ['America/St_Johns', '2026-12-28T14:45:10.000Z', '20261228-111510-0330'],
+    ['Pacific/Kiritimati', '2026-12-28T14:45:10.000Z', '20261229-044510+1400'],
+    ['Pacific/Pago_Pago', '2026-12-28T05:45:10.000Z', '20261227-184510-1100']
+  ];
+
+  it.each(ZONED)('names a backup by the clock of the device (%s, %s)', (zone, iso, stamp) => {
+    inZone(zone);
+    expect(backupFilename('reborn-notes', iso)).toBe(`reborn-notes-backup-${stamp}.json`);
+    expect(backupFilename('reborn-task', new Date(iso))).toBe(`reborn-task-backup-${stamp}.json`);
+  });
+
+  it.each(ZONED)('reads the instant back from the name (%s, %s)', (zone, iso) => {
+    inZone(zone);
+    const name = backupFilename('reborn-notes', iso);
+    expect(parseBackupTimestamp('reborn-notes', name)).toBe(iso);
+    // The name alone says when: a device in another zone reads the same instant.
+    inZone('Asia/Tokyo');
+    expect(parseBackupTimestamp('reborn-notes', name)).toBe(iso);
+  });
+
+  it('gives a backup made after midnight the day it was made on', () => {
+    inZone('Europe/Warsaw');
+    // 00:30 on 29 December in Warsaw is still 28 December in UTC.
+    expect(backupFilename('reborn-task', '2026-12-28T23:30:00.000Z')).toBe(
+      'reborn-task-backup-20261229-003000+0100.json'
     );
   });
 
-  it('round-trips through parseBackupTimestamp', () => {
-    const iso = '2026-06-27T05:45:12.000Z';
-    const name = backupFilename('reborn-notes', iso);
-    expect(parseBackupTimestamp('reborn-notes', name)).toBe(iso);
+  it('reads a name without an offset as UTC, wherever the device is', () => {
+    for (const zone of ['UTC', 'Europe/Warsaw', 'America/New_York', 'Pacific/Kiritimati']) {
+      inZone(zone);
+      expect(parseBackupTimestamp('reborn-notes', 'reborn-notes-backup-20260627-054512.json')).toBe(
+        '2026-06-27T05:45:12.000Z'
+      );
+    }
+  });
+
+  it('tells apart the two 02:30s of the night the clocks go back', () => {
+    inZone('Europe/Warsaw');
+    const before = '2026-10-25T00:30:00.000Z'; // 02:30 summer time
+    const after = '2026-10-25T01:30:00.000Z'; // 02:30 again, an hour later
+    const names = [backupFilename('reborn-notes', before), backupFilename('reborn-notes', after)];
+    expect(names).toEqual([
+      'reborn-notes-backup-20261025-023000+0200.json',
+      'reborn-notes-backup-20261025-023000+0100.json'
+    ]);
+    expect(names.map((n) => parseBackupTimestamp('reborn-notes', n))).toEqual([before, after]);
+  });
+
+  it('keeps the newer of two backups of a day written in different zones', () => {
+    // A morning backup in Warsaw, then one after a flight to New York: the
+    // later file has the earlier hour in its name.
+    inZone('Europe/Warsaw');
+    const warsaw = backupFilename('reborn-notes', '2026-12-28T10:00:00.000Z');
+    inZone('America/New_York');
+    const newYork = backupFilename('reborn-notes', '2026-12-28T15:00:00.000Z');
+    expect([warsaw, newYork]).toEqual([
+      'reborn-notes-backup-20261228-110000+0100.json',
+      'reborn-notes-backup-20261228-100000-0500.json'
+    ]);
+    const files = [warsaw, newYork].map((name) => ({
+      name,
+      at: parseBackupTimestamp('reborn-notes', name) ?? ''
+    }));
+    const { keep, remove } = planRotation(files, { daily: 1, weekly: 0, monthly: 0 });
+    expect(keep.map((k) => k.name)).toEqual([newYork]);
+    expect(remove.map((r) => r.name)).toEqual([warsaw]);
+  });
+
+  it('orders a file from before the offset against one written now', () => {
+    inZone('America/New_York');
+    const older = 'reborn-notes-backup-20261228-200000.json'; // 20:00 UTC
+    const newer = backupFilename('reborn-notes', '2026-12-28T21:00:00.000Z');
+    expect(newer).toBe('reborn-notes-backup-20261228-160000-0500.json');
+    const files = [older, newer].map((name) => ({
+      name,
+      at: parseBackupTimestamp('reborn-notes', name) ?? ''
+    }));
+    const { keep, remove } = planRotation(files, { daily: 1, weekly: 0, monthly: 0 });
+    expect(keep.map((k) => k.name)).toEqual([newer]);
+    expect(remove.map((r) => r.name)).toEqual([older]);
   });
 
   it('recognizes only its own app’s files', () => {
     const name = backupFilename('reborn-notes', '2026-06-27T05:45:12.000Z');
     expect(isBackupFilename('reborn-notes', name)).toBe(true);
     expect(isBackupFilename('reborn-task', name)).toBe(false);
+    expect(isBackupFilename('reborn-notes', 'reborn-notes-backup-20260627-054512.json')).toBe(true);
     expect(isBackupFilename('reborn-notes', 'random.json')).toBe(false);
     expect(isBackupFilename('reborn-notes', 'reborn-notes-backup-portable-2026-06-27.json')).toBe(
       false
     );
+    expect(isBackupFilename('reborn-notes', 'reborn-notes-backup-20260627-054512+02.json')).toBe(
+      false
+    );
+    expect(isBackupFilename('reborn-notes', 'reborn-notes-backup-20260627-054512Z.json')).toBe(
+      false
+    );
     expect(parseBackupTimestamp('reborn-notes', 'random.json')).toBeNull();
+  });
+
+  it('leaves a file whose name is no real date out of rotation', () => {
+    const impossible = [
+      'reborn-notes-backup-20261345-256199.json',
+      'reborn-notes-backup-20261345-256199+0100.json'
+    ];
+    const files = impossible.map((name) => ({
+      name,
+      at: parseBackupTimestamp('reborn-notes', name) ?? ''
+    }));
+    for (const f of files) expect(Number.isNaN(Date.parse(f.at))).toBe(true);
+    const { keep, remove } = planRotation(files, { daily: 1, weekly: 0, monthly: 0 });
+    expect(keep).toHaveLength(0);
+    expect(remove).toHaveLength(0);
   });
 });

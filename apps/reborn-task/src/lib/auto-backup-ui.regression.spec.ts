@@ -114,6 +114,26 @@ describe('backup settings', () => {
 		expect(page).toContain('formatSettingsDateTime(');
 		expect(page).toContain('isolateInDirection(');
 	});
+
+	// "File > Back Up Now" with this page open wrote the file and showed its
+	// toast, while "Last backup" kept the time of the run before and the line
+	// next to the button the result of an earlier click (2026-12-29).
+	it('follow a backup started outside the page', () => {
+		expectInOrder(page, [
+			'backupRunning.subscribe((running) => {',
+			'if (wasRunning && !running && !ownRun) {',
+			'bstate = loadAutoBackupState();',
+			'nowResult = null;',
+			'wasRunning = running;'
+		]);
+		// The page's own run keeps its result line.
+		expectInOrder(page, [
+			'async function backupNow() {',
+			'ownRun = true;',
+			'await backUpNow();',
+			'ownRun = false;'
+		]);
+	});
 });
 
 describe('backup notice in the task view', () => {
