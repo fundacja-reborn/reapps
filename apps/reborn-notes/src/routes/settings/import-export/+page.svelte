@@ -42,10 +42,6 @@
     type ImportMarkdownResult,
     type ImportProgress
   } from '$lib/services/export-import.service';
-  import {
-    countBackupChanges,
-    type NewerLocalPolicy
-  } from '$lib/services/backup-import-decision';
   import type { DuplicateStrategy } from '$lib/services/import-dedup-utils';
   import {
     countImportableFlatMarkdownFiles,
@@ -56,7 +52,7 @@
   import { notesStore } from '$lib/stores/notes.store';
   import MarkdownImportStrategyPicker from '$lib/components/import/MarkdownImportStrategyPicker.svelte';
   import ImportResultSummary from '$lib/components/import/ImportResultSummary.svelte';
-  import { createLogger } from '@reborn/utils';
+  import { createLogger, countBackupChanges, type NewerLocalPolicy } from '@reborn/utils';
 
   const logger = createLogger('notes:import-export');
 

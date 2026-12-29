@@ -1,19 +1,17 @@
 import { describe, it, expect } from 'vitest';
 import {
   compareTimestamps,
+  countBackupAdded,
   countBackupChanges,
-  countTitleCollisions,
   decideBackupEntity,
   emptyBackupImportCounts,
   needsContentComparison,
-  sameFolderContent,
-  sameNoteContent,
-  sameTagContent,
+  resolveBackupOwnership,
   tallyBackupDecision,
   writesBackupVersion,
   type BackupDecisionContext,
   type BackupEntityState
-} from './backup-import-decision';
+} from './backup-import';
 
 const OLD = '2026-12-01T10:00:00.000Z';
 const MID = '2026-12-10T10:00:00.000Z';
@@ -96,8 +94,8 @@ describe('decideBackupEntity - restoring a backup of the same account', () => {
   it('an older note whose only difference is the folder takes the folder of the backup', () => {
     expect(
       decideBackupEntity(
-        state(OLD, { folder_id: 'a' }),
-        state(MID, { folder_id: 'b' }),
+        state(OLD, { container_id: 'a' }),
+        state(MID, { container_id: 'b' }),
         keep({ contentDiffers: false })
       ).action
     ).toBe('update');
@@ -130,11 +128,11 @@ describe('decideBackupEntity - restoring a backup of the same account', () => {
   });
 
   it('a newer note moved to another folder counts as different', () => {
-    const existing = state(NEW, { folder_id: 'elsewhere' });
-    const incoming = state(MID, { folder_id: 'original' });
+    const existing = state(NEW, { container_id: 'elsewhere' });
+    const incoming = state(MID, { container_id: 'original' });
     // The original folder is still there (not part of what this import brings
     // back), so this is a deliberate move.
-    const ctx = { contentDiffers: false, restoredOrCreatedFolderIds: new Set<string>() };
+    const ctx = { contentDiffers: false, restoredContainerIds: new Set<string>() };
     expect(decideBackupEntity(existing, incoming, keep(ctx))).toEqual({
       action: 'keep',
       newerLocal: true
@@ -145,7 +143,7 @@ describe('decideBackupEntity - restoring a backup of the same account', () => {
 
 describe('decideBackupEntity - the trash', () => {
   const trashed = (updated_at: string, extra: Partial<BackupEntityState> = {}) =>
-    state(updated_at, { is_archived: true, ...extra });
+    state(updated_at, { trashed: true, ...extra });
 
   it('restores an item that is in the trash here and active in the backup', () => {
     // Trashing bumps the timestamp, so the trashed copy is "newer" - the
@@ -162,9 +160,9 @@ describe('decideBackupEntity - the trash', () => {
 
   it('treats a missing or null trash flag in the backup as active', () => {
     expect(
-      decideBackupEntity(trashed(NEW), state(MID, { is_archived: undefined }), keep()).action
+      decideBackupEntity(trashed(NEW), state(MID, { trashed: undefined }), keep()).action
     ).toBe('restore');
-    expect(decideBackupEntity(trashed(NEW), state(MID, { is_archived: null }), keep()).action).toBe(
+    expect(decideBackupEntity(trashed(NEW), state(MID, { trashed: null }), keep()).action).toBe(
       'restore'
     );
   });
@@ -207,9 +205,9 @@ describe('decideBackupEntity - the trash', () => {
   });
 
   it('a device copy without the trash flag is not in the trash', () => {
-    expect(
-      decideBackupEntity(state(MID, { is_archived: undefined }), state(MID), keep()).action
-    ).toBe('unchanged');
+    expect(decideBackupEntity(state(MID, { trashed: undefined }), state(MID), keep()).action).toBe(
+      'unchanged'
+    );
   });
 });
 
@@ -217,12 +215,12 @@ describe('decideBackupEntity - re-linking a note to a folder that returns', () =
   const returning = new Set(['folder-A']);
 
   it('re-links a newer note that sits at the root because its folder was deleted', () => {
-    // deleteFolder clears folder_id on every child and bumps updated_at.
+    // deleteFolder clears container_id on every child and bumps updated_at.
     expect(
       decideBackupEntity(
-        state(NEW, { folder_id: undefined }),
-        state(MID, { folder_id: 'folder-A' }),
-        keep({ contentDiffers: false, restoredOrCreatedFolderIds: returning })
+        state(NEW, { container_id: undefined }),
+        state(MID, { container_id: 'folder-A' }),
+        keep({ contentDiffers: false, restoredContainerIds: returning })
       )
     ).toEqual({ action: 'relink', newerLocal: false });
   });
@@ -230,9 +228,9 @@ describe('decideBackupEntity - re-linking a note to a folder that returns', () =
   it('re-links the same version too (folder deleted on another device, timestamp untouched)', () => {
     expect(
       decideBackupEntity(
-        state(MID, { folder_id: null }),
-        state(MID, { folder_id: 'folder-A' }),
-        keep({ restoredOrCreatedFolderIds: returning })
+        state(MID, { container_id: null }),
+        state(MID, { container_id: 'folder-A' }),
+        keep({ restoredContainerIds: returning })
       ).action
     ).toBe('relink');
   });
@@ -240,9 +238,9 @@ describe('decideBackupEntity - re-linking a note to a folder that returns', () =
   it('keeps the newer text of a re-linked note and counts it among the newer ones', () => {
     expect(
       decideBackupEntity(
-        state(NEW, { folder_id: undefined }),
-        state(MID, { folder_id: 'folder-A' }),
-        keep({ contentDiffers: true, restoredOrCreatedFolderIds: returning })
+        state(NEW, { container_id: undefined }),
+        state(MID, { container_id: 'folder-A' }),
+        keep({ contentDiffers: true, restoredContainerIds: returning })
       )
     ).toEqual({ action: 'relink', newerLocal: true });
   });
@@ -250,9 +248,9 @@ describe('decideBackupEntity - re-linking a note to a folder that returns', () =
   it('replaces such a note instead when the user asks for the backup versions', () => {
     expect(
       decideBackupEntity(
-        state(NEW, { folder_id: undefined }),
-        state(MID, { folder_id: 'folder-A' }),
-        restore({ contentDiffers: true, restoredOrCreatedFolderIds: returning })
+        state(NEW, { container_id: undefined }),
+        state(MID, { container_id: 'folder-A' }),
+        restore({ contentDiffers: true, restoredContainerIds: returning })
       ).action
     ).toBe('replace');
   });
@@ -260,9 +258,9 @@ describe('decideBackupEntity - re-linking a note to a folder that returns', () =
   it('with the backup versions requested, a note that only lost its folder is still just re-linked', () => {
     expect(
       decideBackupEntity(
-        state(NEW, { folder_id: undefined }),
-        state(MID, { folder_id: 'folder-A' }),
-        restore({ contentDiffers: false, restoredOrCreatedFolderIds: returning })
+        state(NEW, { container_id: undefined }),
+        state(MID, { container_id: 'folder-A' }),
+        restore({ contentDiffers: false, restoredContainerIds: returning })
       )
     ).toEqual({ action: 'relink', newerLocal: false });
   });
@@ -270,9 +268,9 @@ describe('decideBackupEntity - re-linking a note to a folder that returns', () =
   it('does nothing when the folder already matches', () => {
     expect(
       decideBackupEntity(
-        state(NEW, { folder_id: 'folder-A' }),
-        state(MID, { folder_id: 'folder-A' }),
-        keep({ contentDiffers: false, restoredOrCreatedFolderIds: returning })
+        state(NEW, { container_id: 'folder-A' }),
+        state(MID, { container_id: 'folder-A' }),
+        keep({ contentDiffers: false, restoredContainerIds: returning })
       ).action
     ).toBe('unchanged');
   });
@@ -280,9 +278,9 @@ describe('decideBackupEntity - re-linking a note to a folder that returns', () =
   it('does not re-link into a folder that is not coming back (a deliberate move into a living folder)', () => {
     expect(
       decideBackupEntity(
-        state(NEW, { folder_id: 'folder-B' }),
-        state(MID, { folder_id: 'folder-A' }),
-        keep({ contentDiffers: false, restoredOrCreatedFolderIds: new Set(['folder-other']) })
+        state(NEW, { container_id: 'folder-B' }),
+        state(MID, { container_id: 'folder-A' }),
+        keep({ contentDiffers: false, restoredContainerIds: new Set(['folder-other']) })
       ).action
     ).toBe('keep');
   });
@@ -290,9 +288,9 @@ describe('decideBackupEntity - re-linking a note to a folder that returns', () =
   it('has no anchor to re-link to when the backup note has no folder', () => {
     expect(
       decideBackupEntity(
-        state(NEW, { folder_id: 'folder-B' }),
-        state(MID, { folder_id: undefined }),
-        keep({ contentDiffers: false, restoredOrCreatedFolderIds: returning })
+        state(NEW, { container_id: 'folder-B' }),
+        state(MID, { container_id: undefined }),
+        keep({ contentDiffers: false, restoredContainerIds: returning })
       ).action
     ).toBe('keep');
   });
@@ -300,9 +298,9 @@ describe('decideBackupEntity - re-linking a note to a folder that returns', () =
   it('leaves re-linking to the full restore when the note is in the trash', () => {
     expect(
       decideBackupEntity(
-        state(NEW, { folder_id: undefined, is_archived: true }),
-        state(MID, { folder_id: 'folder-A' }),
-        keep({ contentDiffers: false, restoredOrCreatedFolderIds: returning })
+        state(NEW, { container_id: undefined, trashed: true }),
+        state(MID, { container_id: 'folder-A' }),
+        keep({ contentDiffers: false, restoredContainerIds: returning })
       ).action
     ).toBe('restore');
   });
@@ -311,8 +309,8 @@ describe('decideBackupEntity - re-linking a note to a folder that returns', () =
     expect(
       decideBackupEntity(
         null,
-        state(MID, { folder_id: 'folder-A' }),
-        keep({ restoredOrCreatedFolderIds: returning })
+        state(MID, { container_id: 'folder-A' }),
+        keep({ restoredContainerIds: returning })
       ).action
     ).toBe('add');
   });
@@ -320,7 +318,7 @@ describe('decideBackupEntity - re-linking a note to a folder that returns', () =
 
 describe('tallying and totals', () => {
   it('counts each decision in its bucket and the newer group apart', () => {
-    const counts = emptyBackupImportCounts();
+    const counts = emptyBackupImportCounts(['notes', 'folders', 'tags']);
     tallyBackupDecision(counts, 'notes', { action: 'add', newerLocal: false });
     tallyBackupDecision(counts, 'folders', { action: 'add', newerLocal: false });
     tallyBackupDecision(counts, 'tags', { action: 'add', newerLocal: false });
@@ -342,12 +340,21 @@ describe('tallying and totals', () => {
       unchanged: 1,
       newerLocal: 3
     });
+    expect(countBackupAdded(counts)).toBe(3);
     // Everything that writes: 3 added + updated + 2 from the trash + relinked + replaced.
     expect(countBackupChanges(counts)).toBe(8);
   });
 
+  it('counts whatever kinds the app names', () => {
+    const counts = emptyBackupImportCounts(['lists', 'tasks', 'subtasks']);
+    tallyBackupDecision(counts, 'tasks', { action: 'add', newerLocal: false });
+    tallyBackupDecision(counts, 'subtasks', { action: 'add', newerLocal: false });
+    expect(counts.added).toEqual({ lists: 0, tasks: 1, subtasks: 1 });
+    expect(countBackupChanges(counts)).toBe(2);
+  });
+
   it('an import that only keeps and leaves alone changes nothing', () => {
-    const counts = emptyBackupImportCounts();
+    const counts = emptyBackupImportCounts(['notes', 'folders', 'tags']);
     tallyBackupDecision(counts, 'notes', { action: 'keep', newerLocal: true });
     tallyBackupDecision(counts, 'notes', { action: 'unchanged', newerLocal: false });
     expect(countBackupChanges(counts)).toBe(0);
@@ -363,103 +370,35 @@ describe('tallying and totals', () => {
   });
 });
 
-describe('countTitleCollisions (foreign backup)', () => {
-  const taken = new Map<string, Set<string>>([
-    ['root', new Set(['inbox'])],
-    ['work', new Set(['plan'])]
-  ]);
-  const isTitleTaken = (folderId: string | undefined, title: string) =>
-    taken.get(folderId ?? 'root')?.has(title.toLowerCase()) === true;
-
-  it('counts notes that land next to a note of the same title', () => {
-    const notes = [
-      { title: 'Plan' }, // into the existing folder "work": collides
-      { title: 'INBOX' }, // at the root: collides (case-insensitive)
-      { title: 'Plan' }, // into a folder this import creates: cannot collide
-      { title: 'Fresh' } // at the root: free
-    ];
-    const targets: (string | undefined | null)[] = ['work', undefined, null, undefined];
-    expect(countTitleCollisions(notes, (i) => targets[i], isTitleTaken)).toBe(2);
+describe('resolveBackupOwnership', () => {
+  it('a readable probe means the same account, even on an empty device', () => {
+    // A new device before its first pull: nothing local to compare ids with.
+    expect(
+      resolveBackupOwnership({ probeReadable: true, backupIds: ['n1'], localIds: new Set() })
+    ).toBe('same');
   });
 
-  it('does not count notes that arrive in the trash', () => {
+  it('a backup without a readable probe is the same account when it shares an id with the device', () => {
+    // Backups made before the probe existed, or before a key change.
     expect(
-      countTitleCollisions([{ title: 'Plan', is_archived: true }], () => 'work', isTitleTaken)
-    ).toBe(0);
-  });
-});
-
-describe('content comparators', () => {
-  const note = {
-    title: 'Title',
-    content: 'body',
-    is_pinned: false,
-    is_starred: true,
-    tags: ['a', 'b'],
-    color: 'red',
-    periodic: { kind: 'daily', anchor: '2026-12-29' }
-  };
-
-  it('a note equals itself whatever the order of tags and metadata keys', () => {
-    expect(
-      sameNoteContent(note, {
-        ...note,
-        tags: ['b', 'a'],
-        periodic: { anchor: '2026-12-29', kind: 'daily' }
+      resolveBackupOwnership({
+        probeReadable: false,
+        backupIds: ['n1', 'n2', 'f1'],
+        localIds: new Set(['x', 'f1'])
       })
-    ).toBe(true);
+    ).toBe('same');
   });
 
-  it('missing flags and collections read as off / empty', () => {
+  it('no readable probe and no shared id is a foreign backup', () => {
     expect(
-      sameNoteContent(
-        { title: 'T', content: 'c' },
-        { title: 'T', content: 'c', is_pinned: false, is_starred: false, tags: [] }
-      )
-    ).toBe(true);
-  });
-
-  it('an empty title is the same as its exported form', () => {
-    expect(sameNoteContent({ title: '', content: 'c' }, { title: 'Untitled', content: 'c' })).toBe(
-      true
-    );
-  });
-
-  it.each([
-    ['title', { title: 'Other' }],
-    ['content', { content: 'body!' }],
-    ['pin', { is_pinned: true }],
-    ['star', { is_starred: false }],
-    ['tags', { tags: ['a'] }],
-    ['color', { color: 'blue' }],
-    ['archive marker', { archived_at: '2026-12-01T00:00:00.000Z' }],
-    ['periodic', { periodic: { kind: 'weekly', anchor: '2026-12-29' } }]
-  ])('a different %s is a different note', (_label, change) => {
-    expect(sameNoteContent(note, { ...note, ...change })).toBe(false);
-  });
-
-  it('folders compare name, place, order and appearance', () => {
-    const folder = { name: 'Work', parent_id: 'p', order_index: 2, color: 'red', icon: 'star' };
-    expect(sameFolderContent(folder, { ...folder })).toBe(true);
+      resolveBackupOwnership({
+        probeReadable: false,
+        backupIds: ['n1', 'f1'],
+        localIds: new Set(['a', 'b'])
+      })
+    ).toBe('foreign');
     expect(
-      sameFolderContent({ name: '' }, { name: 'Untitled', parent_id: null, order_index: 0 })
-    ).toBe(true);
-    expect(sameFolderContent(folder, { ...folder, name: 'work' })).toBe(false);
-    expect(sameFolderContent(folder, { ...folder, parent_id: undefined })).toBe(false);
-    expect(sameFolderContent(folder, { ...folder, order_index: 3 })).toBe(false);
-    expect(sameFolderContent(folder, { ...folder, color: 'blue' })).toBe(false);
-    expect(sameFolderContent(folder, { ...folder, icon: undefined })).toBe(false);
-    expect(sameFolderContent(folder, { ...folder, archived_at: '2026-12-01T00:00:00.000Z' })).toBe(
-      false
-    );
-  });
-
-  it('tags compare name and color', () => {
-    expect(
-      sameTagContent({ name: 'todo', color: '#ff0000' }, { name: 'todo', color: '#ff0000' })
-    ).toBe(true);
-    expect(sameTagContent({ name: '' }, { name: 'tag' })).toBe(true);
-    expect(sameTagContent({ name: 'todo' }, { name: 'Todo' })).toBe(false);
-    expect(sameTagContent({ name: 'todo', color: '#ff0000' }, { name: 'todo' })).toBe(false);
+      resolveBackupOwnership({ probeReadable: false, backupIds: [], localIds: new Set(['a']) })
+    ).toBe('foreign');
   });
 });

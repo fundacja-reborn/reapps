@@ -152,7 +152,7 @@ vi.mock('./note-index.svelte', () => ({
 }));
 
 import { analyzeJsonBackup, buildEncryptedBackup } from './export-import.service';
-import { countBackupChanges } from './backup-import-decision';
+import { countBackupChanges } from '@reborn/utils';
 
 const PASSWORD = 'correct horse battery staple';
 const T0 = '2026-12-01T08:00:00.000Z';

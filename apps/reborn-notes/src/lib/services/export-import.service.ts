@@ -49,7 +49,20 @@ import {
   cryptoManager,
   isEncryptedDataReadable
 } from '@reborn/crypto';
-import { createLogger, formatDateWithSetting } from '@reborn/utils';
+import {
+  createLogger,
+  decideBackupEntity,
+  emptyBackupImportCounts,
+  formatDateWithSetting,
+  needsContentComparison,
+  resolveBackupOwnership,
+  tallyBackupDecision,
+  type BackupDecision,
+  type BackupEntityState,
+  type BackupImportCounts,
+  type BackupOwnership,
+  type NewerLocalPolicy
+} from '@reborn/utils';
 import * as NoteService from './note.service';
 import * as FolderService from './folder.service';
 import * as TagService from './tag.service';
@@ -94,30 +107,19 @@ import {
   buildPortablePayload,
   isAccountProbeReadable,
   reencryptPortablePayload,
-  resolveBackupOwnership,
-  type BackupOwnership,
   type ForeignMergeTargets,
   type PortablePayload,
   type ReencryptedPortableData
 } from './portable-backup-utils';
 import {
   countTitleCollisions,
-  decideBackupEntity,
-  emptyBackupImportCounts,
-  needsContentComparison,
   sameFolderContent,
   sameNoteContent,
   sameTagContent,
-  tallyBackupDecision,
-  type BackupDecision,
-  type BackupEntityKind,
-  type BackupEntityState,
-  type BackupImportCounts,
   type ComparableFolder,
   type ComparableNote,
-  type ComparableTag,
-  type NewerLocalPolicy
-} from './backup-import-decision';
+  type ComparableTag
+} from './backup-content-compare';
 import { decodeNoteMetadata, readNoteColor } from './note-metadata';
 import { decodeFolderMetadata, readFolderAppearance } from './folder-metadata';
 import { readArchivedAt } from './archive-marker';
@@ -1057,6 +1059,12 @@ export function isPortableBackup(raw: string): boolean {
   }
 }
 
+/** The kinds of entity a re/notes backup holds. */
+export type NotesBackupKind = 'notes' | 'folders' | 'tags';
+const NOTES_BACKUP_KINDS: readonly NotesBackupKind[] = ['notes', 'folders', 'tags'];
+/** Totals of a re/notes backup import, per outcome. */
+export type NotesBackupCounts = BackupImportCounts<NotesBackupKind>;
+
 /** Totals of a backup import and the facts the preview needs, before anything is written. */
 export type BackupImportPlan = {
   /** Made by this account ('same': restored in place) or by another one ('foreign': added as new). */
@@ -1066,7 +1074,7 @@ export type BackupImportPlan = {
    * newer on this device": `keep` leaves them, `restore` takes the backup
    * versions. `counts.keep.newerLocal` is how many such items there are.
    */
-  counts: Record<NewerLocalPolicy, BackupImportCounts>;
+  counts: Record<NewerLocalPolicy, NotesBackupCounts>;
   /** Foreign backup: folders and tags that go into existing ones of the same name. */
   merged: { folders: number; tags: number };
   /** Foreign backup: notes that already have a namesake in the same folder (visible duplicates). */
@@ -1084,6 +1092,21 @@ export type BackupImportPlan = {
   ): Promise<ImportBackupResult>;
 };
 
+/** The fields of a note, folder or tag row that the import rules read. */
+type BackupRow = { updated_at: string; is_archived?: boolean | null; folder_id?: string | null };
+
+/**
+ * A row as the shared rules see it: `is_archived` is the trash flag
+ * (historical name, guideline 36) and a note's folder is its container.
+ */
+function entityState(row: BackupRow): BackupEntityState {
+  return {
+    updated_at: row.updated_at,
+    trashed: row.is_archived === true,
+    container_id: row.folder_id ?? null
+  };
+}
+
 /** The rows of a backup file in the shape the import loops read, and what is known about the file. */
 type PreparedBackup = {
   version: 1 | 2 | 3;
@@ -1100,7 +1123,7 @@ type BackupRunMode =
 
 type BackupRunOutcome = {
   result: ImportBackupResult;
-  counts: Record<NewerLocalPolicy, BackupImportCounts>;
+  counts: Record<NewerLocalPolicy, NotesBackupCounts>;
 };
 
 /**
@@ -1279,16 +1302,16 @@ async function runBackupImport(
     notes: 0, folders: 0, tags: 0, noteTags: 0, skipped: 0,
     restoredFromTrash: 0, relinkedToFolder: 0, strippedCount: 0, errors: []
   };
-  const counts: Record<NewerLocalPolicy, BackupImportCounts> = {
-    keep: emptyBackupImportCounts(),
-    restore: emptyBackupImportCounts()
+  const counts: Record<NewerLocalPolicy, NotesBackupCounts> = {
+    keep: emptyBackupImportCounts(NOTES_BACKUP_KINDS),
+    restore: emptyBackupImportCounts(NOTES_BACKUP_KINDS)
   };
 
   // Folders this import adds, updates or takes out of the trash - per answer,
   // because replacing a newer folder with the backup version counts too. The
   // note loop uses the set to decide whether a backup's `folder_id` for a note
   // can safely override the local `folder_id` without overwriting a deliberate
-  // user move. See `decideBackupEntity`.
+  // user move. See `decideBackupEntity` in @reborn/utils.
   const restoredOrCreatedFolderIds: Record<NewerLocalPolicy, Set<string>> = {
     keep: new Set<string>(),
     restore: new Set<string>()
@@ -1296,19 +1319,23 @@ async function runBackupImport(
 
   /** Decide for every answer in play, tally, and return the decision that is applied. */
   const decide = (
-    kind: BackupEntityKind,
-    existing: BackupEntityState | null | undefined,
-    incoming: BackupEntityState & { id: string },
+    kind: NotesBackupKind,
+    existing: BackupRow | null | undefined,
+    incoming: BackupRow & { id: string },
     contentDiffers: boolean | undefined
   ): BackupDecision => {
     let chosen: BackupDecision | undefined;
     for (const policy of policies) {
-      const decision = decideBackupEntity(existing, incoming, {
-        contentDiffers,
-        restoredOrCreatedFolderIds:
-          kind === 'notes' ? restoredOrCreatedFolderIds[policy] : undefined,
-        newerLocal: policy
-      });
+      const decision = decideBackupEntity(
+        existing ? entityState(existing) : null,
+        entityState(incoming),
+        {
+          contentDiffers,
+          // Only a note has a container (its folder) that can return on its own.
+          restoredContainerIds: kind === 'notes' ? restoredOrCreatedFolderIds[policy] : undefined,
+          newerLocal: policy
+        }
+      );
       tallyBackupDecision(counts[policy], kind, decision);
       if (kind === 'folders' && decision.action !== 'unchanged' && decision.action !== 'keep') {
         restoredOrCreatedFolderIds[policy].add(incoming.id);

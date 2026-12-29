@@ -10,7 +10,6 @@ import {
   buildPortablePayload,
   isAccountProbeReadable,
   reencryptPortablePayload,
-  resolveBackupOwnership,
   noteToPortable,
   folderToPortable,
   decryptFieldOr,
@@ -631,39 +630,6 @@ describe('account probe (whose backup is this?)', () => {
     );
     // Decrypts, but is not the probe text.
     expect(await isAccountProbeReadable(A, await A.encryptText('something else'))).toBe(false);
-  });
-});
-
-describe('resolveBackupOwnership', () => {
-  it('a readable probe means the same account, even on an empty device', () => {
-    // A new device before its first pull: nothing local to compare ids with.
-    expect(
-      resolveBackupOwnership({ probeReadable: true, backupIds: ['n1'], localIds: new Set() })
-    ).toBe('same');
-  });
-
-  it('a backup without a readable probe is the same account when it shares an id with the device', () => {
-    // Backups made before the probe existed, or before a key change.
-    expect(
-      resolveBackupOwnership({
-        probeReadable: false,
-        backupIds: ['n1', 'n2', 'f1'],
-        localIds: new Set(['x', 'f1'])
-      })
-    ).toBe('same');
-  });
-
-  it('no readable probe and no shared id is a foreign backup', () => {
-    expect(
-      resolveBackupOwnership({
-        probeReadable: false,
-        backupIds: ['n1', 'f1'],
-        localIds: new Set(['a', 'b'])
-      })
-    ).toBe('foreign');
-    expect(
-      resolveBackupOwnership({ probeReadable: false, backupIds: [], localIds: new Set(['a']) })
-    ).toBe('foreign');
   });
 });
 

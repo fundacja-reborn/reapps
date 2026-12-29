@@ -3,7 +3,7 @@
  * "plaintext-inside"). Kept in a light module - importing only types and a pure
  * sibling util (note-link rewriting) - so the crypto round-trip can be
  * unit-tested without pulling the full export/import service (stores, JSZip,
- * DOMPurify, ...). Mirrors the split used by `backup-import-decision.ts`.
+ * DOMPurify, ...). Mirrors the split used by `backup-content-compare.ts`.
  *
  * The crypto is injected via {@link PortableCrypto} (satisfied by
  * `cryptoManager`) so tests can simulate two distinct accounts - the whole
@@ -122,32 +122,6 @@ export async function isAccountProbeReadable(
   } catch {
     return false;
   }
-}
-
-/** Where a backup comes from, as far as the import is concerned. */
-export type BackupOwnership = 'same' | 'foreign';
-
-/**
- * Decide whether a portable backup belongs to the importing account.
- *
- * - A readable probe settles it: same account, whatever the device holds. This
- *   is what makes a restore on a new device (nothing pulled yet) keep ids
- *   instead of adding a copy that the first pull would then double.
- * - Without a readable probe (a backup older than the probe, or one made before
- *   a key change) an id shared with the device does: ids are random UUIDs, so
- *   two accounts never share one.
- * - Otherwise the backup is foreign and is added under new ids.
- */
-export function resolveBackupOwnership(input: {
-  probeReadable: boolean;
-  backupIds: Iterable<string>;
-  localIds: ReadonlySet<string>;
-}): BackupOwnership {
-  if (input.probeReadable) return 'same';
-  for (const id of input.backupIds) {
-    if (input.localIds.has(id)) return 'same';
-  }
-  return 'foreign';
 }
 
 /** Wire shape consumed by the shared import loops (NoteEncrypted/Folder/Tag-like). */
