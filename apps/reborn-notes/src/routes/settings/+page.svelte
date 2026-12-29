@@ -10,7 +10,6 @@
     DatabaseBackup,
     LogOut,
     Lock,
-    ShieldCheck,
     Shield,
     Trash2,
     LayoutList,
@@ -44,7 +43,6 @@
   import { t } from '$lib/stores/i18n.store';
   import { locale } from '$lib/stores/i18n.store';
   import { textDirection } from '@reborn/i18n';
-  import { formatDateWithSetting } from '@reborn/utils';
   import { dateFormat } from '$lib/stores/app-settings.store';
   import { cn, GithubMark, scrollMemory, Switch, toastStore, WhatsNewUnreadDot } from '@reborn/ui';
   import { authStore } from '$lib/stores/auth.store';
@@ -55,6 +53,15 @@
     setWhatsNewAutoOpen
   } from '$lib/services/whats-new.service';
   import { onMount } from 'svelte';
+  import { authFetch } from '$lib/utils/auth-fetch';
+  import { API_BASE } from '$lib/utils/api-base';
+  import {
+    formatDateWithSetting,
+    readRecoveryCodesStatus,
+    recoveryCodesLevel,
+    twoFactorRowMessage,
+    type RecoveryCodesStatus
+  } from '@reborn/utils';
   import {
     quotaUsedBytes,
     quotaLimitBytes,
@@ -102,9 +109,47 @@
   // Null on web - the single __APP_VERSION__ line stays unchanged there.
   let versionInfo = $state<NativeVersionInfo | null>(null);
 
+  // 2FA row: off, or on with the state of the recovery codes. Null until the
+  // status is known (and when it cannot be read): the row then keeps its
+  // plain description.
+  let twoFactorState = $state<{
+    isEnabled: boolean;
+    recoveryCodes: RecoveryCodesStatus | null;
+  } | null>(null);
+
+  async function loadTwoFactorStatus() {
+    try {
+      const response = await authFetch(`${API_BASE}/auth/2fa`);
+      const data = await response.json();
+      if (data.success) {
+        twoFactorState = {
+          isEnabled: data.data.isEnabled === true,
+          recoveryCodes: readRecoveryCodesStatus(data.data.recoveryCodes)
+        };
+      }
+    } catch {
+      // Offline or a failed request: the row keeps its plain description.
+    }
+  }
+
+  // Two codes or fewer: the row says so in the warning colour (guideline 17),
+  // so it is seen before the last code is needed.
+  const recoveryCodesRunningOut = $derived(
+    twoFactorState?.isEnabled === true &&
+      twoFactorState.recoveryCodes !== null &&
+      recoveryCodesLevel(twoFactorState.recoveryCodes) !== 'ok'
+  );
+
+  function securityItemDescription(item: { href: string; description: string }): string {
+    if (item.href !== TWO_FACTOR_HREF) return item.description;
+    const message = twoFactorRowMessage(twoFactorState);
+    return message ? $t(message.key, { values: message.values }) : item.description;
+  }
+
   onMount(() => {
     if ($authStore.isAuthenticated) {
       void refreshQuota();
+      void loadTwoFactorStatus();
     }
     void getNativeVersionInfo().then((info) => {
       versionInfo = info;
@@ -144,6 +189,8 @@
     setWhatsNewAutoOpen('notes', enabled);
   }
 
+  const TWO_FACTOR_HREF = '/settings/security/two-factor';
+
   const securityItems = [
     {
       icon: Lock,
@@ -151,17 +198,14 @@
       description: $t('settings_page.security.change_password_desc'),
       href: '/settings/security/password'
     },
-    {
-      icon: ShieldCheck,
-      title: $t('settings_page.security.recovery_codes'),
-      description: $t('settings_page.security.recovery_codes_desc'),
-      href: '/settings/security/recovery-codes'
-    },
+    // Recovery codes have no row of their own: they are part of 2FA and live
+    // on its page. This row's description says whether 2FA is on and how many
+    // codes are left (`securityItemDescription`).
     {
       icon: Shield,
       title: $t('settings_page.security.two_factor'),
       description: $t('settings_page.security.two_factor_desc'),
-      href: '/settings/security/two-factor'
+      href: TWO_FACTOR_HREF
     },
     {
       icon: LayoutList,
@@ -203,11 +247,6 @@
       icon: Shield,
       title: $t('settings_page.security.two_factor'),
       description: $t('settings_page.security.two_factor_desc')
-    },
-    {
-      icon: ShieldCheck,
-      title: $t('settings_page.security.recovery_codes'),
-      description: $t('settings_page.security.recovery_codes_desc')
     },
     {
       icon: Share2,
@@ -457,7 +496,13 @@
                 <item.icon class="h-5 w-5 text-muted-foreground shrink-0" />
                 <div class="flex-1 min-w-0">
                   <div class="font-medium">{item.title}</div>
-                  <div class="text-sm text-muted-foreground">{item.description}</div>
+                  <div
+                    class={item.href === TWO_FACTOR_HREF && recoveryCodesRunningOut
+                      ? 'text-sm text-amber-600 dark:text-amber-400'
+                      : 'text-sm text-muted-foreground'}
+                  >
+                    {securityItemDescription(item)}
+                  </div>
                 </div>
                 <ChevronRight class="h-5 w-5 text-muted-foreground shrink-0" />
               </a>

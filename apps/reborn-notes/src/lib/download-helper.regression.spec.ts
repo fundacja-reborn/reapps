@@ -47,7 +47,6 @@ describe('saving a file goes through the shared helper', () => {
   });
 
   it.each([
-    'routes/settings/security/recovery-codes/+page.svelte',
     'routes/settings/security/two-factor/+page.svelte',
     'routes/s/[slug]/+page.svelte'
   ])('%s saves through it', (page) => {

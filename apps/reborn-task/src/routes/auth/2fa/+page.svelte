@@ -10,7 +10,7 @@
 	import { t } from '$lib/stores/i18n.store';
 	import { authOperationsService } from '$lib/services/auth-operations.service';
 	import { syncService } from '$lib/services/sync.service';
-	import { createLogger } from '@reborn/utils';
+	import { createLogger, recoveryCodesLeftAfterSignIn } from '@reborn/utils';
 	import { authErrorKey } from '@reborn/auth';
 	import {
 		Card,
@@ -22,7 +22,8 @@
 		Input,
 		Button,
 		Alert,
-		AlertDescription
+		AlertDescription,
+		showRecoveryCodeSignInNotice
 	} from '@reborn/ui';
 	import { Shield, RefreshCw, KeyRound } from '@lucide/svelte';
 	import { onMount, untrack } from 'svelte';
@@ -183,6 +184,12 @@
 
 			logger.info('Redirecting to:', returnTo);
 			await goto(returnTo);
+
+			// A recovery code is gone once used: say how many are left and point to
+			// the 2FA settings. Nothing is shown after a code from the app.
+			showRecoveryCodeSignInNotice(recoveryCodesLeftAfterSignIn(data.data), $t, () => {
+				void goto('/settings/security/two-factor');
+			});
 		} catch (err: unknown) {
 			logger.error('2FA verification error:', err);
 			// fetch() rejects with a TypeError when the server can't be reached.

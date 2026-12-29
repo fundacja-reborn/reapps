@@ -12,7 +12,6 @@
     AlertTriangle,
     Copy,
     Check,
-    Download,
     Eye,
     EyeOff
   } from '@lucide/svelte';
@@ -29,19 +28,31 @@
     Alert,
     AlertDescription,
     Separator,
+    RecoveryCodesCard,
+    RecoveryCodesList,
     SecondFactorField
   } from '@reborn/ui';
   import { toast } from '@reborn/ui';
   import {
     createLogger,
+    newRecoveryCodesStatus,
+    readRecoveryCodesAnswer,
+    readRecoveryCodesStatus,
+    recoveryCodesFileContent,
+    recoveryCodesFileName,
+    recoveryCodesLevel,
     secondFactorFieldErrorKey,
     TWO_FACTOR_INVALID,
-    TWO_FACTOR_REQUIRED
+    TWO_FACTOR_REQUIRED,
+    type RecoveryCodesAnswer,
+    type RecoveryCodesStatus
   } from '@reborn/utils';
   import QRCode from 'qrcode';
   import { t, locale } from '$lib/stores/i18n.store';
   import { formatDateTime } from '@reborn/i18n';
-  import { timeFormat } from '$lib/stores/app-settings.store';
+  import { dateFormat, timeFormat } from '$lib/stores/app-settings.store';
+  import { authStore } from '$lib/stores/auth.store';
+  import { formatSettingsDateTime } from '$lib/utils/date-format';
 
   const logger = createLogger('TwoFactorPage');
 
@@ -88,9 +99,11 @@
   // Secret copied
   let secretCopied = $state(false);
 
-  // Recovery codes
+  // Recovery codes. They are part of a 2FA setup: the first set comes back
+  // with turning 2FA on (shown once, in its own step), and while 2FA is on
+  // the page shows how many are left and makes a new set on request.
   let recoveryCodes = $state<string[]>([]);
-  let copiedIndex = $state<number | null>(null);
+  let recoveryStatus = $state<RecoveryCodesStatus | null>(null);
 
   /**
    * The text for a failed request. The server's own `error` is English and
@@ -107,6 +120,7 @@
       const data = await response.json();
       if (data.success) {
         is2FAEnabled = data.data.isEnabled;
+        recoveryStatus = readRecoveryCodesStatus(data.data.recoveryCodes);
         step = is2FAEnabled ? 'enabled' : 'status';
       } else {
         statusError = failureMessage(response.status, $t('security.two_factor.fetch_error'));
@@ -159,7 +173,12 @@
       const response = await authFetch(`${API_BASE}/auth/2fa`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code: verificationCode, secretEncrypted: '' })
+        body: JSON.stringify({
+          code: verificationCode,
+          secretEncrypted: '',
+          // The first recovery codes come back with this answer.
+          withRecoveryCodes: true
+        })
       });
       const data = await response.json();
       if (data.success) {
@@ -170,23 +189,22 @@
         secretBase32 = '';
         qrDataUrl = '';
 
-        // Auto-generate recovery codes
-        try {
-          const codesResponse = await authFetch(`${API_BASE}/auth/recovery-codes`, {
-            method: 'POST'
-          });
-          const codesData = await codesResponse.json();
-          if (codesData.success && codesData.data.codes?.length) {
-            recoveryCodes = codesData.data.codes;
-            step = 'recovery-codes';
-          } else {
-            logger.warn('Recovery codes generation failed, skipping to enabled');
-            toast.warning($t('security.recovery_codes.generate_failed_warning'));
-            step = 'enabled';
-          }
-        } catch (codesErr) {
-          logger.warn('Recovery codes generation error:', codesErr);
-          toast.warning($t('security.recovery_codes.generate_failed_warning'));
+        // 2FA is on and its recovery codes exist from the same step. They are
+        // shown once, here. The status comes from this answer, not from another
+        // request: one that failed would take the page away from the codes.
+        // Without codes in the answer the page goes on to the status, which
+        // says that the account has none and offers to make a set.
+        const codes = readRecoveryCodesAnswer(response.status, {
+          success: true,
+          data: { codes: data.data?.recoveryCodes }
+        });
+        if (codes.ok) {
+          recoveryCodes = codes.codes;
+          recoveryStatus = newRecoveryCodesStatus(codes.codes.length);
+          step = 'recovery-codes';
+        } else {
+          logger.warn('2FA is on, but the answer carried no recovery codes');
+          recoveryStatus = newRecoveryCodesStatus(0);
           step = 'enabled';
         }
       } else if (data.error === 'Invalid verification code') {
@@ -267,34 +285,56 @@
     }
   }
 
-  function downloadCodes() {
-    if (!recoveryCodes.length) return;
-    const content = [
-      $t('security.recovery_codes.file_header'),
-      // date-format-ignore: text written into a file the user keeps, read outside the app
-      `${$t('security.recovery_codes.file_generated')} ${formatDateTime(new Date(), $locale, $timeFormat)}`,
-      '',
-      $t('security.recovery_codes.file_warning'),
-      '',
-      ...recoveryCodes.map((code, i) => `${i + 1}. ${code}`)
-    ].join('\n');
+  /**
+   * Save a set of codes as a text file. One set serves the account in both
+   * apps, so the file names the account and reads the same from either.
+   */
+  function saveCodes(codes: string[]) {
+    if (!codes.length) return;
+    const username = $authStore.username ?? '';
+    const content = recoveryCodesFileContent(
+      {
+        header: $t('auth.recovery_codes.file_header'),
+        account: $t('auth.recovery_codes.file_account', { values: { username } }),
+        generated: $t('auth.recovery_codes.file_generated', {
+          // date-format-ignore: text written into a file the user keeps, read outside the app
+          values: { date: formatDateTime(new Date(), $locale, $timeFormat) }
+        }),
+        note: $t('auth.recovery_codes.file_note')
+      },
+      codes
+    );
 
-    // Through the shared helper: the apps save by share sheet or "Save as...",
-    // where an anchor click on a blob URL does nothing.
-    void downloadBlob(new Blob([content], { type: 'text/plain' }), 'reborn-backup-codes.txt');
+    // Through the app's helper: the native shells save by share sheet or
+    // "Save as...", where an anchor click on a blob URL does nothing.
+    void downloadBlob(new Blob([content], { type: 'text/plain' }), recoveryCodesFileName(username));
   }
 
-  async function copyCode(code: string, index: number) {
-    if (!(await copyText(code))) return;
-    copiedIndex = index;
-    setTimeout(() => (copiedIndex = null), 2000);
+  /** Copy for the shared components: resolves false when nothing was copied. */
+  async function copyToClipboard(text: string): Promise<boolean> {
+    return copyText(text);
   }
 
-  async function copyAllCodes() {
-    if (!recoveryCodes.length) return;
-    if (await copyText(recoveryCodes.join('\n'))) {
-      toast.success($t('security.recovery_codes.copied'));
-    }
+  /** Ask the server for a new set, with the second factor the user typed. */
+  async function generateRecoveryCodes(code: string): Promise<RecoveryCodesAnswer> {
+    const response = await authFetch(`${API_BASE}/auth/recovery-codes`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code })
+    });
+    return readRecoveryCodesAnswer(response.status, await response.json().catch(() => null));
+  }
+
+  function recoveryCodeFieldError(
+    code: string,
+    state: { attempted: boolean; rejected: boolean }
+  ): string | null {
+    const key = secondFactorFieldErrorKey(code, state);
+    return key ? $t(key) : null;
+  }
+
+  function formatStoredTime(iso: string): string {
+    return formatSettingsDateTime(iso, $dateFormat, $timeFormat, $locale);
   }
 
   async function copySecret() {
@@ -371,6 +411,7 @@
           </CardDescription>
         </CardHeader>
         <CardContent class="space-y-4">
+          <p class="text-sm text-muted-foreground">{$t('auth.recovery_codes.setup_hint')}</p>
           {#if setupError}
             <Alert variant="destructive">
               <AlertDescription>{setupError}</AlertDescription>
@@ -526,62 +567,21 @@
         </CardContent>
       </Card>
     {:else if step === 'recovery-codes'}
-      <!-- Recovery codes after 2FA setup -->
-      <Alert>
-        <AlertTriangle class="h-4 w-4" />
-        <AlertDescription>
-          {$t('security.recovery_codes.save_codes')}
-        </AlertDescription>
-      </Alert>
-
+      <!-- The first recovery codes, shown once right after 2FA was turned on -->
       <Card class="border-primary/50">
         <CardHeader>
           <CardTitle class="text-base flex items-center gap-2">
             <ShieldCheck class="h-4 w-4 text-green-600 dark:text-green-400" />
-            {$t('security.recovery_codes.setup_title')}
+            {$t('auth.recovery_codes.new_title')}
           </CardTitle>
           <CardDescription>
-            {$t('security.recovery_codes.setup_description')}
+            {$t('auth.recovery_codes.new_description')}
           </CardDescription>
         </CardHeader>
         <CardContent class="space-y-4">
-          <!-- Code grid -->
-          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            {#each recoveryCodes as code, i}
-              <div
-                class="flex items-center justify-between font-mono text-sm bg-muted px-3 py-2 rounded border"
-              >
-                <span class="tracking-widest">{code}</span>
-                <button
-                  type="button"
-                  onclick={() => copyCode(code, i)}
-                  class="ms-2 text-muted-foreground hover:text-foreground transition-colors"
-                  aria-label={$t('security.recovery_codes.copy_code')}
-                >
-                  {#if copiedIndex === i}
-                    <Check class="h-4 w-4 text-green-500" />
-                  {:else}
-                    <Copy class="h-4 w-4" />
-                  {/if}
-                </button>
-              </div>
-            {/each}
-          </div>
+          <p class="text-sm text-muted-foreground">{$t('auth.recovery_codes.description')}</p>
 
-          <Separator />
-
-          <div class="flex gap-2 flex-wrap">
-            <Button onclick={downloadCodes} variant="outline">
-              <Download class="h-4 w-4 me-2" />
-              {$t('security.recovery_codes.download')}
-            </Button>
-            <Button onclick={copyAllCodes} variant="outline">
-              <Copy class="h-4 w-4 me-2" />
-              {$t('security.recovery_codes.copy_all')}
-            </Button>
-          </div>
-
-          <Separator />
+          <RecoveryCodesList codes={recoveryCodes} onSave={saveCodes} copy={copyToClipboard} />
 
           <Button
             onclick={() => {
@@ -590,14 +590,16 @@
             }}
             class="w-full"
           >
-            {$t('security.recovery_codes.saved_continue')}
+            {$t('auth.recovery_codes.saved_continue')}
           </Button>
         </CardContent>
       </Card>
     {:else if step === 'enabled'}
-      <!-- 2FA is enabled -->
+      <!-- 2FA is enabled: its state, then the recovery codes that belong to it,
+           and turning it off last, away from the everyday actions -->
       <Card>
-        <CardHeader>
+        <!-- pb-6: the header is the whole card here (its default leaves room for content) -->
+        <CardHeader class="pb-6">
           <CardTitle class="text-base flex items-center gap-2">
             <ShieldCheck class="h-4 w-4 text-green-600 dark:text-green-400" />
             {$t('security.two_factor.enabled_title')}
@@ -606,7 +608,23 @@
             {$t('security.two_factor.enabled_desc')}
           </CardDescription>
         </CardHeader>
-        <CardContent class="space-y-4">
+      </Card>
+
+      {#if recoveryStatus}
+        <RecoveryCodesCard
+          status={recoveryStatus}
+          level={recoveryCodesLevel(recoveryStatus)}
+          formatDate={formatStoredTime}
+          generate={generateRecoveryCodes}
+          codeErrorFor={recoveryCodeFieldError}
+          onSave={saveCodes}
+          copy={copyToClipboard}
+          onGenerated={(codes) => (recoveryStatus = newRecoveryCodesStatus(codes.length))}
+        />
+      {/if}
+
+      <Card>
+        <CardContent class="space-y-4 pt-6">
           {#if !showDisableConfirm}
             <Button
               variant="destructive"

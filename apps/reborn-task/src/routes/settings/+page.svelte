@@ -12,7 +12,6 @@
 		FileUp,
 		Monitor,
 		RefreshCw,
-		ShieldCheck,
 		Trash2,
 		ExternalLink,
 		Globe,
@@ -46,7 +45,14 @@
 		setWhatsNewAutoOpen
 	} from '$lib/services/whats-new.service';
 	import { resolve } from '$app/paths';
-	import { createLogger, formatDateWithSetting } from '@reborn/utils';
+	import {
+		createLogger,
+		formatDateWithSetting,
+		readRecoveryCodesStatus,
+		recoveryCodesLevel,
+		twoFactorRowMessage,
+		type RecoveryCodesStatus
+	} from '@reborn/utils';
 	import { getNativeVersionInfo, type NativeVersionInfo } from '$lib/utils/native-version-info';
 
 	const logger = createLogger('SettingsPage');
@@ -94,6 +100,8 @@
 		}
 	];
 
+	const TWO_FACTOR_HREF = '/settings/security/two-factor';
+
 	const securityItems = [
 		{
 			icon: Lock,
@@ -103,21 +111,16 @@
 			}),
 			href: '/settings/security/password'
 		},
-		{
-			icon: ShieldCheck,
-			title: $t('settings.security.backup_codes.title', { default: 'Kody zapasowe' }),
-			description: $t('settings.security.backup_codes.description', {
-				default: 'Jednorazowe kody dostępu awaryjnego'
-			}),
-			href: '/settings/security/recovery-codes'
-		},
+		// Recovery codes have no row of their own: they are part of 2FA and live
+		// on its page. This row's description says whether 2FA is on and how
+		// many codes are left (`securityItemDescription`).
 		{
 			icon: Shield,
 			title: $t('settings.security.two_factor.title', { default: 'Weryfikacja dwuetapowa' }),
 			description: $t('settings.security.two_factor.description', {
 				default: 'Dodatkowe zabezpieczenie konta'
 			}),
-			href: '/settings/security/two-factor'
+			href: TWO_FACTOR_HREF
 		}
 	];
 
@@ -212,13 +215,6 @@
 			})
 		},
 		{
-			icon: ShieldCheck,
-			title: $t('settings.security.backup_codes.title', { default: 'Kody zapasowe' }),
-			description: $t('settings.security.backup_codes.description', {
-				default: 'Jednorazowe kody dostępu awaryjnego'
-			})
-		},
-		{
 			icon: Share2,
 			title: $t('share.list.settings_title'),
 			description: $t('share.list.settings_desc')
@@ -253,12 +249,55 @@
 		}
 	}
 
+	// 2FA row: off, or on with the state of the recovery codes. Null until the
+	// status is known (and when it cannot be read): the row then keeps its
+	// plain description.
+	let twoFactorState = $state<{
+		isEnabled: boolean;
+		recoveryCodes: RecoveryCodesStatus | null;
+	} | null>(null);
+
+	async function loadTwoFactorStatus() {
+		const accessToken = localStorage.getItem('access_token');
+		// Local-only mode has no account/token - the row is hidden anyway.
+		if (!accessToken) return;
+		try {
+			const response = await fetch(`${API_BASE}/auth/2fa`, {
+				headers: { Authorization: `Bearer ${accessToken}` }
+			});
+			const data = await response.json();
+			if (data.success) {
+				twoFactorState = {
+					isEnabled: data.data.isEnabled === true,
+					recoveryCodes: readRecoveryCodesStatus(data.data.recoveryCodes)
+				};
+			}
+		} catch (err: unknown) {
+			logger.error('Failed to load the 2FA status:', err);
+		}
+	}
+
+	// Two codes or fewer: the row says so in the warning colour (guideline 17),
+	// so it is seen before the last code is needed.
+	const recoveryCodesRunningOut = $derived(
+		twoFactorState?.isEnabled === true &&
+			twoFactorState.recoveryCodes !== null &&
+			recoveryCodesLevel(twoFactorState.recoveryCodes) !== 'ok'
+	);
+
+	function securityItemDescription(item: { href: string; description: string }): string {
+		if (item.href !== TWO_FACTOR_HREF) return item.description;
+		const message = twoFactorRowMessage(twoFactorState);
+		return message ? $t(message.key, { values: message.values }) : item.description;
+	}
+
 	// Native-only: store-installed version + live backend version (drift detail),
 	// as in re/notes. Null on web - the single __APP_VERSION__ line stays there.
 	let versionInfo = $state<NativeVersionInfo | null>(null);
 
 	onMount(() => {
 		loadSessionsCount();
+		void loadTwoFactorStatus();
 		void getNativeVersionInfo().then((info) => {
 			versionInfo = info;
 		});
@@ -430,7 +469,13 @@
 						<div class="flex-1 min-w-0">
 							<div class="font-medium">{item.title}</div>
 							{#if item.description}
-								<div class="text-sm text-muted-foreground">{item.description}</div>
+								<div
+									class={item.href === TWO_FACTOR_HREF && recoveryCodesRunningOut
+										? 'text-sm text-amber-600 dark:text-amber-400'
+										: 'text-sm text-muted-foreground'}
+								>
+									{securityItemDescription(item)}
+								</div>
 							{/if}
 						</div>
 					</a>

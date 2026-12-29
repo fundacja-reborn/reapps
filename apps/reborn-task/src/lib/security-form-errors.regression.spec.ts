@@ -15,7 +15,7 @@ import { describe, expect, it } from 'vitest';
 const read = (page: string) =>
 	readFileSync(resolve(__dirname, `../routes/settings/security/${page}/+page.svelte`), 'utf-8');
 
-const PAGES = ['two-factor', 'password', 'delete-account', 'passcode', 'recovery-codes'];
+const PAGES = ['two-factor', 'password', 'delete-account', 'passcode'];
 
 /** The markup from `start` to the end of the form it is in. */
 function formFrom(source: string, start: string): string {
@@ -124,25 +124,38 @@ describe('security form errors', () => {
 		]);
 	});
 
-	it('recovery codes: a failed load at the top, a failed generate above its button', () => {
-		const page = read('recovery-codes');
-		expect(topErrors(page)).toEqual(['loadError']);
-		// The first set: one button, its error right above it.
-		expectInOrder(page, ['{@render generateFailure()}', 'onclick={generateCodes}']);
-		// Replacing a set: the code's error under the code, the rest above the buttons.
-		expectInOrder(formFrom(page, 'generateCodes();'), [
-			'{#if needsCode}',
-			'id="regenerate-code"',
-			'error={codeError}',
-			'{@render generateFailure()}',
-			'type="submit"'
-		]);
+	// The recovery codes are part of the 2FA page: the shared card (its own
+	// errors are pinned in @reborn/ui) and the shared reader of the answer.
+	it('recovery codes: shown by the shared card inside the 2FA page', () => {
+		const page = read('two-factor');
+		expectInOrder(page, ["{:else if step === 'enabled'}", '<RecoveryCodesCard']);
+		expect(page).toMatch(/readRecoveryCodesAnswer\(response\.status, /);
+		expect(page).toContain('codeErrorFor={recoveryCodeFieldError}');
 	});
 
-	// The second factor (2FA off, delete account, new recovery codes): the page
+	it('recovery codes: the first set comes back with turning 2FA on, in one request', () => {
+		const page = read('two-factor');
+		expect(page).toContain('withRecoveryCodes: true');
+		// No second request for the codes after 2FA is on: between the two, 2FA was
+		// on without any, and a failure there left it so.
+		const enable = page.slice(
+			page.indexOf('async function verifyAndEnable()'),
+			page.indexOf('function resetDisableForm()')
+		);
+		expect(enable).not.toContain('/auth/recovery-codes');
+	});
+
+	it('recovery codes: the old address forwards to the 2FA settings', () => {
+		const page = read('recovery-codes');
+		expect(page).toContain("goto('/settings/security/two-factor', { replaceState: true })");
+		expect(page).not.toContain('<Card');
+		expect(page).not.toContain('fetch');
+	});
+
+	// The second factor (2FA off, delete account): the page
 	// goes by the answer's `code`, never by its English text, and a text that
 	// cannot be a code is stopped before it uses up an attempt.
-	it.each(['two-factor', 'delete-account', 'recovery-codes'])(
+	it.each(['two-factor', 'delete-account'])(
 		'%s reads the second factor answers by their code',
 		(name) => {
 			const page = read(name);
@@ -152,7 +165,7 @@ describe('security form errors', () => {
 		}
 	);
 
-	it.each(['delete-account', 'recovery-codes'])(
+	it.each(['delete-account'])(
 		'%s shows the code field when the server asks for it, without an error',
 		(name) => {
 			const page = read(name);

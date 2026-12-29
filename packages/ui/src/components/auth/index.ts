@@ -13,6 +13,15 @@ export { default as SessionExpiredBanner } from './SessionExpiredBanner.svelte';
 export { default as ReAuthModal } from './ReAuthModal.svelte';
 export { default as RequireSessionModal } from './RequireSessionModal.svelte';
 export { default as SecondFactorField } from './SecondFactorField.svelte';
+export { default as RecoveryCodesCard } from './RecoveryCodesCard.svelte';
+export { default as RecoveryCodesList } from './RecoveryCodesList.svelte';
+export { showRecoveryCodeSignInNotice } from './recovery-code-sign-in-notice';
+export type {
+  RecoveryCodesAnswerView,
+  RecoveryCodesFieldState,
+  RecoveryCodesLevelView,
+  RecoveryCodesView
+} from './recovery-codes-types';
 export {
   createRequireActiveSession,
   requireSessionPromptStore,
