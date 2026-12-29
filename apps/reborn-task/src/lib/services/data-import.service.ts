@@ -169,7 +169,12 @@ export interface TaskImportPlan {
 	counts: Record<NewerLocalPolicy, TaskBackupCounts>;
 	/** Foreign backup: lists that go into an existing list of the same name. */
 	merged: { lists: number };
-	/** Foreign backup: tasks that already have a namesake on the same list (visible duplicates). */
+	/**
+	 * Tasks the import adds next to a task with the same title on the same list
+	 * (visible duplicates). A foreign backup adds every task; a backup of this
+	 * account adds back what is missing, and a namesake is there when the task
+	 * was written again after it was deleted.
+	 */
 	collisions: { tasks: number };
 	/** Entries of the file that are damaged and will be left out. */
 	invalid: number;
@@ -222,7 +227,11 @@ interface PreparedImport {
 	/** Entries that failed validation. Reported by the preview and by the import. */
 	invalid: string[];
 	lists: Candidate<ListEncrypted, ListEncrypted>[];
-	tasks: (Candidate<TaskEncrypted, TaskEncryptedBooleans> & { isTemplate: boolean })[];
+	tasks: (Candidate<TaskEncrypted, TaskEncryptedBooleans> & {
+		isTemplate: boolean;
+		/** The title, for the namesake check; null when it cannot be read. */
+		title(): Promise<string | null>;
+	})[];
 	subtasks: (Candidate<SubtaskEncrypted, SubtaskStoredLocal> & { task_id: string })[];
 }
 
@@ -260,12 +269,13 @@ export class DataImportService {
 	/** {@link analyzeFile} for already-read file text. */
 	async analyzeText(text: string, password?: string): Promise<TaskImportPlan> {
 		const prepared = await this.prepare(text, password);
-		const { counts } = await this.run(prepared, { dryRun: true });
+		const { counts, addedNextToNamesake } = await this.run(prepared, { dryRun: true });
 		return {
 			ownership: prepared.ownership,
 			counts,
 			merged: prepared.merged,
-			collisions: prepared.collisions,
+			collisions:
+				prepared.ownership === 'same' ? { tasks: addedNextToNamesake } : prepared.collisions,
 			invalid: prepared.invalid.length,
 			apply: async (options) =>
 				(await this.run(prepared, { dryRun: false, newerLocal: options?.newerLocal ?? 'keep' }))
@@ -462,6 +472,13 @@ export class DataImportService {
 				isTemplate: valid.is_template === 1,
 				state: { updated_at: valid.updated_at, trashed: false, container_id: valid.task_list_id },
 				differs: (existing) => this.taskDiffers(existing, valid),
+				title: async () => {
+					try {
+						return await cryptoManager.decryptText(valid.title_encrypted);
+					} catch {
+						return null;
+					}
+				},
 				toWire: async () => ({
 					...valid,
 					parent_task_id: valid.parent_task_id ?? undefined,
@@ -588,6 +605,7 @@ export class DataImportService {
 					const here = await this.readTask(existing);
 					return !(here && sameTaskContent(here, valid));
 				},
+				title: async () => valid.title,
 				toWire: async () => {
 					const sensitiveMetadata: TaskSensitiveMetadata = {
 						is_completed: valid.is_completed,
@@ -714,6 +732,47 @@ export class DataImportService {
 		targetExistingListIds: ReadonlyArray<string | null>
 	): Promise<number> {
 		if (!targetExistingListIds.some((id) => id !== null)) return 0;
+		const titlesByList = await this.visibleTitlesByList();
+		return countTaskTitleCollisions(
+			tasks,
+			targetExistingListIds,
+			(listId, title) => titlesByList.get(listId)?.has(title.trim().toLocaleLowerCase()) === true
+		);
+	}
+
+	/**
+	 * Tasks that a backup of this account adds back next to a task with the
+	 * same title on the same list. The original is gone from the device, but a
+	 * task of that title may be there again, written anew after the deletion.
+	 * Both stay (the same title does not mean the same task), so the preview
+	 * says how many such pairs there will be.
+	 */
+	private async countAddedBackNamesakes(
+		added: ReadonlyArray<{ listId: string; title(): Promise<string | null> }>
+	): Promise<number> {
+		if (added.length === 0) return 0;
+		const titlesByList = await this.visibleTitlesByList();
+		if (titlesByList.size === 0) return 0;
+		const tasks: { title: string; is_template: boolean }[] = [];
+		const listIds: (string | null)[] = [];
+		for (const task of added) {
+			const title = await task.title();
+			tasks.push({ title: title ?? '', is_template: false });
+			// A title that cannot be read cannot be compared.
+			listIds.push(title === null ? null : task.listId);
+		}
+		return countTaskTitleCollisions(
+			tasks,
+			listIds,
+			(listId, title) => titlesByList.get(listId)?.has(title.trim().toLocaleLowerCase()) === true
+		);
+	}
+
+	/**
+	 * Titles of the tasks the user sees (not in the trash, not templates), per
+	 * list, from the in-memory title index (decrypted titles, no server).
+	 */
+	private async visibleTitlesByList(): Promise<Map<string, Set<string>>> {
 		await taskIndex.build();
 		const titlesByList = new Map<string, Set<string>>();
 		for (const { id } of taskIndex.getAll()) {
@@ -723,11 +782,7 @@ export class DataImportService {
 			if (!titles) titlesByList.set(entry.listId, (titles = new Set()));
 			titles.add(entry.title.trim().toLocaleLowerCase());
 		}
-		return countTaskTitleCollisions(
-			tasks,
-			targetExistingListIds,
-			(listId, title) => titlesByList.get(listId)?.has(title.trim().toLocaleLowerCase()) === true
-		);
+		return titlesByList;
 	}
 
 	/**
@@ -739,7 +794,16 @@ export class DataImportService {
 	private async run(
 		prepared: PreparedImport,
 		mode: RunMode
-	): Promise<{ counts: Record<NewerLocalPolicy, TaskBackupCounts>; result: ImportResult }> {
+	): Promise<{
+		counts: Record<NewerLocalPolicy, TaskBackupCounts>;
+		result: ImportResult;
+		/**
+		 * Dry run of a backup of this account: tasks it adds back next to a task
+		 * with the same title. Zero otherwise (a foreign backup is counted while
+		 * its ids are mapped, see `countCollisions`).
+		 */
+		addedNextToNamesake: number;
+	}> {
 		const { userId } = prepared;
 		const dryRun = mode.dryRun;
 		const policies: NewerLocalPolicy[] = mode.dryRun ? ['keep', 'restore'] : [mode.newerLocal];
@@ -771,6 +835,9 @@ export class DataImportService {
 		// Tasks this import adds. Their subtasks have to reach the server again
 		// (see the subtask loop).
 		const addedTaskIds = new Set<string>();
+		// Preview of a backup of this account: the tasks it adds back, to count
+		// those that will sit next to a task with the same title.
+		const addedBack: { listId: string; title(): Promise<string | null> }[] = [];
 
 		/** Decide for every answer in play, tally, and return the decision that is applied. */
 		const decide = (
@@ -871,7 +938,18 @@ export class DataImportService {
 					contentDiffers
 				);
 				if (decision.action === 'add') addedTaskIds.add(candidate.id);
-				if (dryRun) continue;
+				if (dryRun) {
+					const listId = candidate.state.container_id;
+					if (
+						prepared.ownership === 'same' &&
+						decision.action === 'add' &&
+						!candidate.isTemplate &&
+						listId
+					) {
+						addedBack.push({ listId, title: candidate.title });
+					}
+					continue;
+				}
 
 				if (decision.action === 'keep' || decision.action === 'unchanged') {
 					result.skipped++;
@@ -1000,7 +1078,13 @@ export class DataImportService {
 			}
 		}
 
-		if (dryRun) return { counts, result };
+		if (dryRun) {
+			return {
+				counts,
+				result,
+				addedNextToNamesake: await this.countAddedBackNamesakes(addedBack)
+			};
+		}
 
 		logger.info('Import complete', {
 			ownership: prepared.ownership,
@@ -1022,7 +1106,7 @@ export class DataImportService {
 		await taskCounts.refresh();
 		// Everything written is queued as pending operations, parents first.
 		syncService.scheduleSyncSoon();
-		return { counts, result };
+		return { counts, result, addedNextToNamesake: 0 };
 	}
 
 	// ── Does the device copy differ from the backup version? ──────────────────

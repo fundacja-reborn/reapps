@@ -78,6 +78,9 @@
 			add($t('import_preview.row_from_trash'), counts.restoredFromTrash);
 			add($t('settings.import_export.preview_relinked'), counts.relinked);
 			add($t('import_preview.row_unchanged'), counts.unchanged);
+			// A task that comes back next to one of the same title (written again
+			// after the deletion).
+			add($t('settings.import_export.preview_collisions'), plan.collisions.tasks, 'warning');
 		} else {
 			add($t('settings.import_export.preview_add_tasks'), counts.added.tasks);
 			add($t('settings.import_export.preview_add_lists'), counts.added.lists);

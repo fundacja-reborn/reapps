@@ -165,6 +165,9 @@
       add($t('import_preview.row_from_trash'), counts.restoredFromTrash);
       add($t('settings_page.export_import.preview_relinked'), counts.relinked);
       add($t('import_preview.row_unchanged'), counts.unchanged);
+      // A note that comes back next to one of the same title (written again
+      // after the deletion, or re-created by folder sync).
+      add($t('settings_page.export_import.preview_collisions'), plan.collisions.notes, 'warning');
     } else {
       add($t('settings_page.export_import.preview_add_notes'), counts.added.notes);
       add($t('settings_page.export_import.preview_add_folders'), counts.added.folders);
