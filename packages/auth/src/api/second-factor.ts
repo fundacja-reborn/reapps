@@ -16,6 +16,11 @@
  *
  * Callers check the password (or the login challenge) first: without it a code
  * can be neither guessed nor used up.
+ *
+ * The file also owns what both apps do with a 2FA setup, so its parameters
+ * have one source: the TOTP secret and its `otpauth://` address, the set of
+ * recovery codes (made, replaced, counted) and the rule for when a new set
+ * needs a second factor.
  */
 import { createHash, randomBytes } from 'crypto';
 import * as OTPAuth from 'otpauth';
@@ -23,7 +28,8 @@ import {
   compactSecondFactorCode,
   isTotpCodeShape,
   TWO_FACTOR_INVALID,
-  TWO_FACTOR_REQUIRED
+  TWO_FACTOR_REQUIRED,
+  type RecoveryCodesStatus
 } from '@reborn/utils';
 
 /** Longest text taken as a code. A recovery code with its dash is 11. */
@@ -34,6 +40,16 @@ const TOTP_WINDOW = 1;
 
 /** Recovery codes in one set. */
 export const RECOVERY_CODE_COUNT = 8;
+
+/** Name shown next to the account in the authenticator app. */
+export const TOTP_ISSUER = 'Reborn Apps';
+
+/**
+ * How long after 2FA is turned on an account without codes may still make its
+ * first set with the session alone. App versions from before the codes came
+ * back with turning 2FA on ask for them in a second request, without a code.
+ */
+export const FIRST_RECOVERY_CODES_WINDOW_MS = 10 * 60_000;
 
 /** 31 characters, without the look-alikes I, L, O, 0 and 1. */
 const RECOVERY_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -103,13 +119,39 @@ export function hashRecoveryCode(code: string): string {
 export function verifyTotpCode(secretBase32: string, code: string): boolean {
   const token = compactSecondFactorCode(code);
   if (!isTotpCodeShape(token)) return false;
-  const totp = new OTPAuth.TOTP({
+  const totp = totpOf(OTPAuth.Secret.fromBase32(secretBase32));
+  return totp.validate({ token, window: TOTP_WINDOW }) !== null;
+}
+
+/** The TOTP of a secret: SHA1, 6 digits, 30 s, as authenticator apps expect. */
+function totpOf(secret: OTPAuth.Secret, label?: string): OTPAuth.TOTP {
+  return new OTPAuth.TOTP({
+    issuer: TOTP_ISSUER,
+    label,
     algorithm: 'SHA1',
     digits: 6,
     period: 30,
-    secret: OTPAuth.Secret.fromBase32(secretBase32)
+    secret
   });
-  return totp.validate({ token, window: TOTP_WINDOW }) !== null;
+}
+
+/** What a 2FA setup starts with: a new secret and its address for the QR code. */
+export interface TotpSetup {
+  /** Base32, stored as `TwoFactorAuth.secret_server` and shown for manual entry. */
+  secretBase32: string;
+  /** `otpauth://totp/...`, the content of the QR code. */
+  otpauthUri: string;
+  issuer: string;
+}
+
+/** A new TOTP secret for `username`. */
+export function createTotpSetup(username: string): TotpSetup {
+  const secret = new OTPAuth.Secret({ size: 20 });
+  return {
+    secretBase32: secret.base32,
+    otpauthUri: totpOf(secret, username).toString(),
+    issuer: TOTP_ISSUER
+  };
 }
 
 /**
@@ -207,4 +249,97 @@ export async function requireSecondFactor(
     status: 400,
     body: { success: false, error: 'Invalid two-factor code', code: TWO_FACTOR_INVALID }
   };
+}
+
+/** Count the rows of an account's recovery codes, as the settings show them. */
+export function summarizeRecoveryCodes(
+  rows: ReadonlyArray<{ is_used: boolean; created_at: Date; used_at: Date | null }>
+): RecoveryCodesStatus {
+  let available = 0;
+  let generatedAt: Date | null = null;
+  let lastUsedAt: Date | null = null;
+  for (const row of rows) {
+    if (!row.is_used) available++;
+    if (!generatedAt || row.created_at < generatedAt) generatedAt = row.created_at;
+    if (row.used_at && (!lastUsedAt || row.used_at > lastUsedAt)) lastUsedAt = row.used_at;
+  }
+  return {
+    total: rows.length,
+    available,
+    generatedAt: generatedAt?.toISOString() ?? null,
+    lastUsedAt: lastUsedAt?.toISOString() ?? null
+  };
+}
+
+/**
+ * True when a new set of recovery codes needs a second factor.
+ *
+ * With 2FA on it always does, or whoever holds the session could mint
+ * themselves a second factor. The one exception is an account that has no
+ * codes yet and turned 2FA on within the last minutes
+ * (`FIRST_RECOVERY_CODES_WINDOW_MS`): the first set of an app version that
+ * still asks for it in its own request. Used codes count as codes.
+ *
+ * Without 2FA nothing checks the codes, so there is nothing to guard.
+ */
+export function recoveryCodesNeedSecondFactor(input: {
+  twoFactorEnabled: boolean;
+  /** `TwoFactorAuth.updated_at`: turning 2FA on is the last write to the row. */
+  enabledAt: Date | null;
+  codeCount: number;
+  now?: Date;
+}): boolean {
+  if (!input.twoFactorEnabled) return false;
+  if (input.codeCount > 0) return true;
+  if (!input.enabledAt) return true;
+  const age = (input.now ?? new Date()).getTime() - input.enabledAt.getTime();
+  return age < 0 || age > FIRST_RECOVERY_CODES_WINDOW_MS;
+}
+
+/** Another request is replacing the same account's recovery codes right now. */
+export class RecoveryCodesBusyError extends Error {
+  constructor() {
+    super('Recovery codes are being replaced');
+    this.name = 'RecoveryCodesBusyError';
+  }
+}
+
+/** The transaction client `replaceRecoveryCodes` needs. */
+export interface RecoveryCodesTx {
+  $queryRaw<T = unknown>(query: TemplateStringsArray, ...values: unknown[]): Promise<T>;
+  recoveryCode: {
+    deleteMany(args: { where: { user_id: string } }): Promise<unknown>;
+    createMany(args: {
+      data: { user_id: string; code_hash: string; is_used: boolean }[];
+    }): Promise<unknown>;
+  };
+}
+
+/**
+ * Replace the account's recovery codes with a new set and return the new codes
+ * in clear. Only their hashes are stored, so this is the one moment they exist
+ * as text: the caller returns them to the user once.
+ *
+ * Runs inside the caller's transaction (old set out, new set in, or neither).
+ * A transaction-scoped advisory lock makes it one replacement at a time per
+ * account: two at once would each delete the old set and add their own, and
+ * the account would end with two valid sets. The second one gets
+ * `RecoveryCodesBusyError`.
+ */
+export async function replaceRecoveryCodes(tx: RecoveryCodesTx, userId: string): Promise<string[]> {
+  const lockKey = `recovery-codes:${userId}`;
+  const [lock] = await tx.$queryRaw<{ locked: boolean }[]>`
+    SELECT pg_try_advisory_xact_lock(hashtext(${lockKey})) AS locked`;
+  if (!lock?.locked) throw new RecoveryCodesBusyError();
+
+  const codes = Array.from({ length: RECOVERY_CODE_COUNT }, () => generateRecoveryCode());
+  await tx.recoveryCode.deleteMany({ where: { user_id: userId } });
+  await tx.recoveryCode.createMany({
+    data: codes.map((code) => ({
+      user_id: userId,
+      code_hash: hashRecoveryCode(code),
+      is_used: false
+    }))
+  });
+  return codes;
 }

@@ -30,6 +30,7 @@ export * from './abort';
 
 // The second factor as text: answer codes and the shape of a code
 export * from './second-factor-code';
+export * from './recovery-codes';
 
 // Re-export commonly used functions for convenience
 export { createLogger, LoggerGlobal, LOG_LEVELS } from './logger';

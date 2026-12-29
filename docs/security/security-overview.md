@@ -63,7 +63,7 @@ The server sees the **structural graph** (which tasks belong to which list, whic
 - Username + password authentication with Argon2id server-side verification
 - Optional **two-factor authentication** (TOTP-based)
 - **Recovery codes** for accounts with two-factor authentication: a single-use code replaces the code from the authenticator app. There is no password recovery and no email/phone recovery, by design
-- With 2FA on, **the second factor also guards itself and the account**: turning 2FA off and deleting the account need the password and a code (from the authenticator app or an unused recovery code), and replacing the recovery codes needs a code. A session, with or without the password, is not enough to remove the second factor or to swap the recovery codes for new ones. The first set of codes, issued right after 2FA is turned on, needs no code. An account without 2FA stays on the password alone
+- With 2FA on, **the second factor also guards itself and the account**: turning 2FA off and deleting the account need the password and a code (from the authenticator app or an unused recovery code), and replacing the recovery codes needs a code. A session, with or without the password, is not enough to remove the second factor or to swap the recovery codes for new ones. The first set of codes is created in the same step that turns 2FA on, so an account never has 2FA without them. An account without 2FA stays on the password alone
 
 ### Token management
 

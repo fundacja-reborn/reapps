@@ -2,9 +2,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createHash } from 'crypto';
 import * as OTPAuth from 'otpauth';
 import {
+  createTotpSetup,
+  FIRST_RECOVERY_CODES_WINDOW_MS,
   hashRecoveryCode,
   readSecondFactorCode,
+  RECOVERY_CODE_COUNT,
+  RecoveryCodesBusyError,
+  recoveryCodesNeedSecondFactor,
+  replaceRecoveryCodes,
   requireSecondFactor,
+  summarizeRecoveryCodes,
   verifySecondFactor,
   verifyTotpCode
 } from './second-factor';
@@ -258,5 +265,191 @@ describe('requireSecondFactor', () => {
     ]);
 
     expect(answers.map((answer) => answer?.status)).toEqual([400, 400, 429]);
+  });
+});
+
+describe('createTotpSetup', () => {
+  it('makes a secret whose codes the check accepts', () => {
+    const setup = createTotpSetup('anna');
+
+    const code = new OTPAuth.TOTP({
+      algorithm: 'SHA1',
+      digits: 6,
+      period: 30,
+      secret: OTPAuth.Secret.fromBase32(setup.secretBase32)
+    }).generate();
+
+    expect(verifyTotpCode(setup.secretBase32, code)).toBe(true);
+  });
+
+  it('names the account and the issuer in the address of the QR code', () => {
+    const setup = createTotpSetup('anna');
+    const parsed = OTPAuth.URI.parse(setup.otpauthUri) as OTPAuth.TOTP;
+
+    expect(setup.issuer).toBe('Reborn Apps');
+    expect(parsed.issuer).toBe('Reborn Apps');
+    expect(parsed.label).toBe('anna');
+    expect(parsed.secret.base32).toBe(setup.secretBase32);
+    expect([parsed.algorithm, parsed.digits, parsed.period]).toEqual(['SHA1', 6, 30]);
+  });
+
+  it('never repeats a secret', () => {
+    expect(createTotpSetup('anna').secretBase32).not.toBe(createTotpSetup('anna').secretBase32);
+  });
+});
+
+describe('summarizeRecoveryCodes', () => {
+  const made = new Date('2026-12-01T10:00:00Z');
+
+  it('no rows: nothing to show', () => {
+    expect(summarizeRecoveryCodes([])).toEqual({
+      total: 0,
+      available: 0,
+      generatedAt: null,
+      lastUsedAt: null
+    });
+  });
+
+  it('counts unused codes and reports the latest use', () => {
+    const status = summarizeRecoveryCodes([
+      { is_used: false, created_at: made, used_at: null },
+      { is_used: true, created_at: made, used_at: new Date('2026-12-10T08:00:00Z') },
+      { is_used: true, created_at: made, used_at: new Date('2026-12-20T08:00:00Z') }
+    ]);
+
+    expect(status).toEqual({
+      total: 3,
+      available: 1,
+      generatedAt: '2026-12-01T10:00:00.000Z',
+      lastUsedAt: '2026-12-20T08:00:00.000Z'
+    });
+  });
+});
+
+describe('recoveryCodesNeedSecondFactor', () => {
+  const now = new Date('2026-12-25T12:00:10Z');
+  const minutesAgo = (minutes: number) => new Date(now.getTime() - minutes * 60_000);
+
+  it('2FA off: never, nothing checks the codes there', () => {
+    expect(
+      recoveryCodesNeedSecondFactor({ twoFactorEnabled: false, enabledAt: null, codeCount: 8, now })
+    ).toBe(false);
+  });
+
+  it('2FA on with codes: always, used codes included', () => {
+    expect(
+      recoveryCodesNeedSecondFactor({
+        twoFactorEnabled: true,
+        enabledAt: minutesAgo(1),
+        codeCount: 8,
+        now
+      })
+    ).toBe(true);
+  });
+
+  it('2FA just turned on, no codes yet: the first set of an older app needs none', () => {
+    expect(
+      recoveryCodesNeedSecondFactor({
+        twoFactorEnabled: true,
+        enabledAt: minutesAgo(9),
+        codeCount: 0,
+        now
+      })
+    ).toBe(false);
+  });
+
+  it('2FA on for longer, still no codes: the session alone no longer mints a set', () => {
+    const justPast = new Date(now.getTime() - FIRST_RECOVERY_CODES_WINDOW_MS - 1);
+    expect(
+      recoveryCodesNeedSecondFactor({ twoFactorEnabled: true, enabledAt: justPast, codeCount: 0, now })
+    ).toBe(true);
+  });
+
+  it('an unknown or future time of turning 2FA on opens no window', () => {
+    expect(
+      recoveryCodesNeedSecondFactor({ twoFactorEnabled: true, enabledAt: null, codeCount: 0, now })
+    ).toBe(true);
+    expect(
+      recoveryCodesNeedSecondFactor({
+        twoFactorEnabled: true,
+        enabledAt: minutesAgo(-5),
+        codeCount: 0,
+        now
+      })
+    ).toBe(true);
+  });
+});
+
+describe('replaceRecoveryCodes', () => {
+  function transaction(locked = true) {
+    const calls: string[] = [];
+    const tx = {
+      $queryRaw: vi.fn(async () => {
+        calls.push('lock');
+        return [{ locked }];
+      }),
+      recoveryCode: {
+        deleteMany: vi.fn(async () => {
+          calls.push('delete');
+          return { count: 8 };
+        }),
+        createMany: vi.fn(async () => {
+          calls.push('create');
+          return { count: 8 };
+        })
+      }
+    };
+    // The tagged template of the lock query is typed as Prisma's `$queryRaw`.
+    return { tx: tx as unknown as Parameters<typeof replaceRecoveryCodes>[0], spies: tx, calls };
+  }
+
+  it('takes the lock, removes the old set, stores the hashes of a new one', async () => {
+    const { tx, spies, calls } = transaction();
+
+    const codes = await replaceRecoveryCodes(tx, USER);
+
+    expect(calls).toEqual(['lock', 'delete', 'create']);
+    expect(codes).toHaveLength(RECOVERY_CODE_COUNT);
+    expect(new Set(codes).size).toBe(RECOVERY_CODE_COUNT);
+    for (const code of codes) expect(code).toMatch(/^[A-HJKMNP-Z2-9]{5}-[A-HJKMNP-Z2-9]{5}$/);
+    expect(spies.recoveryCode.deleteMany).toHaveBeenCalledWith({ where: { user_id: USER } });
+    expect(spies.recoveryCode.createMany).toHaveBeenCalledWith({
+      data: codes.map((code) => ({
+        user_id: USER,
+        code_hash: hashRecoveryCode(code),
+        is_used: false
+      }))
+    });
+  });
+
+  it('keeps the clear text out of what is stored', async () => {
+    const { tx, spies } = transaction();
+
+    const codes = await replaceRecoveryCodes(tx, USER);
+
+    const stored = JSON.stringify(spies.recoveryCode.createMany.mock.calls);
+    for (const code of codes) {
+      expect(stored).not.toContain(code);
+      expect(stored).not.toContain(code.replace('-', ''));
+    }
+  });
+
+  it('locks per account', async () => {
+    const { tx, spies } = transaction();
+
+    await replaceRecoveryCodes(tx, USER);
+
+    const [strings, ...values] = spies.$queryRaw.mock.calls[0] as unknown as [string[], ...unknown[]];
+    expect(strings.join('?')).toContain('pg_try_advisory_xact_lock');
+    expect(values).toEqual([`recovery-codes:${USER}`]);
+  });
+
+  it('another replacement in flight: refuses and touches nothing', async () => {
+    const { tx, spies } = transaction(false);
+
+    await expect(replaceRecoveryCodes(tx, USER)).rejects.toBeInstanceOf(RecoveryCodesBusyError);
+
+    expect(spies.recoveryCode.deleteMany).not.toHaveBeenCalled();
+    expect(spies.recoveryCode.createMany).not.toHaveBeenCalled();
   });
 });

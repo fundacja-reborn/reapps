@@ -92,7 +92,7 @@ No email is stored and the server cannot decrypt anything, so the account has no
 
 2. **Recovery codes stand in for the authenticator app, not for the password**
    - They exist only for accounts with two-factor authentication: a code replaces the TOTP code once, for example when the phone with the authenticator app is lost. The password is still needed
-   - 8 codes generated when two-factor authentication is turned on (`XXXXX-XXXXX` format); a new set can be generated in Settings
+   - 8 codes (`XXXXX-XXXXX` format), created in the same step that turns two-factor authentication on and shown once. They are part of the 2FA settings, where a new set can be generated; without 2FA a code is never checked
    - **Hashed with SHA-256 before server-side storage** - the server generates the codes, returns them once and keeps only the hashes
    - Single-use only - each code is marked as used after a successful use
    - With 2FA on, replacing the set needs a code from the authenticator app or one of the current recovery codes, and turning 2FA off deletes the set

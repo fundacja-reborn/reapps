@@ -74,9 +74,18 @@ export {
   generateRecoveryCode,
   hashRecoveryCode,
   RECOVERY_CODE_COUNT,
-  SECOND_FACTOR_CODE_MAX_LENGTH
+  SECOND_FACTOR_CODE_MAX_LENGTH,
+  createTotpSetup,
+  TOTP_ISSUER,
+  summarizeRecoveryCodes,
+  recoveryCodesNeedSecondFactor,
+  replaceRecoveryCodes,
+  RecoveryCodesBusyError,
+  FIRST_RECOVERY_CODES_WINDOW_MS
 } from './api/second-factor';
 export type {
+  TotpSetup,
+  RecoveryCodesTx,
   SecondFactorDb,
   SecondFactorInput,
   SecondFactorLockout,
