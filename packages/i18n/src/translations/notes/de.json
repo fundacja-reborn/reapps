@@ -69,6 +69,7 @@
     "menu_title": "Nur lokal",
     "menu_hint": "Kein Konto, nicht synchronisiert",
     "share_title": "Zum Teilen ist ein Konto nötig",
+    "feature_title": "Für diese Funktion ist ein Konto nötig",
     "backup_hint": "Tipp: Exportiere ein Backup, bevor du ein Konto erstellst oder dich anderswo anmeldest.",
     "replace_title": "Lokale Notizen ersetzen?",
     "replace_desc": "Du nutzt re/notes ohne Konto. Beim Anmelden werden die Notizen auf diesem Gerät durch die Kontodaten ersetzt. Exportiere zuerst ein Backup, wenn du sie behalten möchtest.",

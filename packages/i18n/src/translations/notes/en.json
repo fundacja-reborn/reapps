@@ -69,6 +69,7 @@
     "menu_title": "Local only",
     "menu_hint": "No account, not synced",
     "share_title": "Sharing needs an account",
+    "feature_title": "This feature needs an account",
     "backup_hint": "Tip: export a backup before creating an account or signing in elsewhere.",
     "replace_title": "Replace local notes?",
     "replace_desc": "You're using re/notes without an account. Signing in replaces the notes on this device with the account's data. Export a backup first if you want to keep them.",

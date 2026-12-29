@@ -3799,4 +3799,4 @@
   <ShareNoteDialog bind:open={shareDialogOpen} noteId={shareNoteId} noteTitle={shareNoteTitle} />
 {/if}
 
-<AccountRequiredDialog bind:open={accountRequiredOpen} />
+<AccountRequiredDialog bind:open={accountRequiredOpen} reason="sharing" />

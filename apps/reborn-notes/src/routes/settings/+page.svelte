@@ -46,7 +46,9 @@
   import { dateFormat } from '$lib/stores/app-settings.store';
   import { cn, GithubMark, scrollMemory, Switch, toastStore, WhatsNewUnreadDot } from '@reborn/ui';
   import { authStore } from '$lib/stores/auth.store';
-  import AccountRequiredDialog from '$lib/components/shared/AccountRequiredDialog.svelte';
+  import AccountRequiredDialog, {
+    type AccountRequiredReason
+  } from '$lib/components/shared/AccountRequiredDialog.svelte';
   import { openWhatsNew, whatsNew } from '$lib/stores/whats-new.svelte';
   import {
     isWhatsNewAutoOpenEnabled,
@@ -226,7 +228,15 @@
   // prompt, mirroring the Share affordance). Curated to genuine account *value* -
   // management-only items (password change, sessions, delete account) are
   // meaningless without an account and stay hidden.
-  const lockedAccountSecurityItems = [
+  //
+  // `reason` picks the title of the prompt: only the shares row is about
+  // sharing, the others get the one that names no feature.
+  const lockedAccountSecurityItems: {
+    icon: typeof Shield;
+    title: string;
+    description: string;
+    reason: AccountRequiredReason;
+  }[] = [
     // App Lock (biometric) is native-only. Surfaced first so a local-mode user
     // on a device with biometrics sees it as an account perk: the gate needs
     // the master key in the device vault (the account-mode posture), whereas
@@ -239,23 +249,32 @@
           {
             icon: Fingerprint,
             title: $t('app_lock.settings_item_title'),
-            description: $t('app_lock.settings_item_desc')
+            description: $t('app_lock.settings_item_desc'),
+            reason: 'feature' as const
           }
         ]
       : []),
     {
       icon: Shield,
       title: $t('settings_page.security.two_factor'),
-      description: $t('settings_page.security.two_factor_desc')
+      description: $t('settings_page.security.two_factor_desc'),
+      reason: 'feature'
     },
     {
       icon: Share2,
       title: $t('share.list.settings_title'),
-      description: $t('share.list.settings_desc')
+      description: $t('share.list.settings_desc'),
+      reason: 'sharing'
     }
   ];
 
   let accountRequiredOpen = $state(false);
+  let accountRequiredReason = $state<AccountRequiredReason>('feature');
+
+  function openAccountRequired(reason: AccountRequiredReason) {
+    accountRequiredReason = reason;
+    accountRequiredOpen = true;
+  }
 
   // "Clear version history" (#521): deletes earlier versions of every note, here
   // and on the server; the notes themselves stay. The quota store refreshes after
@@ -436,7 +455,7 @@
             {#each lockedAccountSecurityItems as item (item.title)}
               <button
                 type="button"
-                onclick={() => (accountRequiredOpen = true)}
+                onclick={() => openAccountRequired(item.reason)}
                 class={cn(itemClasses, 'w-full text-start opacity-60')}
               >
                 <item.icon class="h-5 w-5 text-muted-foreground shrink-0" />
@@ -867,7 +886,7 @@
 </div>
 
 <!-- Account-required prompt (locked security feature tapped in local-only mode) -->
-<AccountRequiredDialog bind:open={accountRequiredOpen} />
+<AccountRequiredDialog bind:open={accountRequiredOpen} reason={accountRequiredReason} />
 
 <ConfirmDialog
   bind:open={clearHistoryOpen}

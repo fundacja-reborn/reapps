@@ -5,6 +5,7 @@
   "replace_confirm": "Zaloguj mimo to",
   "share_title": "Wymagane konto",
   "account_required_desc": "Udostępnianie wymaga konta. Załóż je - Twoje zadania zostaną zachowane i zaczną się synchronizować.",
+  "feature_required_desc": "Ta funkcja wymaga konta. Załóż je - Twoje zadania zostaną zachowane i zaczną się synchronizować.",
   "create_account": "Załóż konto",
   "account_invite_desc": "Zachowaj zadania, synchronizuj je między urządzeniami i włącz udostępnianie. Obecne zadania zostaną zachowane.",
   "backup_reminder": "Wskazówka: regularnie eksportuj kopię zapasową - danych lokalnych nie da się odzyskać po utracie urządzenia.",
