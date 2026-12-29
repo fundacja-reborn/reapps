@@ -42,7 +42,7 @@ import {
 } from '$lib/utils/note-font';
 import { detectTextDirection } from '@reborn/i18n';
 import { get } from 'svelte/store';
-import { authStore } from '$lib/stores/auth.store';
+import { authStore, CREDENTIALS_KEY } from '$lib/stores/auth.store';
 import {
   decryptWithPasswordOrPhrase,
   encryptWithPassword,
@@ -99,6 +99,7 @@ import { rewriteInterNoteLinks, buildWikilinkIndex } from './internal-link-rewri
 import {
   normalizeNullToUndefined,
   formatZodIssues,
+  resolveImportUserId,
   FOLDER_OPTIONAL_FIELDS,
   NOTE_OPTIONAL_FIELDS,
   TAG_OPTIONAL_FIELDS
@@ -1182,7 +1183,12 @@ async function prepareBackup(raw: string, password?: string): Promise<PreparedBa
     );
   }
 
-  const userId = get(authStore).userId;
+  // Not `authStore.userId` as it is: after a sign-in through re/task it holds
+  // a placeholder, and every row of the backup would fail validation.
+  const userId = resolveImportUserId(
+    get(authStore).userId,
+    typeof localStorage === 'undefined' ? null : localStorage.getItem(CREDENTIALS_KEY)
+  );
   if (!userId) {
     throw new Error(await tImportError('import_not_signed_in'));
   }

@@ -15,6 +15,8 @@ const state = vi.hoisted(() => ({
   /** Which account's key is "loaded": ciphertext is tagged with it. */
   account: 'A',
   userId: '00000000-0000-4000-8000-00000000000a',
+  /** What the auth store reports as the user id, when it is not the account id. */
+  sessionUserId: null as string | null,
   notes: new Map<string, Record<string, unknown>>(),
   folders: new Map<string, Record<string, unknown>>(),
   tags: new Map<string, Record<string, unknown>>(),
@@ -35,8 +37,13 @@ vi.mock('$app/environment', () => ({ browser: true }));
 vi.mock('$lib/stores/auth.store', async () => {
   const { readable } = await import('svelte/store');
   return {
+    CREDENTIALS_KEY: 'reborn_auth_credentials',
     authStore: readable(null, (set) => {
-      set({ isAuthenticated: true, hasE2E: true, userId: state.userId } as never);
+      set({
+        isAuthenticated: true,
+        hasE2E: true,
+        userId: state.sessionUserId ?? state.userId
+      } as never);
     })
   };
 });
@@ -259,6 +266,7 @@ function switchToAccountB(): void {
 beforeEach(() => {
   state.account = 'A';
   state.userId = '00000000-0000-4000-8000-00000000000a';
+  state.sessionUserId = null;
   state.notes.clear();
   state.folders.clear();
   state.tags.clear();
@@ -335,6 +343,39 @@ describe('restoring a backup of this account', () => {
     await again.apply();
     expect(state.saves).toEqual([]);
     expect(state.notes.size).toBe(3);
+  });
+
+  it('works in a session opened through re/task, whose stored id is a placeholder', async () => {
+    // Both apps share the stored credentials on one origin. re/task writes the
+    // constant 'currentUser' as their `id` and keeps the account id in
+    // `user_profile.id`; re/notes reads `id`. Every row of the backup used to
+    // fail the UUID check on `user_id` and the preview said "damaged: all".
+    const raw = await seedAccountAndBackUp();
+    state.notes.delete(NOTE_A);
+    state.saves.length = 0;
+    state.sessionUserId = 'currentUser';
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) =>
+        key === 'reborn_auth_credentials'
+          ? JSON.stringify({ id: 'currentUser', user_profile: { id: state.userId, username: 'a' } })
+          : null
+    });
+    try {
+      const plan = await analyzeJsonBackup(raw, PASSWORD);
+
+      expect(plan.invalid).toBe(0);
+      expect(plan.ownership).toBe('same');
+      expect(plan.counts.keep.added).toEqual({ notes: 1, folders: 0, tags: 0 });
+
+      const result = await plan.apply();
+
+      expect(result.errors).toEqual([]);
+      expect(state.saves).toEqual([`note:${NOTE_A}`]);
+      // The row carries the account id, not the placeholder.
+      expect(note(NOTE_A)!.user_id).toBe(state.userId);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('takes a restored note out of the server trash before its content is pushed', async () => {
