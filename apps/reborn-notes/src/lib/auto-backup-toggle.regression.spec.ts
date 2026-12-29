@@ -64,3 +64,26 @@ describe('auto-backup toggle', () => {
     expect(page).toContain('{@render stepBadge(3, cfg.enabled)}');
   });
 });
+
+// "File > Back Up Now" with the backup settings open wrote the file and showed
+// its toast, while "Last backup" kept the time of the run before and the line
+// next to the button the result of an earlier click (found in re/task,
+// 2026-12-29; the same page here).
+describe('auto-backup status', () => {
+  it('follows a backup started outside the page', () => {
+    expectInOrder(page, [
+      'backupRunning.subscribe((running) => {',
+      'if (wasRunning && !running && !ownRun) {',
+      'bstate = loadAutoBackupState();',
+      'nowResult = null;',
+      'wasRunning = running;'
+    ]);
+    // The page's own run keeps its result line.
+    expectInOrder(page, [
+      'async function backupNow() {',
+      'ownRun = true;',
+      'await backUpNow();',
+      'ownRun = false;'
+    ]);
+  });
+});

@@ -180,6 +180,25 @@
 		canOpenSystemSettings = await canOpenNotificationSettings();
 	});
 
+	// A run started outside this page while it is open (the desktop menu, the
+	// notice in the task view) answers with a toast; the status section
+	// then shows what that run stored, not the time and the result line of an
+	// earlier click here. The store calls back before the caller awaiting the
+	// run resumes, so a run of this page's own button is left to `backupNow`.
+	let ownRun = false;
+	onMount(() => {
+		if (!supported) return;
+		let wasRunning = false;
+		return backupRunning.subscribe((running) => {
+			if (wasRunning && !running && !ownRun) {
+				bstate = loadAutoBackupState();
+				nowResult = null;
+				void refreshFolderLocation();
+			}
+			wasRunning = running;
+		});
+	});
+
 	// Coming back from the system settings (notifications turned on or off
 	// there) updates the text: a window focus on desktop, a visibility change
 	// on the phones. Coming back from Finder (folder renamed or moved) updates
@@ -311,17 +330,22 @@
 
 	async function backupNow() {
 		nowResult = null;
-		// Shared with the task view and the desktop menu: one run at a time.
-		const out = await backUpNow();
-		bstate = loadAutoBackupState();
-		// A run is when a folder moved or deleted since it was picked is found
-		// out: show its name again, not a path that leads nowhere.
-		void refreshFolderLocation();
-		if (out.status === 'backed-up') nowResult = 'done';
-		else if (out.status === 'error') {
-			nowResult = 'error';
-			nowError = backupProblemText(backupProblem(out.code), out.error, $t);
-		} else nowResult = 'nothing';
+		ownRun = true;
+		try {
+			// Shared with the task view and the desktop menu: one run at a time.
+			const out = await backUpNow();
+			bstate = loadAutoBackupState();
+			// A run is when a folder moved or deleted since it was picked is found
+			// out: show its name again, not a path that leads nowhere.
+			void refreshFolderLocation();
+			if (out.status === 'backed-up') nowResult = 'done';
+			else if (out.status === 'error') {
+				nowResult = 'error';
+				nowError = backupProblemText(backupProblem(out.code), out.error, $t);
+			} else nowResult = 'nothing';
+		} finally {
+			ownRun = false;
+		}
 	}
 </script>
 
