@@ -75,6 +75,7 @@
     "starred": "Zadanie zostało oznaczone gwiazdką",
     "unstarred": "Gwizdka została usunięta",
     "completed": "Zadanie zostało ukończone",
+    "completed_next": "Zadanie zostało ukończone. Następne wystąpienie: {date}",
     "uncompleted": "Zadanie oznaczone jako nieukończone",
     "moved": "Zadanie zostało przeniesione"
   },

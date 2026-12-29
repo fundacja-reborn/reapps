@@ -23,6 +23,14 @@
   "show_completed_tasks": "Pokaż zakończone zadania",
   "show_completed_section": "Pokaż ukończone zadania ({count})",
   "completed_count": "Ukończone ({count})",
+  "due_groups": {
+    "overdue": "Przeterminowane ({count})",
+    "today": "Dzisiaj ({count})",
+    "next_7_days": "Najbliższe 7 dni ({count})",
+    "next_30_days": "Najbliższe 30 dni ({count})",
+    "no_date": "Bez terminu ({count})",
+    "later": "Później ({count})"
+  },
   "completed_tasks": "Ukończone zadania",
   "no_starred_tasks": "Brak zadań oznaczonych gwiazdką",
   "star_tasks_info": "Oznacz ważne zadania gwiazdką, aby szybko je znaleźć",

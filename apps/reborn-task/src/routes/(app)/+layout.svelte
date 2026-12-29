@@ -67,6 +67,7 @@
 	import { taskCounts } from '$lib/stores/task-counts.store';
 	import { taskStore } from '@reborn/storage';
 	import { taskOperationsService } from '$lib/services/task-operations.service';
+	import { announceCompletion } from '$lib/services/completion-toast';
 	import { subtaskOperationsService } from '$lib/services/subtask-operations.service';
 	import {
 		sharedTaskFitsLimits,
@@ -931,14 +932,12 @@
 			await taskDetailService.toggleCompleted();
 		} else {
 			try {
-				await taskOperationsService.toggleCompleted(currentTaskId);
+				const toggle = await taskOperationsService.toggleCompleted(currentTaskId);
 				const encryptedTask = await taskStore.get(currentTaskId);
 				if (encryptedTask) {
 					currentTask.is_completed = encryptedTask.is_completed;
 				}
-				toastStore.success(
-					currentTask.is_completed ? $t('task.success.completed') : $t('task.success.uncompleted')
-				);
+				announceCompletion(toggle);
 			} catch (error: unknown) {
 				logger.error('Failed to toggle task completion:', error);
 				toastStore.error($t('task.errors.update_failed'));

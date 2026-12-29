@@ -15,7 +15,6 @@
 	import { activeLists, decryptedDefaultList } from '$lib/stores/decrypted-lists.store';
 	import { Select, SelectTrigger, SelectContent, SelectItem } from '@reborn/ui';
 	import type { Section } from '$lib/components/layout/IconNav.svelte';
-	import { gentleScroll } from '$lib/utils/task-row-transition';
 	import { dateOnlyDueDate, startOfLocalDay } from '$lib/utils/due-day';
 
 	const logger = createLogger('QuickAddTask');
@@ -91,11 +90,6 @@
 	export function focus() {
 		inputEl?.focus();
 		inputEl?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-	}
-
-	/** Scrolls the field back into view if a row added above it pushed it out. */
-	export function reveal() {
-		inputEl?.scrollIntoView({ behavior: gentleScroll(), block: 'nearest' });
 	}
 
 	// "Today" is the day on the user's clock, not the UTC day: west of UTC the

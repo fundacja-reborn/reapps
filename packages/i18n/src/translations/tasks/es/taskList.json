@@ -23,6 +23,14 @@
   "show_completed_tasks": "Mostrar tareas completadas",
   "show_completed_section": "Mostrar tareas completadas ({count})",
   "completed_count": "Completadas ({count})",
+  "due_groups": {
+    "overdue": "Atrasadas ({count})",
+    "today": "Hoy ({count})",
+    "next_7_days": "Próximos 7 días ({count})",
+    "next_30_days": "Próximos 30 días ({count})",
+    "no_date": "Sin fecha ({count})",
+    "later": "Más adelante ({count})"
+  },
   "completed_tasks": "Tareas completadas",
   "no_starred_tasks": "No hay tareas destacadas",
   "star_tasks_info": "Destaque las tareas importantes para encontrarlas rápidamente",

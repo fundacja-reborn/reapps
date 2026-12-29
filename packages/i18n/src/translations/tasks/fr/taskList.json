@@ -23,6 +23,14 @@
   "show_completed_tasks": "Afficher les t\u00e2ches termin\u00e9es",
   "show_completed_section": "Afficher les t\u00e2ches termin\u00e9es ({count})",
   "completed_count": "Termin\u00e9es ({count})",
+  "due_groups": {
+    "overdue": "En retard ({count})",
+    "today": "Aujourd'hui ({count})",
+    "next_7_days": "Prochains 7 jours ({count})",
+    "next_30_days": "Prochains 30 jours ({count})",
+    "no_date": "Sans date ({count})",
+    "later": "Plus tard ({count})"
+  },
   "completed_tasks": "T\u00e2ches termin\u00e9es",
   "no_starred_tasks": "Aucune t\u00e2che favorite",
   "star_tasks_info": "Marquez les t\u00e2ches importantes comme favorites pour les retrouver rapidement",

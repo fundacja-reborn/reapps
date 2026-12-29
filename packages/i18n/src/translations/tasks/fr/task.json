@@ -75,6 +75,7 @@
     "starred": "T\u00e2che ajout\u00e9e aux favoris",
     "unstarred": "Retir\u00e9e des favoris",
     "completed": "T\u00e2che marqu\u00e9e comme termin\u00e9e",
+    "completed_next": "Tâche marquée comme terminée. Prochaine occurrence : {date}",
     "uncompleted": "T\u00e2che marqu\u00e9e comme non termin\u00e9e",
     "moved": "T\u00e2che d\u00e9plac\u00e9e avec succ\u00e8s"
   },

@@ -2,15 +2,13 @@
  * Tasks added from a view's quick-add field stay next to the field ("pinned")
  * instead of moving to the place the view's sort gives them, so whoever pressed
  * Enter sees the task they just added (guideline 51, "Nowe zadanie przy polu").
+ * The field sits above the rows in every view, so pinned tasks lead the list.
  *
  * Pins belong to a scope: the view, its sort and whether a search is active.
  * A change of scope ends them and the tasks go back to sort order. Pins only
  * reorder: a pinned task the view's filter no longer shows stays hidden, and a
  * sync that re-sorts the view leaves pinned rows where they are.
  */
-
-/** Where the view's quick-add field sits relative to its task rows. */
-export type QuickAddFieldSide = 'above' | 'below';
 
 export interface QuickAddPins {
 	/** Scope the pins were made in, `null` when pinning is off. */
@@ -69,15 +67,13 @@ export interface QuickAddRows<T> {
  * Display order of a view's rows. `tasks` is the view in sort order (filter
  * applied), `limit` the infinite-scroll page size reached so far.
  *
- * Field above the rows: pinned first, newest on top. Field below: pinned last,
- * in the order they were added, so the newest sits right above the field.
- * Pinned rows are never held back by paging, so the row just added renders at
- * once even in a long list.
+ * Pinned rows come first, newest on top, right under the field. They are never
+ * held back by paging, so the row just added renders at once even in a long
+ * list.
  */
 export function arrangeQuickAddRows<T extends { id: string }>(
 	tasks: readonly T[],
 	pinnedIds: readonly string[],
-	fieldSide: QuickAddFieldSide,
 	limit: number
 ): QuickAddRows<T> {
 	if (pinnedIds.length === 0) {
@@ -85,9 +81,8 @@ export function arrangeQuickAddRows<T extends { id: string }>(
 	}
 
 	const byId = new Map(tasks.map((task) => [task.id, task]));
-	const order = fieldSide === 'above' ? [...pinnedIds].reverse() : pinnedIds;
 	const pinnedRows: T[] = [];
-	for (const id of order) {
+	for (const id of [...pinnedIds].reverse()) {
 		const task = byId.get(id);
 		if (task) pinnedRows.push(task);
 	}
@@ -96,7 +91,7 @@ export function arrangeQuickAddRows<T extends { id: string }>(
 	const page = rest.slice(0, limit);
 
 	return {
-		rows: fieldSide === 'above' ? [...pinnedRows, ...page] : [...page, ...pinnedRows],
+		rows: [...pinnedRows, ...page],
 		pinned,
 		hasMore: rest.length > limit
 	};

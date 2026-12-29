@@ -75,6 +75,7 @@
     "starred": "Tarea marcada como destacada",
     "unstarred": "Estrella eliminada",
     "completed": "Tarea marcada como completada",
+    "completed_next": "Tarea marcada como completada. Próxima ocurrencia: {date}",
     "uncompleted": "Tarea marcada como incompleta",
     "moved": "Tarea movida correctamente"
   },

@@ -75,6 +75,7 @@
     "starred": "Task starred",
     "unstarred": "Star removed",
     "completed": "Task marked as completed",
+    "completed_next": "Task marked as completed. Next occurrence: {date}",
     "uncompleted": "Task marked as incomplete",
     "moved": "Task moved successfully"
   },

@@ -12,13 +12,33 @@ import { taskCounts } from '$lib/stores/task-counts.store';
 import { tick } from 'svelte';
 import { get } from 'svelte/store';
 import { user } from '$lib/stores/auth.store';
-import { recurrenceService } from './recurrence.service';
+import { recurrenceService, type NextOccurrence } from './recurrence.service';
 import { taskIndex } from './task-title-index.svelte';
 import { syncService } from './sync.service';
 import { reminderTimeChanged } from './reminder-schedule';
 import { notifyReminderPassedAtSave } from './reminder-at-save';
 
 const logger = createLogger('TaskOperationsService');
+
+export interface UpdateTaskOptions {
+	/**
+	 * Called when the update completes an instance of a recurring task, with
+	 * when the next instance is due: `null` once the rule has ended or when the
+	 * instance could not be created. The promise never rejects.
+	 */
+	onInstanceCompleted?: (nextOccurrence: Promise<NextOccurrence | null>) => void;
+}
+
+/** What `toggleCompleted` did to a task. */
+export interface CompletionToggle {
+	/** The task's new state. */
+	completed: boolean;
+	/**
+	 * For a completed instance of a recurring task, when the next one is due
+	 * (see `UpdateTaskOptions.onInstanceCompleted`); `null` for any other task.
+	 */
+	nextOccurrence: Promise<NextOccurrence | null> | null;
+}
 
 export class TaskOperationsService {
 	/**
@@ -191,7 +211,11 @@ export class TaskOperationsService {
 	/**
 	 * Updates an existing task
 	 */
-	async updateTask(id: string, updates: Partial<Omit<TaskDecrypted, 'id' | 'created_at'>>) {
+	async updateTask(
+		id: string,
+		updates: Partial<Omit<TaskDecrypted, 'id' | 'created_at'>>,
+		options: UpdateTaskOptions = {}
+	) {
 		try {
 			// Log update request
 			logger.info('updateTask called', { id, updates });
@@ -255,11 +279,16 @@ export class TaskOperationsService {
 				updatedMetadata.is_completed = updates.is_completed;
 				updatedMetadata.completed_at = updates.is_completed ? new Date().toISOString() : null;
 
-				// Handle recurring task instance completion
+				// Handle recurring task instance completion. Not awaited: the next
+				// instance is generated while this update is saved.
 				if (updates.is_completed && encryptedTask.parent_task_id) {
-					recurrenceService.handleInstanceCompletion(id).catch((error) => {
-						logger.error('Failed to handle instance completion', { id, error });
-					});
+					const nextOccurrence = recurrenceService
+						.handleInstanceCompletion(id)
+						.catch((error): null => {
+							logger.error('Failed to handle instance completion', { id, error });
+							return null;
+						});
+					options.onInstanceCompleted?.(nextOccurrence);
 				}
 			}
 			if (updates.is_starred !== undefined) updatedMetadata.is_starred = updates.is_starred;
@@ -588,9 +617,11 @@ export class TaskOperationsService {
 	}
 
 	/**
-	 * Toggles task completion status
+	 * Toggles task completion status. Resolves once the task is saved; the next
+	 * instance of a recurring task is still being generated then
+	 * (`CompletionToggle.nextOccurrence`).
 	 */
-	async toggleCompleted(id: string) {
+	async toggleCompleted(id: string): Promise<CompletionToggle> {
 		try {
 			// Get current task
 			const task = await taskStore.get(id);
@@ -601,7 +632,17 @@ export class TaskOperationsService {
 			// Simply toggle the boolean value
 			const isCompleted = !task.is_completed;
 
-			await this.updateTask(id, { is_completed: isCompleted });
+			const toggle: CompletionToggle = { completed: isCompleted, nextOccurrence: null };
+			await this.updateTask(
+				id,
+				{ is_completed: isCompleted },
+				{
+					onInstanceCompleted: (nextOccurrence) => {
+						toggle.nextOccurrence = nextOccurrence;
+					}
+				}
+			);
+			return toggle;
 		} catch (error: unknown) {
 			logger.error('Błąd przełączania statusu wykonania:', error);
 			throw error;
