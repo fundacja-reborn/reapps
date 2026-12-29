@@ -50,6 +50,7 @@
     MARKDOWN_FILE_ACCEPT
   } from '$lib/services/markdown-import-utils';
   import { notesStore } from '$lib/stores/notes.store';
+  import { authStore } from '$lib/stores/auth.store';
   import MarkdownImportStrategyPicker from '$lib/components/import/MarkdownImportStrategyPicker.svelte';
   import ImportResultSummary from '$lib/components/import/ImportResultSummary.svelte';
   import { createLogger, countBackupChanges, type NewerLocalPolicy } from '@reborn/utils';
@@ -1118,6 +1119,7 @@
         bind:open={backupPreviewOpen}
         bind:policy={backupNewerPolicy}
         ownership={backupPlan.ownership}
+        localOnly={$authStore.isLocalOnly}
         rows={backupPreviewRows}
         newerCount={backupNewerCount}
         changes={backupPlanChanges}

@@ -90,4 +90,10 @@ describe('reborn-notes backup import preview (regression)', () => {
 			/backupPlan = await analyzeJsonBackup\(raw, password\);\s*backupNewerPolicy = 'keep'/
 		);
 	});
+
+	it('says "this device" instead of "this account" without an account', () => {
+		// Local mode has no account: the preview of an automatic backup said
+		// "made on this account" there until the page passed the flag on.
+		expect(page).toMatch(/localOnly=\{\$authStore\.isLocalOnly\}/);
+	});
 });
