@@ -7,7 +7,7 @@ import * as OTPAuth from 'otpauth';
 
 const mockPrisma = {
 	user: { findUnique: vi.fn(), update: vi.fn() },
-	recoveryCode: { updateMany: vi.fn() },
+	recoveryCode: { updateMany: vi.fn(), count: vi.fn() },
 	refreshToken: { create: vi.fn(), updateMany: vi.fn() },
 	userSession: { create: vi.fn() }
 };
@@ -451,5 +451,45 @@ describe(`POST /api/auth/2fa/verify - device session (reborn-task)`, () => {
 
 		expect(status).toBe(200);
 		expect(data.success).toBe(true);
+	});
+});
+
+describe('POST /api/auth/2fa/verify - which factor signed in (reborn-task)', () => {
+	it('authenticator code: says so and counts no recovery codes', async () => {
+		const { data } = await callEndpoint({ challengeToken: CHALLENGE, code: validTotp() });
+
+		expect(data.data.secondFactorMethod).toBe('totp');
+		expect(data.data).not.toHaveProperty('recoveryCodesRemaining');
+		expect(mockPrisma.recoveryCode.count).not.toHaveBeenCalled();
+	});
+
+	it('recovery code: says so and how many unused codes are left', async () => {
+		mockPrisma.recoveryCode.updateMany.mockResolvedValue({ count: 1 });
+		mockPrisma.recoveryCode.count.mockResolvedValue(6);
+
+		const { status, data } = await callEndpoint({ challengeToken: CHALLENGE, code: 'ABCDE-FGHIJ' });
+
+		expect(status).toBe(200);
+		expect(data.data.secondFactorMethod).toBe('recovery_code');
+		expect(data.data.recoveryCodesRemaining).toBe(6);
+		expect(mockPrisma.recoveryCode.count).toHaveBeenCalledWith({
+			where: { user_id: MOCK_USER_ID, is_used: false }
+		});
+		// Counted after the code was marked used, so the code just spent is not in it.
+		expect(mockPrisma.recoveryCode.updateMany.mock.invocationCallOrder[0]).toBeLessThan(
+			mockPrisma.recoveryCode.count.mock.invocationCallOrder[0]
+		);
+	});
+
+	it('recovery code, count fails: the sign-in still succeeds, without the number', async () => {
+		mockPrisma.recoveryCode.updateMany.mockResolvedValue({ count: 1 });
+		mockPrisma.recoveryCode.count.mockRejectedValue(new Error('db down'));
+
+		const { status, data } = await callEndpoint({ challengeToken: CHALLENGE, code: 'ABCDE-FGHIJ' });
+
+		expect(status).toBe(200);
+		expect(data.data.access_token).toBe('mock-access');
+		expect(data.data.secondFactorMethod).toBe('recovery_code');
+		expect(data.data).not.toHaveProperty('recoveryCodesRemaining');
 	});
 });

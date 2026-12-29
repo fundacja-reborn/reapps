@@ -4,9 +4,11 @@ import { hashRecoveryCode } from '@reborn/auth/server';
 
 /**
  * New recovery codes are returned in plain text, and each is a second factor.
- * The first set of an account needs only the session; replacing a set while
- * 2FA is on needs a second factor, or whoever holds the session could mint one
- * and use it to turn 2FA off or delete the account.
+ * With 2FA on a new set needs a second factor, or whoever holds the session
+ * could mint one and use it to turn 2FA off or delete the account. The one
+ * exception is the first set in the minutes after 2FA was turned on, which
+ * older app versions ask for here (the current ones get it from
+ * `PUT /api/auth/2fa`).
  *
  * The check itself (`requireSecondFactor`) and the lockout are the real ones:
  * codes here are real TOTP codes of a test secret.
@@ -17,6 +19,8 @@ import { hashRecoveryCode } from '@reborn/auth/server';
 // What `db.transaction(fn)` hands to `fn`. Its own spies, so a statement inside
 // the transaction can be told from one made outside it.
 const mockTx = {
+  // The advisory lock of `replaceRecoveryCodes`: one replacement at a time.
+  $queryRaw: vi.fn(),
   recoveryCode: { deleteMany: vi.fn(), createMany: vi.fn() }
 };
 
@@ -79,12 +83,24 @@ function wrongCode(): string {
   return String(candidate).padStart(6, '0');
 }
 
-/** The account: 2FA on or off, and how many recovery codes it has. */
-function account(state: { twoFactor: 'on' | 'pending' | 'none'; codes: number }) {
+/**
+ * The account: 2FA on or off, how many recovery codes it has and how long ago
+ * 2FA was turned on (the last write to its row; a day ago unless said).
+ */
+function account(state: {
+  twoFactor: 'on' | 'pending' | 'none';
+  codes: number;
+  enabledMinutesAgo?: number;
+}) {
   mockPrisma.twoFactorAuth.findUnique.mockResolvedValue(
     state.twoFactor === 'none'
       ? null
-      : { user_id: USER_ID, is_enabled: state.twoFactor === 'on', secret_server: SECRET }
+      : {
+          user_id: USER_ID,
+          is_enabled: state.twoFactor === 'on',
+          secret_server: SECRET,
+          updated_at: new Date(Date.now() - (state.enabledMinutesAgo ?? 24 * 60) * 60_000)
+        }
   );
   mockPrisma.recoveryCode.count.mockResolvedValue(state.codes);
   mockPrisma.recoveryCode.findMany.mockResolvedValue(
@@ -130,6 +146,7 @@ beforeEach(async () => {
 
   account({ twoFactor: 'on', codes: 8 });
   mockPrisma.recoveryCode.updateMany.mockResolvedValue({ count: 0 });
+  mockTx.$queryRaw.mockResolvedValue([{ locked: true }]);
   mockTx.recoveryCode.deleteMany.mockResolvedValue({ count: 8 });
   mockTx.recoveryCode.createMany.mockResolvedValue({ count: 8 });
 
@@ -163,7 +180,7 @@ describe('GET /api/auth/recovery-codes (reborn-notes)', () => {
   });
 
   it.each([
-    { twoFactor: 'on', codes: 0 },
+    { twoFactor: 'on', codes: 0, enabledMinutesAgo: 1 },
     { twoFactor: 'none', codes: 8 },
     { twoFactor: 'pending', codes: 8 },
     { twoFactor: 'none', codes: 0 }
@@ -173,6 +190,14 @@ describe('GET /api/auth/recovery-codes (reborn-notes)', () => {
     const { data } = await call('GET');
 
     expect(data.data.secondFactorRequired).toBe(false);
+  });
+
+  it('2FA on for a while and no codes: new ones need a second factor', async () => {
+    account({ twoFactor: 'on', codes: 0, enabledMinutesAgo: 11 });
+
+    const { data } = await call('GET');
+
+    expect(data.data.secondFactorRequired).toBe(true);
   });
 });
 
@@ -227,6 +252,9 @@ describe('POST /api/auth/recovery-codes (reborn-notes)', () => {
     expect(forUser).toHaveBeenCalledWith(USER_ID);
     // Old set out, new set in: inside one transaction, in this order, none outside it.
     expect(mockPrisma.transaction).toHaveBeenCalledTimes(1);
+    expect(mockTx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
+      mockTx.recoveryCode.deleteMany.mock.invocationCallOrder[0]
+    );
     expect(mockTx.recoveryCode.deleteMany).toHaveBeenCalledWith({ where: { user_id: USER_ID } });
     expect(mockTx.recoveryCode.deleteMany.mock.invocationCallOrder[0]).toBeLessThan(
       mockTx.recoveryCode.createMany.mock.invocationCallOrder[0]
@@ -269,14 +297,44 @@ describe('POST /api/auth/recovery-codes (reborn-notes)', () => {
     expect(mockPrisma.transaction).not.toHaveBeenCalled();
   });
 
-  it('2FA on without codes: the first set needs no code (right after turning 2FA on)', async () => {
-    account({ twoFactor: 'on', codes: 0 });
+  it('2FA just turned on, no codes yet: the first set of an older app needs no code', async () => {
+    account({ twoFactor: 'on', codes: 0, enabledMinutesAgo: 9 });
 
     const { status, data } = await call('POST');
 
     expect(status).toBe(200);
     expect(data.data.codes).toHaveLength(8);
     expect(mockPrisma.recoveryCode.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('2FA on for a while, no codes: the session alone no longer mints a set', async () => {
+    account({ twoFactor: 'on', codes: 0, enabledMinutesAgo: 11 });
+
+    const { status, data } = await call('POST');
+
+    expect(status).toBe(400);
+    expect(data.code).toBe('two_factor_required');
+    expect(mockPrisma.transaction).not.toHaveBeenCalled();
+  });
+
+  it('2FA on for a while, no codes, code from the app: a set is made', async () => {
+    account({ twoFactor: 'on', codes: 0, enabledMinutesAgo: 11 });
+
+    const { status, data } = await call('POST', { code: validCode() });
+
+    expect(status).toBe(200);
+    expect(data.data.codes).toHaveLength(8);
+  });
+
+  it('another replacement in flight: 409, nothing deleted or stored', async () => {
+    mockTx.$queryRaw.mockResolvedValue([{ locked: false }]);
+
+    const { status, data } = await call('POST', { code: validCode() });
+
+    expect(status).toBe(409);
+    expect(data.success).toBe(false);
+    expect(mockTx.recoveryCode.deleteMany).not.toHaveBeenCalled();
+    expect(mockTx.recoveryCode.createMany).not.toHaveBeenCalled();
   });
 
   it.each([

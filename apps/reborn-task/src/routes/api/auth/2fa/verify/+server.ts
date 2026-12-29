@@ -89,8 +89,19 @@ export const POST: RequestHandler = async ({ request, cookies }) => {
 			}
 			return json({ success: false, error: 'Invalid verification code' }, { status: 400 });
 		}
+		// A recovery code is gone once used: tell the client how many are left,
+		// so it can say so and point to the 2FA settings.
+		let recoveryCodesRemaining: number | undefined;
 		if (secondFactor.method === 'recovery_code') {
 			logger.info(`Recovery code used for 2FA verification, user ${userId}`);
+			try {
+				recoveryCodesRemaining = await db.recoveryCode.count({
+					where: { user_id: userId, is_used: false }
+				});
+			} catch (err: unknown) {
+				// The sign-in itself succeeded; the count is a courtesy.
+				logger.warn('Failed to count the remaining recovery codes:', err);
+			}
 		}
 
 		// 2FA verified - consume the challenge (single-use)
@@ -172,8 +183,12 @@ export const POST: RequestHandler = async ({ request, cookies }) => {
 			},
 			encryptedMasterKey: user.master_key_encrypted,
 			masterKeySalt: user.master_key_salt,
-			access_token: accessToken
+			access_token: accessToken,
+			secondFactorMethod: secondFactor.method
 		};
+		if (recoveryCodesRemaining !== undefined) {
+			responseBody.recoveryCodesRemaining = recoveryCodesRemaining;
+		}
 		// A native shell persists the refresh token in secure storage (it cannot
 		// use the httpOnly cookie cross-origin). Web clients send no native header
 		// -> the response stays byte-identical.

@@ -55,7 +55,7 @@ The server sees the **structural graph** (which tasks belong to which list, whic
 
 - Username + password authentication with Argon2id server-side verification
 - Optional **two-factor authentication** (TOTP-based)
-- **Account recovery** via single-use recovery codes (no email/phone recovery by design)
+- **Recovery codes** for accounts with two-factor authentication: a single-use code replaces the code from the authenticator app. There is no password recovery and no email/phone recovery, by design
 
 ### Token management
 
@@ -156,7 +156,7 @@ In the spirit of transparency, these are deliberate trade-offs in the current ar
 | `img-src: 'https:'` in Notes | Accepted | Required for external images embedded in Markdown notes. Task app restricts to `'self' data:` only. |
 | JWT algorithm | HMAC-SHA256 | Asymmetric signing (ES256) is planned but not yet implemented. Acceptable for a single-server deployment. |
 | Token blacklist | In-memory | Access token blacklist is not persisted across server restarts. Risk is low given the short token lifetime (15 minutes). Redis-backed persistence is planned for multi-instance deployments. |
-| No email-based recovery | By design | This is a feature, not a limitation - it ensures the server holds no PII beyond the username. Users are responsible for securely storing their recovery codes. |
+| No password or email-based recovery | By design | The server holds no PII beyond the username and cannot unwrap the master key, so a forgotten password cannot be reset and the data on the server stays unreadable. Recovery codes only replace the authenticator app of an account with 2FA. Users are responsible for their password, for a copy of their data and, with 2FA, for their recovery codes. |
 
 ## Reporting Security Issues
 

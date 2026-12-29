@@ -10,7 +10,7 @@
 	import { t } from '$lib/stores/i18n.store';
 	import { authOperationsService } from '$lib/services/auth-operations.service';
 	import { syncService } from '$lib/services/sync.service';
-	import { createLogger } from '@reborn/utils';
+	import { createLogger, recoveryCodesLeftAfterSignIn } from '@reborn/utils';
 	import { authErrorKey } from '@reborn/auth';
 	import {
 		Card,
@@ -22,7 +22,8 @@
 		Input,
 		Button,
 		Alert,
-		AlertDescription
+		AlertDescription,
+		showRecoveryCodeSignInNotice
 	} from '@reborn/ui';
 	import { Shield, RefreshCw, KeyRound } from '@lucide/svelte';
 	import { onMount, untrack } from 'svelte';
@@ -183,6 +184,12 @@
 
 			logger.info('Redirecting to:', returnTo);
 			await goto(returnTo);
+
+			// A recovery code is gone once used: say how many are left and point to
+			// the 2FA settings. Nothing is shown after a code from the app.
+			showRecoveryCodeSignInNotice(recoveryCodesLeftAfterSignIn(data.data), $t, () => {
+				void goto('/settings/security/two-factor');
+			});
 		} catch (err: unknown) {
 			logger.error('2FA verification error:', err);
 			// fetch() rejects with a TypeError when the server can't be reached.
@@ -206,9 +213,11 @@
 			<h1 class="text-2xl font-bold tracking-tight">
 				{$t('settings.profile.two_factor_auth')}
 			</h1>
-			<p class="text-sm text-muted-foreground">
-				{$t('settings.profile.two_factor_auth_step3')}
-			</p>
+			{#if !showRecoveryInput}
+				<p class="text-sm text-muted-foreground">
+					{$t('settings.profile.two_factor_auth_step3')}
+				</p>
+			{/if}
 		</div>
 
 		<Card>
@@ -267,7 +276,7 @@
 							class="text-sm text-muted-foreground hover:text-foreground underline transition-colors"
 						>
 							<KeyRound class="h-3.5 w-3.5 inline me-1" />
-							{$t('settings.profile.recovery_codes')}
+							{$t('auth.session.use_recovery')}
 						</button>
 					</div>
 				{:else}
@@ -280,17 +289,25 @@
 						class="space-y-4"
 					>
 						<div class="space-y-2">
-							<Label for="recovery-code">{$t('settings.profile.recovery_codes')}</Label>
+							<Label for="recovery-code">{$t('auth.session.recovery_label')}</Label>
+							<!-- A code is typed by hand from paper or a file: the keyboard
+							     must not correct it, and it is no SMS one-time code. -->
 							<Input
 								id="recovery-code"
 								type="text"
+								autocomplete="off"
+								autocapitalize="characters"
+								autocorrect="off"
+								spellcheck={false}
+								maxlength={20}
 								placeholder="XXXXX-XXXXX"
 								bind:value={recoveryCode}
 								disabled={isLoading}
+								aria-describedby="recovery-code-hint"
 								class="font-mono text-center text-lg tracking-wider h-12"
 							/>
-							<p class="text-xs text-muted-foreground">
-								{$t('settings.profile.recovery_codes_description')}
+							<p id="recovery-code-hint" class="text-xs text-muted-foreground">
+								{$t('auth.second_factor.recovery_hint')}
 							</p>
 						</div>
 
@@ -319,7 +336,7 @@
 							class="text-sm text-muted-foreground hover:text-foreground underline transition-colors"
 						>
 							<Shield class="h-3.5 w-3.5 inline me-1" />
-							{$t('settings.profile.two_factor_auth_step3')}
+							{$t('auth.session.use_app')}
 						</button>
 					</div>
 				{/if}

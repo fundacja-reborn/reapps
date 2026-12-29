@@ -5,6 +5,7 @@
   import { goto } from '$lib/utils/navigation';
   import { API_BASE } from '$lib/utils/api-base';
   import { copyText } from '$lib/utils/clipboard';
+  import { downloadBlob } from '$lib/utils/download';
   import { page } from '$app/stores';
   import { Button, Input, Card, toastStore } from '@reborn/ui';
   import {
@@ -121,14 +122,9 @@
       notePayload.title?.trim() ||
       $t('share.view.untitled');
     const blob = new Blob([notePayload.content], { type: 'text/markdown; charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${sanitizeFilename(label)}.md`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    // The snapshot also opens inside the apps, where an anchor click on a blob
+    // URL does nothing: the shared helper saves by share sheet or "Save as...".
+    void downloadBlob(blob, `${sanitizeFilename(label)}.md`);
   }
 
   // Native shells only: the way out of the snapshot. A browser tab has its own

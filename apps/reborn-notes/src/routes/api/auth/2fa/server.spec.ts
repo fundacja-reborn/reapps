@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as OTPAuth from 'otpauth';
+import { hashRecoveryCode } from '@reborn/auth/server';
 
 /**
  * Turning 2FA off takes the password and, when 2FA is on, the second factor
@@ -15,15 +16,17 @@ import * as OTPAuth from 'otpauth';
 // What `db.transaction(fn)` hands to `fn`. Its own spies, so a statement inside
 // the transaction can be told from one made outside it.
 const mockTx = {
+  // The advisory lock of `replaceRecoveryCodes`: one replacement at a time.
+  $queryRaw: vi.fn(),
   twoFactorAuth: { update: vi.fn(), deleteMany: vi.fn() },
-  recoveryCode: { deleteMany: vi.fn() }
+  recoveryCode: { deleteMany: vi.fn(), createMany: vi.fn() }
 };
 
 // The client scoped to the account (`forUser(userId)`).
 const mockPrisma = {
   user: { findUnique: vi.fn() },
   twoFactorAuth: { findUnique: vi.fn(), update: vi.fn(), deleteMany: vi.fn(), upsert: vi.fn() },
-  recoveryCode: { updateMany: vi.fn(), deleteMany: vi.fn() },
+  recoveryCode: { updateMany: vi.fn(), deleteMany: vi.fn(), findMany: vi.fn() },
   transaction: vi.fn(async (fn: (tx: typeof mockTx) => Promise<unknown>) => fn(mockTx))
 };
 
@@ -84,7 +87,11 @@ async function lockouts() {
   return await import('$lib/server/rate-limit');
 }
 
-async function call(method: 'DELETE' | 'PUT', body: unknown, authorization = 'Bearer valid-token') {
+async function call(
+  method: 'GET' | 'POST' | 'DELETE' | 'PUT',
+  body: unknown,
+  authorization = 'Bearer valid-token'
+) {
   const handlers = await import('./+server');
   const request = new Request('http://localhost/api/auth/2fa', {
     method,
@@ -113,6 +120,8 @@ beforeEach(async () => {
   mockTx.twoFactorAuth.deleteMany.mockResolvedValue({ count: 1 });
   mockTx.recoveryCode.deleteMany.mockResolvedValue({ count: 0 });
   mockTx.twoFactorAuth.update.mockResolvedValue({});
+  mockTx.$queryRaw.mockResolvedValue([{ locked: true }]);
+  mockTx.recoveryCode.createMany.mockResolvedValue({ count: 8 });
 
   const { twoFactorDisableLockout, twoFactorLockout } = await lockouts();
   twoFactorDisableLockout.reset(USER_ID);
@@ -335,5 +344,172 @@ describe('PUT /api/auth/2fa (reborn-notes)', () => {
 
     expect(status).toBe(400);
     expect(mockPrisma.transaction).not.toHaveBeenCalled();
+  });
+
+  it('a client that asks for it gets the first recovery codes with turning 2FA on', async () => {
+    mockPrisma.twoFactorAuth.findUnique.mockResolvedValue({
+      user_id: USER_ID,
+      is_enabled: false,
+      secret_server: SECRET
+    });
+
+    const { status, data } = await call('PUT', {
+      code: validCode(),
+      secretEncrypted: '',
+      withRecoveryCodes: true
+    });
+
+    expect(status).toBe(200);
+    expect(data.data.recoveryCodes).toHaveLength(8);
+    for (const code of data.data.recoveryCodes) {
+      expect(code).toMatch(/^[A-HJKMNP-Z2-9]{5}-[A-HJKMNP-Z2-9]{5}$/);
+    }
+    // 2FA on, old codes out, new set in: one transaction, in this order.
+    expect(mockPrisma.transaction).toHaveBeenCalledTimes(1);
+    const order = [
+      mockTx.twoFactorAuth.update,
+      mockTx.recoveryCode.deleteMany,
+      mockTx.recoveryCode.createMany
+    ].map((spy) => spy.mock.invocationCallOrder[0]);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    // Only hashes are stored, and they are the hashes of the codes returned.
+    expect(mockTx.recoveryCode.createMany).toHaveBeenCalledWith({
+      data: data.data.recoveryCodes.map((code: string) => ({
+        user_id: USER_ID,
+        code_hash: hashRecoveryCode(code),
+        is_used: false
+      }))
+    });
+  });
+
+  it('an older app version (no flag) gets no codes in the answer and none are made', async () => {
+    mockPrisma.twoFactorAuth.findUnique.mockResolvedValue({
+      user_id: USER_ID,
+      is_enabled: false,
+      secret_server: SECRET
+    });
+
+    const { status, data } = await call('PUT', { code: validCode(), secretEncrypted: '' });
+
+    expect(status).toBe(200);
+    expect(data).toEqual({ success: true });
+    expect(mockTx.recoveryCode.createMany).not.toHaveBeenCalled();
+  });
+
+  it('2FA already on: asking again makes no new codes', async () => {
+    mockPrisma.twoFactorAuth.findUnique.mockResolvedValue({
+      user_id: USER_ID,
+      is_enabled: true,
+      secret_server: SECRET
+    });
+
+    const { status } = await call('PUT', {
+      code: validCode(),
+      secretEncrypted: '',
+      withRecoveryCodes: true
+    });
+
+    expect(status).toBe(400);
+    expect(mockPrisma.transaction).not.toHaveBeenCalled();
+  });
+
+  it('codes being replaced by another request: 409', async () => {
+    mockPrisma.twoFactorAuth.findUnique.mockResolvedValue({
+      user_id: USER_ID,
+      is_enabled: false,
+      secret_server: SECRET
+    });
+    mockTx.$queryRaw.mockResolvedValue([{ locked: false }]);
+
+    const { status } = await call('PUT', {
+      code: validCode(),
+      secretEncrypted: '',
+      withRecoveryCodes: true
+    });
+
+    expect(status).toBe(409);
+    expect(mockTx.recoveryCode.createMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('POST /api/auth/2fa (reborn-notes)', () => {
+  it('starts a setup with a secret the authenticator app can use', async () => {
+    mockPrisma.twoFactorAuth.findUnique.mockResolvedValue(null);
+    mockPrisma.user.findUnique.mockResolvedValue({ username: 'anna' });
+    mockPrisma.twoFactorAuth.upsert.mockResolvedValue({});
+
+    const { status, data } = await call('POST', undefined);
+
+    expect(status).toBe(200);
+    expect(data.data.issuer).toBe('Reborn Apps');
+    expect(data.data.username).toBe('anna');
+    const parsed = OTPAuth.URI.parse(data.data.otpauthUri) as OTPAuth.TOTP;
+    expect(parsed.secret.base32).toBe(data.data.secret);
+    expect([parsed.label, parsed.algorithm, parsed.digits, parsed.period]).toEqual([
+      'anna',
+      'SHA1',
+      6,
+      30
+    ]);
+    // Stored, but not on until a code of the app confirms it.
+    expect(mockPrisma.twoFactorAuth.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({ secret_server: data.data.secret, is_enabled: false })
+      })
+    );
+  });
+});
+
+describe('GET /api/auth/2fa (reborn-notes)', () => {
+  it('2FA on: reports the recovery codes of the setup', async () => {
+    mockPrisma.twoFactorAuth.findUnique.mockResolvedValue({
+      user_id: USER_ID,
+      is_enabled: true,
+      created_at: new Date('2026-12-01T09:00:00Z')
+    });
+    mockPrisma.recoveryCode.findMany.mockResolvedValue([
+      { is_used: false, created_at: new Date('2026-12-01T10:00:00Z'), used_at: null },
+      {
+        is_used: true,
+        created_at: new Date('2026-12-01T10:00:00Z'),
+        used_at: new Date('2026-12-20T08:00:00Z')
+      }
+    ]);
+
+    const { status, data } = await call('GET', undefined);
+
+    expect(status).toBe(200);
+    expect(data.data).toEqual({
+      isEnabled: true,
+      createdAt: '2026-12-01T09:00:00.000Z',
+      recoveryCodes: {
+        total: 2,
+        available: 1,
+        generatedAt: '2026-12-01T10:00:00.000Z',
+        lastUsedAt: '2026-12-20T08:00:00.000Z'
+      }
+    });
+    // The answer carries counts and times, never a code or its hash.
+    expect(mockPrisma.recoveryCode.findMany).toHaveBeenCalledWith({
+      where: { user_id: USER_ID },
+      select: { is_used: true, created_at: true, used_at: true }
+    });
+  });
+
+  it.each([
+    ['no setup', null],
+    [
+      'a setup that was never confirmed',
+      { user_id: USER_ID, is_enabled: false, created_at: new Date() }
+    ]
+  ])('%s: off, and no recovery codes to show', async (_name, row) => {
+    mockPrisma.twoFactorAuth.findUnique.mockResolvedValue(row);
+
+    const { data } = await call('GET', undefined);
+
+    expect(data.data.isEnabled).toBe(false);
+    expect(data.data.recoveryCodes).toBeNull();
+    // Codes left by an account without 2FA are not even read.
+    expect(mockPrisma.recoveryCode.findMany).not.toHaveBeenCalled();
   });
 });

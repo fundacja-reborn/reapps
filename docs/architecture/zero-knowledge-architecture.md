@@ -83,10 +83,16 @@ Archiving a note or a folder hides it from the everyday lists and from search wi
 
 ## Account Recovery
 
-Since no email is stored, account recovery relies on:
+No email is stored and the server cannot decrypt anything, so the account has no reset path that goes through the server:
 
-1. **Recovery Codes**
-   - 8 codes generated when two-factor authentication is turned on (`XXXXX-XXXXX` format); a new set can be generated in Settings
+1. **A forgotten password cannot be recovered or reset**
+   - The master key is wrapped with a key derived from the password, and the server sees neither, so nothing on the server can unwrap it or accept a new password in place of the old one
+   - Recovery codes do not change this: they are not a way back into an account whose password is lost
+   - The safeguard is a copy of the data kept by the user, such as an export made in Settings
+
+2. **Recovery codes stand in for the authenticator app, not for the password**
+   - They exist only for accounts with two-factor authentication: a code replaces the TOTP code once, for example when the phone with the authenticator app is lost. The password is still needed
+   - 8 codes (`XXXXX-XXXXX` format), created in the same step that turns two-factor authentication on and shown once. They are part of the 2FA settings, where a new set can be generated; without 2FA a code is never checked
    - **Hashed with SHA-256 before server-side storage** - the server generates the codes, returns them once and keeps only the hashes
    - Single-use only - each code is marked as used after a successful use
    - With 2FA on, replacing the set needs a code from the authenticator app or one of the current recovery codes, and turning 2FA off deletes the set
@@ -171,7 +177,7 @@ This defense-in-depth approach ensures that plaintext data cannot accidentally b
 
 These are deliberate architectural decisions that follow directly from the Zero Knowledge model - they are the cost of true end-to-end privacy:
 
-- **No account recovery without recovery codes** - because the server cannot decrypt user data, there is no "forgot password" flow. Recovery codes are the only fallback
+- **No password recovery** - because the server cannot decrypt user data, there is no "forgot password" flow, and recovery codes do not provide one: they only replace the authenticator app of an account with 2FA. A lost password means the data on the server stays unreadable; a copy kept by the user is the only fallback
 - **No email-based notifications** - because no email is stored. Push notifications are supported instead
 - **Support cannot access or recover user data** - by design, the server holds only ciphertext
 - **The user is the sole custodian of their data** - full ownership also means full responsibility

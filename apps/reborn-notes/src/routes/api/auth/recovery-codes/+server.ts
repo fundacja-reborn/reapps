@@ -2,9 +2,10 @@ import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { createLogger } from '@reborn/utils';
 import {
-  generateRecoveryCode,
-  hashRecoveryCode,
   RECOVERY_CODE_COUNT,
+  RecoveryCodesBusyError,
+  recoveryCodesNeedSecondFactor,
+  replaceRecoveryCodes,
   requireSecondFactor
 } from '@reborn/auth/server';
 import { getUserFromToken as getUserId } from '$lib/server/auth';
@@ -14,18 +15,12 @@ import { twoFactorLockout } from '$lib/server/rate-limit';
 const logger = createLogger('Notes-RecoveryCodes');
 
 /**
- * True when making new codes replaces a set that guards the account: 2FA is
- * on and codes exist. The session alone must not be enough then, or whoever
- * holds it could mint themselves a second factor.
- */
-function replacesGuardingCodes(twoFactorEnabled: boolean, codeCount: number): boolean {
-  return twoFactorEnabled && codeCount > 0;
-}
-
-/**
  * GET /api/auth/recovery-codes
  * Returns status: whether codes exist, how many unused remain, and whether
  * generating new ones needs a second factor (`secondFactorRequired`).
+ *
+ * Kept for app versions whose settings have a page of their own for the
+ * codes. The current pages read the same from `GET /api/auth/2fa`.
  */
 export const GET: RequestHandler = async ({ request }) => {
   try {
@@ -40,7 +35,7 @@ export const GET: RequestHandler = async ({ request }) => {
       }),
       db.twoFactorAuth.findUnique({
         where: { user_id: userId },
-        select: { is_enabled: true }
+        select: { is_enabled: true, updated_at: true }
       })
     ]);
 
@@ -55,7 +50,11 @@ export const GET: RequestHandler = async ({ request }) => {
         usedCount,
         availableCount: total - usedCount,
         generatedAt: total > 0 ? codes[0].created_at : null,
-        secondFactorRequired: replacesGuardingCodes(twoFactor?.is_enabled ?? false, total)
+        secondFactorRequired: recoveryCodesNeedSecondFactor({
+          twoFactorEnabled: twoFactor?.is_enabled ?? false,
+          enabledAt: twoFactor?.updated_at ?? null,
+          codeCount: total
+        })
       }
     });
   } catch (error: unknown) {
@@ -68,9 +67,11 @@ export const GET: RequestHandler = async ({ request }) => {
  * POST /api/auth/recovery-codes
  * Generates 8 new codes (deletes old ones), returns plaintexts ONCE.
  *
- * The first set of an account needs only the session, so turning 2FA on gives
- * its codes right away. Replacing a set while 2FA is on needs a code from the
- * authenticator app or one of the current recovery codes.
+ * With 2FA on, a new set needs a code from the authenticator app or one of the
+ * current recovery codes: the session alone must not mint a second factor.
+ * The exception is the first set right after 2FA was turned on, which app
+ * versions from before `PUT /api/auth/2fa` returned the codes ask for here
+ * (`recoveryCodesNeedSecondFactor`).
  */
 export const POST: RequestHandler = async ({ request }) => {
   try {
@@ -83,7 +84,14 @@ export const POST: RequestHandler = async ({ request }) => {
       db.recoveryCode.count({ where: { user_id: userId } })
     ]);
 
-    if (twoFactor && replacesGuardingCodes(twoFactor.is_enabled, existingCount)) {
+    if (
+      twoFactor &&
+      recoveryCodesNeedSecondFactor({
+        twoFactorEnabled: twoFactor.is_enabled,
+        enabledAt: twoFactor.updated_at,
+        codeCount: existingCount
+      })
+    ) {
       // No body at all is how app versions from before this check ask.
       const body = await request.json().catch(() => null);
       const rejection = await requireSecondFactor({
@@ -98,21 +106,9 @@ export const POST: RequestHandler = async ({ request }) => {
       }
     }
 
-    const plaintextCodes = Array.from({ length: RECOVERY_CODE_COUNT }, () =>
-      generateRecoveryCode()
-    );
-
-    // Old set out, new set in, as one step: a failure leaves the old codes.
-    await db.transaction(async (tx) => {
-      await tx.recoveryCode.deleteMany({ where: { user_id: userId } });
-      await tx.recoveryCode.createMany({
-        data: plaintextCodes.map((code) => ({
-          user_id: userId,
-          code_hash: hashRecoveryCode(code),
-          is_used: false
-        }))
-      });
-    });
+    // Old set out, new set in, as one step and one replacement at a time: a
+    // failure leaves the old codes.
+    const plaintextCodes = await db.transaction((tx) => replaceRecoveryCodes(tx, userId));
 
     logger.info(`Generated ${RECOVERY_CODE_COUNT} recovery codes for user ${userId}`);
 
@@ -122,6 +118,12 @@ export const POST: RequestHandler = async ({ request }) => {
       data: { codes: plaintextCodes, count: RECOVERY_CODE_COUNT }
     });
   } catch (error: unknown) {
+    if (error instanceof RecoveryCodesBusyError) {
+      return json(
+        { success: false, error: 'Recovery codes are being replaced. Try again.' },
+        { status: 409 }
+      );
+    }
     logger.error('Generate recovery codes error:', error);
     return json({ success: false, error: 'Internal server error' }, { status: 500 });
   }

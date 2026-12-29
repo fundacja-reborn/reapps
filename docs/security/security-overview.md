@@ -62,8 +62,8 @@ The server sees the **structural graph** (which tasks belong to which list, whic
 
 - Username + password authentication with Argon2id server-side verification
 - Optional **two-factor authentication** (TOTP-based)
-- **Account recovery** via single-use recovery codes (no email/phone recovery by design)
-- With 2FA on, **the second factor also guards itself and the account**: turning 2FA off and deleting the account need the password and a code (from the authenticator app or an unused recovery code), and replacing the recovery codes needs a code. A session, with or without the password, is not enough to remove the second factor or to swap the recovery codes for new ones. The first set of codes, issued right after 2FA is turned on, needs no code. An account without 2FA stays on the password alone
+- **Recovery codes** for accounts with two-factor authentication: a single-use code replaces the code from the authenticator app. There is no password recovery and no email/phone recovery, by design
+- With 2FA on, **the second factor also guards itself and the account**: turning 2FA off and deleting the account need the password and a code (from the authenticator app or an unused recovery code), and replacing the recovery codes needs a code. A session, with or without the password, is not enough to remove the second factor or to swap the recovery codes for new ones. The first set of codes is created in the same step that turns 2FA on, so an account never has 2FA without them. An account without 2FA stays on the password alone
 
 ### Token management
 
@@ -190,7 +190,7 @@ In the spirit of transparency, these are conscious trade-offs in the current arc
 | JWT algorithm | HMAC-SHA256 | Asymmetric signing (ES256) is planned but not yet implemented. Acceptable for a single-server deployment. |
 | Token blacklist | In-memory | Access token blacklist is not persisted across server restarts. Risk is low given the short token lifetime (15 minutes). Redis-backed persistence is planned for multi-instance deployments. |
 | Row Level Security scope | Defense in depth | Protects against a mistake in a query, not against a takeover of the server: whoever controls the application can declare any account, and the owner role of the database is not bound by the policies. Against that, the protection is that the content is ciphertext. A self-hosted installation that leaves `DB_APP_USER` unset connects as the owner and has only the application-level checks; the server log says so at start. |
-| No email-based recovery | By design | This is a feature, not a limitation - it ensures the server holds no PII beyond the username. Users are responsible for securely storing their recovery codes. |
+| No password or email-based recovery | By design | The server holds no PII beyond the username and cannot unwrap the master key, so a forgotten password cannot be reset and the data on the server stays unreadable. Recovery codes only replace the authenticator app of an account with 2FA. Users are responsible for their password, for a copy of their data and, with 2FA, for their recovery codes. |
 | Reminder timing metadata | Server-visible (opt-in) | Required for server-side push delivery so reminders fire when the app is closed. When the per-account toggle "Background notifications (server-assisted)" is on, the server stores `(task_id, fire_at)` rows with `fire_at` bucketed to 5-minute marks client-side - it learns *when* a reminder fires, never *what* it is for. The toggle can be turned off to fall back to local-only delivery; the server then receives no reminder timing data at all. The native apps (Android, iOS, macOS) never send it: they plan reminders as local notifications on the device (on the Mac without the task title, because Time Machine backs up the system's notification database). Full design and threat model: [Push Notifications - Zero Knowledge Design](push-notifications.md). |
 
 ---

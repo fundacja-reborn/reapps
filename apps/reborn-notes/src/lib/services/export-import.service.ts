@@ -33,6 +33,7 @@ import { Marked } from 'marked';
 import DOMPurify from 'dompurify';
 import { applyBlockDirection, createMarkdownListRenderers } from '$lib/utils/markdown-to-html';
 import { markExtraBlankLines } from '$lib/utils/blank-lines';
+import { downloadBlob } from '$lib/utils/download';
 import {
   loadNoteFonts,
   noteFontLeading,
@@ -210,23 +211,6 @@ function fixEntityUuids(
 
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
-
-async function downloadBlob(blob: Blob, filename: string): Promise<void> {
-  if (__REBORN_NATIVE__) {
-    // WKWebView silently ignores `<a download>` on blob: URLs, so the native
-    // shell routes exports through the app cache + system share sheet instead
-    // (see native-file-export.ts). Dynamic import keeps the web bundle clean.
-    const { exportFileNative } = await import('$lib/utils/native-file-export');
-    await exportFileNative(blob, filename);
-    return;
-  }
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
 
 /**
  * Windows reserved device names - refused by the OS as a file's base name

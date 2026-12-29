@@ -9,6 +9,7 @@
 	import { page } from '$app/stores';
 	import { t } from '$lib/stores/i18n.store';
 	import { authErrorKey } from '@reborn/auth';
+	import { recoveryCodesLeftAfterSignIn } from '@reborn/utils';
 	import { authStore, CREDENTIALS_KEY, ACCESS_TOKEN_KEY } from '$lib/stores/auth.store';
 	import { sessionExpired } from '$lib/stores/sync-status.store';
 	import { startAccountSessionSync } from '$lib/services/notes-auth.service';
@@ -21,7 +22,8 @@
 		Input,
 		Button,
 		Alert,
-		AlertDescription
+		AlertDescription,
+		showRecoveryCodeSignInNotice
 	} from '@reborn/ui';
 	import { Shield, RefreshCw, KeyRound } from '@lucide/svelte';
 	import { onMount, untrack } from 'svelte';
@@ -171,6 +173,12 @@
 			}
 
 			await goto(returnTo);
+
+			// A recovery code is gone once used: say how many are left and point to
+			// the 2FA settings. Nothing is shown after a code from the app.
+			showRecoveryCodeSignInNotice(recoveryCodesLeftAfterSignIn(data), $t, () => {
+				void goto('/settings/security/two-factor');
+			});
 		} catch (err: unknown) {
 			// fetch() rejects with a TypeError when the server can't be reached.
 			error = $t(
@@ -270,16 +278,24 @@
 					>
 						<div class="space-y-2">
 							<Label for="recovery-code">{$t('auth.two_factor.recovery_label')}</Label>
+							<!-- A code is typed by hand from paper or a file: the keyboard
+							     must not correct it, and it is no SMS one-time code. -->
 							<Input
 								id="recovery-code"
 								type="text"
+								autocomplete="off"
+								autocapitalize="characters"
+								autocorrect="off"
+								spellcheck={false}
+								maxlength={20}
 								placeholder="XXXXX-XXXXX"
 								bind:value={recoveryCode}
 								disabled={isLoading}
+								aria-describedby="recovery-code-hint"
 								class="font-mono text-center text-lg tracking-wider h-12"
 							/>
-							<p class="text-xs text-muted-foreground">
-								{$t('auth.two_factor.recovery_note')}
+							<p id="recovery-code-hint" class="text-xs text-muted-foreground">
+								{$t('auth.second_factor.recovery_hint')}
 							</p>
 						</div>
 
