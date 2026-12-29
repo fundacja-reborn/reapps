@@ -517,13 +517,19 @@
             {@render stepBadge(3, cfg.enabled)}
             <div class="min-w-0 flex-1 space-y-2">
               <label class="flex items-start gap-2 text-sm cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={cfg.enabled}
-                  onchange={onToggleChange}
-                  aria-describedby={!canEnable ? 'auto-backup-requires' : undefined}
-                  class="mt-0.5"
-                />
+                <!-- As tall as the first line of the label and the step badge, so
+                     the checkbox sits on their centre line at whatever size the
+                     platform draws it (a fixed top margin left it too high). As wide
+                     as a 16 px control, so the label starts at the 24 px indent of
+                     the notes below it. -->
+                <span class="flex h-5 w-4 shrink-0 items-center justify-center">
+                  <input
+                    type="checkbox"
+                    checked={cfg.enabled}
+                    onchange={onToggleChange}
+                    aria-describedby={!canEnable ? 'auto-backup-requires' : undefined}
+                  />
+                </span>
                 <span>
                   <span class="font-medium">{$t('settings_page.backup.enable_label')}</span>
                   <span class="block text-xs text-muted-foreground">
