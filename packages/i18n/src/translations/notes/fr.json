@@ -1292,7 +1292,7 @@
       "import_key_not_loaded": "La clé de chiffrement n'est pas chargée - déverrouillez votre compte et réessayez.",
       "import_unknown_format": "Format de sauvegarde inconnu.",
       "backup_password": "Mot de passe de la sauvegarde",
-      "decrypt_import": "Déchiffrer et importer",
+      "decrypt_import": "Déchiffrer",
       "imported_summary": "Importé : {notes} notes, {folders} dossiers, {tags} tags",
       "restored_from_trash": "{count} élément(s) restauré(s) depuis la corbeille locale (la sauvegarde les contenait comme actifs).",
       "relinked_to_folder": "{count} note(s) replacée(s) dans leurs dossiers de la sauvegarde (modifications locales du contenu préservées).",

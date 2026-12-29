@@ -609,7 +609,6 @@
 						{$t('settings.import_export.import_notes_title')}
 					</div>
 					<ul class="text-sm text-muted-foreground space-y-1 ms-6 list-disc">
-						<li>{$t('settings.import_export.import_note_1')}</li>
 						<li>{$t('settings.import_export.import_note_2')}</li>
 						<li>{$t('settings.import_export.import_note_3')}</li>
 					</ul>

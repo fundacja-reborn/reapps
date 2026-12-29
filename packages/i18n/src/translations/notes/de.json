@@ -1292,7 +1292,7 @@
       "import_key_not_loaded": "Der Verschlüsselungsschlüssel ist nicht geladen - entsperren Sie Ihr Konto und versuchen Sie es erneut.",
       "import_unknown_format": "Unbekanntes Sicherungsformat.",
       "backup_password": "Sicherungspasswort",
-      "decrypt_import": "Entschlüsseln & importieren",
+      "decrypt_import": "Entschlüsseln",
       "imported_summary": "Importiert: {notes} Notizen, {folders} Ordner, {tags} Tags",
       "restored_from_trash": "{count} Element(e) aus dem lokalen Papierkorb wiederhergestellt (Backup enthielt sie als aktiv).",
       "relinked_to_folder": "{count} Notiz(en) zurück in die Ordner aus dem Backup verschoben (lokale Inhaltsänderungen beibehalten).",
