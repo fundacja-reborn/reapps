@@ -63,7 +63,7 @@
     "@capacitor/share": "8.0.4",
     "@capacitor/splash-screen": "8.0.3",
     "@internationalized/date": "3.12.4",
-    "@lucide/svelte": "1.95.0",
+    "@lucide/svelte": "1.96.0",
     "@reborn/api-client": "workspace:*",
     "@reborn/auth": "workspace:*",
     "@reborn/backup": "workspace:*",
