@@ -1,3 +1,27 @@
+## 0.68.0 (2026-12-30)
+
+### 🚀 Features
+
+- **auth:** make recovery codes part of two-factor settings ([#855](https://github.com/fundacja-reborn/reapps/pull/855), [#854](https://github.com/fundacja-reborn/reapps/issues/854))
+- **backup:** show folder paths and name a missing folder on android ([#849](https://github.com/fundacja-reborn/reapps/pull/849))
+- **notes:** suggest search operators in the search box ([#843](https://github.com/fundacja-reborn/reapps/pull/843))
+- **task:** automatic encrypted backup in the native apps ([#845](https://github.com/fundacja-reborn/reapps/pull/845))
+- **task:** group the task list by due horizon ([#853](https://github.com/fundacja-reborn/reapps/pull/853))
+
+### 🩹 Fixes
+
+- **backup:** release the previous backup folder when it changes ([#847](https://github.com/fundacja-reborn/reapps/pull/847))
+- **backup:** mention the recovery phrase in the import prompt ([#848](https://github.com/fundacja-reborn/reapps/pull/848))
+- **backup:** count duplicates in a same-account restore preview ([#852](https://github.com/fundacja-reborn/reapps/pull/852), [#850](https://github.com/fundacja-reborn/reapps/issues/850), [#851](https://github.com/fundacja-reborn/reapps/issues/851))
+- **deps:** update prisma to 7.10.1 and close the tar alerts ([#858](https://github.com/fundacja-reborn/reapps/pull/858))
+- **notes:** restore a backup without duplicates ([#850](https://github.com/fundacja-reborn/reapps/pull/850))
+- **notes,task:** name no feature in the account prompt of a locked settings row ([#857](https://github.com/fundacja-reborn/reapps/pull/857))
+- **search:** make operators behave as the reference describes ([#842](https://github.com/fundacja-reborn/reapps/pull/842))
+- **task:** show due dates without a time on their own day ([#844](https://github.com/fundacja-reborn/reapps/pull/844))
+- **task:** stop a start-up sync from running before local-only mode is restored ([#846](https://github.com/fundacja-reborn/reapps/pull/846))
+- **task:** restore a backup without duplicates ([#851](https://github.com/fundacja-reborn/reapps/pull/851))
+- **ui:** stop Settings getting a second scrollbar ([#840](https://github.com/fundacja-reborn/reapps/pull/840))
+
 ## 0.67.5 (2026-12-27)
 
 ### 🩹 Fixes
