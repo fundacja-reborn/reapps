@@ -13,7 +13,7 @@
 - **backup:** release the previous backup folder when it changes ([#847](https://github.com/fundacja-reborn/reapps/pull/847))
 - **backup:** mention the recovery phrase in the import prompt ([#848](https://github.com/fundacja-reborn/reapps/pull/848))
 - **backup:** count duplicates in a same-account restore preview ([#852](https://github.com/fundacja-reborn/reapps/pull/852), [#850](https://github.com/fundacja-reborn/reapps/issues/850), [#851](https://github.com/fundacja-reborn/reapps/issues/851))
-- **deps:** update prisma to 7.10.1 and close the tar alerts ([#858](https://github.com/fundacja-reborn/reapps/pull/858), [#323](https://github.com/fundacja-reborn/reapps/issues/323), [#324](https://github.com/fundacja-reborn/reapps/issues/324), [#841](https://github.com/fundacja-reborn/reapps/issues/841), [#799](https://github.com/fundacja-reborn/reapps/issues/799), [#802](https://github.com/fundacja-reborn/reapps/issues/802), [#800](https://github.com/fundacja-reborn/reapps/issues/800), [#801](https://github.com/fundacja-reborn/reapps/issues/801))
+- **deps:** update prisma to 7.10.1 and close the tar alerts ([#858](https://github.com/fundacja-reborn/reapps/pull/858))
 - **notes:** restore a backup without duplicates ([#850](https://github.com/fundacja-reborn/reapps/pull/850))
 - **notes,task:** name no feature in the account prompt of a locked settings row ([#857](https://github.com/fundacja-reborn/reapps/pull/857))
 - **search:** make operators behave as the reference describes ([#842](https://github.com/fundacja-reborn/reapps/pull/842))
