@@ -1,5 +1,138 @@
 [
   {
+    "version": "0.68.0",
+    "date": "2026-12-30",
+    "items": [
+      {
+        "id": "0.68.0-task-auto-backup",
+        "category": "new",
+        "highlight": true,
+        "apps": [
+          "task"
+        ],
+        "platforms": [
+          "android",
+          "ios",
+          "macos"
+        ]
+      },
+      {
+        "id": "0.68.0-task-due-groups",
+        "category": "new",
+        "highlight": true,
+        "apps": [
+          "task"
+        ],
+        "platforms": "all"
+      },
+      {
+        "id": "0.68.0-backup-import-preview",
+        "category": "new",
+        "apps": [
+          "task",
+          "notes"
+        ],
+        "platforms": "all"
+      },
+      {
+        "id": "0.68.0-notes-search-suggestions",
+        "category": "new",
+        "apps": [
+          "notes"
+        ],
+        "platforms": "all"
+      },
+      {
+        "id": "0.68.0-backup-restore-in-place",
+        "category": "improved",
+        "apps": [
+          "task",
+          "notes"
+        ],
+        "platforms": "all"
+      },
+      {
+        "id": "0.68.0-recovery-codes-in-2fa",
+        "category": "improved",
+        "apps": [
+          "task",
+          "notes"
+        ],
+        "platforms": "all"
+      },
+      {
+        "id": "0.68.0-backup-folder-android",
+        "category": "improved",
+        "apps": [
+          "task",
+          "notes"
+        ],
+        "platforms": [
+          "android"
+        ]
+      },
+      {
+        "id": "0.68.0-import-recovery-phrase-hint",
+        "category": "improved",
+        "apps": [
+          "task",
+          "notes"
+        ],
+        "platforms": "all"
+      },
+      {
+        "id": "0.68.0-backup-file-names-local-time",
+        "category": "improved",
+        "apps": [
+          "task",
+          "notes"
+        ],
+        "platforms": "all"
+      },
+      {
+        "id": "0.68.0-task-due-day-west-of-utc",
+        "category": "fixed",
+        "apps": [
+          "task"
+        ],
+        "platforms": "all"
+      },
+      {
+        "id": "0.68.0-task-overdue-view-time",
+        "category": "fixed",
+        "apps": [
+          "task"
+        ],
+        "platforms": "all"
+      },
+      {
+        "id": "0.68.0-search-operators",
+        "category": "fixed",
+        "apps": [
+          "task",
+          "notes"
+        ],
+        "platforms": "all"
+      },
+      {
+        "id": "0.68.0-task-local-mode-session-banner",
+        "category": "fixed",
+        "apps": [
+          "task"
+        ],
+        "platforms": "all"
+      },
+      {
+        "id": "0.68.0-task-settings-second-scrollbar",
+        "category": "fixed",
+        "apps": [
+          "task"
+        ],
+        "platforms": "all"
+      }
+    ]
+  },
+  {
     "version": "0.67.5",
     "date": "2026-12-27",
     "items": [
