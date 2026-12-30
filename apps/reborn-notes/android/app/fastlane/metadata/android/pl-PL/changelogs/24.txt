@@ -1,0 +1,5 @@
+- Wyszukiwanie podpowiada operatory: puste pole albo przycisk „Opcje wyszukiwania” pokazuje ich listę, a tag: i folder: podpowiadają Twoje tagi i foldery
+- Podgląd przed importem kopii; przywrócenie kopii z tego samego konta nie tworzy duplikatów
+- Strona kopii automatycznej pokazuje, gdzie jest folder kopii, i informuje, gdy został przeniesiony albo usunięty
+- Kody zapasowe są teraz częścią ustawień 2FA
+- Inne poprawki i ulepszenia

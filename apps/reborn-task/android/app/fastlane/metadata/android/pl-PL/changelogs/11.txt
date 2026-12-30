@@ -1,0 +1,5 @@
+- Automatyczne szyfrowane kopie zapasowe: codzienna kopia w wybranym folderze, chroniona 12-wyrazową frazą odzyskiwania (Ustawienia → Kopia automatyczna)
+- Listy sortowane według terminu mają grupy: Przeterminowane, Dzisiaj, Najbliższe 7 dni, Najbliższe 30 dni, Bez terminu i Później
+- Podgląd przed importem kopii; przywrócenie kopii z tego samego konta nie tworzy duplikatów
+- Kody zapasowe są teraz częścią ustawień 2FA
+- Inne poprawki i ulepszenia
