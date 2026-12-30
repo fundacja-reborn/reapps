@@ -1,0 +1,5 @@
+- Search suggests operators: an empty search box or the "Search options" button lists them, and tag: and folder: suggest your tags and folders
+- A preview before a backup is imported; restoring a backup from the same account adds no duplicates
+- The automatic backup page shows where the backup folder is and says when it was moved or deleted
+- Recovery codes are now part of the two-factor settings
+- Other fixes and improvements

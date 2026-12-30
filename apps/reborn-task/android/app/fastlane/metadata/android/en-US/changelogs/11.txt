@@ -1,0 +1,5 @@
+- Automatic encrypted backups: a daily backup to a folder you choose, protected by a 12-word recovery phrase (Settings → Automatic backup)
+- Lists sorted by due date now have groups: Overdue, Today, Next 7 days, Next 30 days, No date and Later
+- A preview before a backup is imported; restoring a backup from the same account adds no duplicates
+- Recovery codes are now part of the two-factor settings
+- Other fixes and improvements
