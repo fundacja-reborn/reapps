@@ -757,7 +757,7 @@
   </nav>
 {/if}
 
-<AccountRequiredDialog bind:open={accountRequiredOpen} />
+<AccountRequiredDialog bind:open={accountRequiredOpen} reason="sharing" />
 
 <!-- Mobile: User menu Sheet -->
 <Sheet bind:open={userSheetOpen}>

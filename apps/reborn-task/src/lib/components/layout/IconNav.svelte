@@ -633,7 +633,7 @@
 <ManageSharesDialog bind:open={sharesDialogOpen} sourceId={null} />
 
 <!-- Account-required prompt (shares opened in local-only mode) -->
-<AccountRequiredDialog bind:open={accountRequiredOpen} />
+<AccountRequiredDialog bind:open={accountRequiredOpen} reason="sharing" />
 
 <!-- Mobile: User menu Sheet -->
 <Sheet bind:open={userSheetOpen}>

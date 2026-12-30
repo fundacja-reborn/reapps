@@ -69,6 +69,7 @@
     "menu_title": "Local uniquement",
     "menu_hint": "Sans compte, non synchronisé",
     "share_title": "Le partage nécessite un compte",
+    "feature_title": "Cette fonctionnalité nécessite un compte",
     "backup_hint": "Astuce : exportez une sauvegarde avant de créer un compte ou de vous connecter ailleurs.",
     "replace_title": "Remplacer les notes locales ?",
     "replace_desc": "Vous utilisez re/notes sans compte. La connexion remplace les notes de cet appareil par les données du compte. Exportez d'abord une sauvegarde si vous souhaitez les conserver.",

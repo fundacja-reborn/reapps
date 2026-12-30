@@ -1634,7 +1634,7 @@
 	<ShareTaskDialog bind:open={shareDialogOpen} task={shareDialogTask} />
 
 	<!-- Account-required prompt (sharing attempted in local-only mode) -->
-	<AccountRequiredDialog bind:open={accountRequiredOpen} />
+	<AccountRequiredDialog bind:open={accountRequiredOpen} reason="sharing" />
 {:else}
 	<div
 		class="flex items-center justify-center h-[calc(100vh-var(--rn-banner-h,0px))] bg-background"

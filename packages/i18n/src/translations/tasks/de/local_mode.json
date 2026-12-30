@@ -5,6 +5,7 @@
   "replace_confirm": "Trotzdem anmelden",
   "share_title": "Konto erforderlich",
   "account_required_desc": "Zum Teilen ist ein Konto nötig. Erstelle eins - deine Aufgaben bleiben erhalten und werden synchronisiert.",
+  "feature_required_desc": "Für diese Funktion ist ein Konto nötig. Erstelle eins - deine Aufgaben bleiben erhalten und werden synchronisiert.",
   "create_account": "Konto erstellen",
   "account_invite_desc": "Behalte deine Aufgaben, synchronisiere sie geräteübergreifend und aktiviere das Teilen. Deine aktuellen Aufgaben bleiben erhalten.",
   "backup_reminder": "Tipp: Exportiere regelmäßig eine Sicherung - lokale Daten lassen sich nach Verlust des Geräts nicht wiederherstellen.",
