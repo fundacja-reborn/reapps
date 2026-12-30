@@ -5,6 +5,7 @@
   "replace_confirm": "Iniciar sesión de todos modos",
   "share_title": "Cuenta necesaria",
   "account_required_desc": "Compartir requiere una cuenta. Crea una - tus tareas se conservan y empiezan a sincronizarse.",
+  "feature_required_desc": "Esta función requiere una cuenta. Crea una - tus tareas se conservan y empiezan a sincronizarse.",
   "create_account": "Crear cuenta",
   "account_invite_desc": "Conserva tus tareas, sincronízalas entre dispositivos y activa el uso compartido. Tus tareas actuales se conservan.",
   "backup_reminder": "Consejo: exporta una copia de seguridad con regularidad - los datos locales no se pueden recuperar si pierdes este dispositivo.",

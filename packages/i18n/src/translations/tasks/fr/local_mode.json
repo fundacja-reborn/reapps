@@ -5,6 +5,7 @@
   "replace_confirm": "Se connecter quand même",
   "share_title": "Compte requis",
   "account_required_desc": "Le partage nécessite un compte. Créez-en un - vos tâches sont conservées et commencent à se synchroniser.",
+  "feature_required_desc": "Cette fonctionnalité nécessite un compte. Créez-en un - vos tâches sont conservées et commencent à se synchroniser.",
   "create_account": "Créer un compte",
   "account_invite_desc": "Conservez vos tâches, synchronisez-les entre vos appareils et activez le partage. Vos tâches actuelles sont conservées.",
   "backup_reminder": "Astuce : exportez régulièrement une sauvegarde - les données locales sont irrécupérables en cas de perte de l'appareil.",
